@@ -277,12 +277,12 @@ def _keep(dest: Path) -> Path | None:
 
 
 def leads(slots: list[dict]) -> dict:
-    """(ページ, 場面の名前) → 画風の見本にする絵。そのページの背景 → 資料の中の同じ場面の背景 → 最初の枠。"""
+    """(ページ, 場面の名前) → 画風の見本にする絵。そのページの背景（無ければ最初の枠）。場面は 1 ページの中のもので、ほかのページの同じ名前とは別。"""
     out = {}
     for page, scene in {(s["page"], s["scene"]) for s in slots if s["scene"]}:
-        same = [s for s in slots if s["scene"] == scene and s["path"]]
+        same = [s for s in slots if (s["page"], s["scene"]) == (page, scene) and s["path"]]
         if same:
-            out[(page, scene)] = min(same, key=lambda s: (s["role"] != "background", s["page"] != page))["path"]
+            out[(page, scene)] = min(same, key=lambda s: s["role"] != "background")["path"]
     return out
 
 
@@ -312,7 +312,7 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
     rc, n = _draw(deck, todo, parallel, retries)
     for s in slots:
         s["exists"] = s["exists"] or bool(s["path"] and Path(s["path"]).is_file())
-    return rc or (2 if wrong else 0), n
+    return (rc if rc == 4 else 2 if wrong else rc), n          # 強い順に 4 → 2 → 1
 
 
 def pick(deck, slots: list[dict], page: str, slot: str | None) -> dict:
@@ -323,6 +323,8 @@ def pick(deck, slots: list[dict], page: str, slot: str | None) -> dict:
     mine = [s for s in slots if s["page"] == pid and (slot is None or s["slot"] == slot)]
     if not mine:
         raise DeckError(f"ページ {pid} に絵の枠{f'「{slot}」' if slot else ''}が無い")
+    if mine[0]["wrong"]:
+        raise DeckError(f"ページ {pid} の絵の枠の書き方に誤りがある。先に直す（check で見る）")
     if len(mine) > 1:
         raise DeckError(f"ページ {pid} には枠が {len(mine)} つある。--slot で選ぶ（{' / '.join(s['slot'] + ROLE[s['role']] for s in mine)}）")
     if mine[0]["origin"] != "generated":

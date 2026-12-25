@@ -40,6 +40,8 @@ def _marks(fs: list[dict]) -> str:
         if f.get("rect"):
             x, y, w, h = f["rect"]
             x0, y0, x1, y1 = max(0, x), max(0, y), min(1920, x + w), min(1080, y + h)       # 舞台に見えている所だけ
+            if x1 < x0 or y1 < y0:
+                continue                    # 舞台の外だけの物は、表の行だけ
             w, h = max(12, x1 - x0), max(12, y1 - y0)
             x, y = min(x0, 1920 - w), min(y0, 1080 - h)
             out.append(f'<i class="mark lv-{f["level"]}" data-of="{i}" style="left:{x / 19.2:.2f}%;top:{y / 10.8:.2f}%;width:{w / 19.2:.2f}%;height:{h / 10.8:.2f}%"></i>')

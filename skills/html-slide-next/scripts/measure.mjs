@@ -250,6 +250,9 @@ export function measureInPage(L) {
   }
 
   // --- 文字と絵の部品（data-gen-role=object）の重なり: 透けている所の上なら数えない。間に不透明な地があれば数えない ---
+  const touch = document.createElement("style");                // pointer-events:none の物も、前後の順に数える
+  touch.textContent = ".qs-page [data-qs-section], .qs-page [data-qs-section] *{pointer-events:auto !important}";
+  document.head.append(touch);
   for (const el of section.querySelectorAll("img[data-gen-role=object]")) {
     if (!visible(el) || el.closest("[data-overlap-ok]") || el.hasAttribute("data-qs-lost")) continue;
     const r = el.getBoundingClientRect(), empty = el.hasAttribute("data-qs-empty"), name = el.getAttribute("data-slot") || el.getAttribute("alt") || "部品";
@@ -257,12 +260,14 @@ export function measureInPage(L) {
     if (far.length) add("warn", "part-cropped", el, `絵の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
       "絵の縦横比は描いてから決まる。下をそろえるなら top でなく bottom で置くか、width を縮める（わざと切るなら data-overlap-ok）", [r.left, r.top, r.width, r.height]);
     let px = null;
+    if (r.width < 1 || r.height < 1) continue;
     if (!empty && el.naturalWidth) {
       const cv = document.createElement("canvas"); cv.width = 200; cv.height = Math.max(1, Math.round((200 * r.height) / r.width));
       const c = cv.getContext("2d", { willReadFrequently: true }), k = Math.min(cv.width / el.naturalWidth, cv.height / el.naturalHeight), f = st(el).objectFit;
       const w = f === "fill" ? cv.width : f === "cover" ? el.naturalWidth * Math.max(cv.width / el.naturalWidth, cv.height / el.naturalHeight) : el.naturalWidth * k;
       const h = f === "fill" ? cv.height : (w * el.naturalHeight) / el.naturalWidth;
-      const [ox, oy] = st(el).objectPosition.split(" ").map((v, i) => { const free = i ? cv.height - h : cv.width - w; return /%$/.test(v) ? (free * parseFloat(v)) / 100 : /^-?[\d.]+px$/.test(v) ? (parseFloat(v) * cv.width) / r.width : free / 2; });
+      const at = st(el).objectPosition.match(/calc\([^)]*\)|\S+/g).map((v) => [...v.matchAll(/([+-]?)\s*([\d.]+)(%|px)/g)]);      // 例: 50% 10px・calc(100% - 20px) 0%
+      const [ox, oy] = at.map((terms, i) => terms.reduce((sum, [, sign, n, unit]) => sum + (sign === "-" ? -n : +n) * (unit === "%" ? (i ? cv.height - h : cv.width - w) / 100 : cv.width / r.width), 0));
       c.drawImage(el, ox, oy, w, h);
       px = c.getImageData(0, 0, cv.width, cv.height);
     }
@@ -284,6 +289,8 @@ export function measureInPage(L) {
         `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
   }
+
+  touch.remove();
 
   // --- 並びの警告（禁止ではない。書き手が直すかを決める） ---
   const painted = (e) => { const s = st(e); const sides = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== "none" && alpha(s[`border${k}Color`]) > 0.05); return alpha(s.backgroundColor) > 0.05 || sides.length === 4 || s.boxShadow !== "none" || (s.backgroundImage !== "none" && s.backgroundImage); };

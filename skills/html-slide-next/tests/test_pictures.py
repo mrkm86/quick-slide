@@ -111,7 +111,7 @@ def t_reuse_and_origin():
 
 
 def t_scene_lead():
-    """持ち込みの背景も画風の見本に添える。同じ場面の名前でも、ほかのページの部品は「入れない」に挙げない。枠の書き方が誤りのページは描かない"""
+    """持ち込みの背景も画風の見本に添える。同じ場面の名前でも、ほかのページの絵は見本にも「入れない」にも使わない。枠の書き方が誤りのページは描かない（fill も revise も）"""
     part = '<img data-gen="{}" data-gen-role="object" data-gen-scene="部屋" data-slot="{}" alt="" style="left:1000px;top:300px;width:300px">'
     st = Studio()
     root = deck({"a": '<section><img src="assets/own.png" data-gen-role="background" data-gen-scene="部屋" alt="海">' + part.format("赤い椅子", "x") + "<h2>題は左</h2></section>",
@@ -120,8 +120,14 @@ def t_scene_lead():
     png(root / "assets" / "own.png", (235, 240, 250))
     st("fill", root, ok=2)
     by = {c["first"]: c for c in st.calls}
-    check(sorted(by) == sorted(["赤い椅子", "丸い机"]) and all(c["refs"] == 1 for c in st.calls), str([(c["first"], c["refs"]) for c in st.calls]))
+    check(sorted(by) == sorted(["赤い椅子", "丸い机"]) and by["赤い椅子"]["refs"] == 1 and by["丸い机"]["refs"] == 0, str([(c["first"], c["refs"]) for c in st.calls]))
     check("- 海" in by["赤い椅子"]["text"] and "丸い机" not in by["赤い椅子"]["text"], by["赤い椅子"]["text"])
+    for more in (["--slot", "x"], []):
+        check("書き方に誤り" in st("revise", root, "--page", "c", *more, "--note", "青くする", "--remake", ok=2) and not st.calls, "誤りのあるページを描いた")
+    odd = deck({"d": "<section>" + part.format("鉢", "x").replace('"object"', '"hero"') + part.format("本", "y") + "<h2>題は左</h2></section>"})
+    check("書き方に誤り" in st("revise", odd, "--page", "d", "--note", "x", ok=2) and not st.calls, "役の誤りで止まらない")
+    (root / "pages" / "b.html").write_text("<section>" + part.format("別の椅子", "x") + "<h2>題は左</h2></section>", encoding="utf-8")
+    st("fill", root, mode="opaque", ok=2)           # 描けない絵（1）より、書き方の誤り（2）が強い
 
 
 def t_failures():
@@ -166,13 +172,16 @@ def t_part_overlap():
              "empty": '<section><img data-gen="人" data-gen-role="object" alt="" style="left:300px;top:300px;width:600px;height:600px">' + text.format("") + "</section>"}
     side = img.format("half", "object", '<p style="position:absolute;left:{}px;top:560px">絵の横の文</p>').replace("width:600px;height:600px", "width:900px;height:600px;object-fit:contain;object-position:left")
     pages |= {"left": side.format(400), "free": side.format(960), "front": img.format("disc", "object", '<p style="position:absolute;z-index:1;left:480px;top:580px">隠れた文</p>').replace("left:300px;top:300px", "z-index:2;left:300px;top:300px")}
+    pages["ghost"] = pages["front"].replace("z-index:2;", "z-index:2;pointer-events:none;")
+    pages["right"] = side.format(800).replace("object-position:left", "object-position:right 20px bottom 10px")
+    pages["zero"] = img.format("disc", "object", "<p>幅の無い絵</p>").replace("width:600px", "width:0")
     root = deck(pages)
     png(root / "assets" / "half.png", (220, 225, 235), (400, 400))
     im = Image.new("RGBA", (600, 600), (0, 0, 0, 0))
     ImageDraw.Draw(im).ellipse((20, 20, 580, 580), fill=(20, 60, 90, 255))
     im.save(root / "assets" / "disc.png")
     rep = inspect(root)
-    check({k: "part-overlap" in rules(rep, k) for k in pages} == {k: k in ("over", "left") for k in pages}, str({k: rules(rep, k) for k in pages}))
+    check({k: "part-overlap" in rules(rep, k) for k in pages} == {k: k in ("over", "left", "right") for k in pages}, str({k: rules(rep, k) for k in pages}))
     check([rules(rep, k) for k in ("corner", "plate", "ok", "bg")] == [[]] * 4, str({k: rules(rep, k) for k in pages}))
     check(rules(rep, "front") == ["hidden-text"], str(rules(rep, "front")))
     check(rules(rep, "cut", "warn") == ["part-cropped"], str(rules(rep, "cut", "warn")))
