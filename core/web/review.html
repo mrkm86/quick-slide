@@ -50,6 +50,13 @@
       .side h3:first-child { margin-top: 0; }
       .text { white-space: pre-wrap; overflow-wrap: anywhere; }
       .pics { margin: 0; padding-left: 1.2em; font-size: 14px; }
+      .body > h3 { grid-column: 1 / -1; font-size: 14px; margin: 0; color: var(--muted); }
+      .steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+      .steps button { display: block; width: 100%; padding: 0; border: 2px solid var(--line); background: none; cursor: pointer; }
+      .steps button[aria-pressed="true"] { border-color: var(--accent); }
+      .steps img { display: block; width: 100%; height: auto; }
+      .steps p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .stage.at-step .mark { display: none; }
       .none { color: var(--muted); margin: 0; font-size: 14px; }
       table.checks { border-collapse: collapse; width: 100%; font-size: 13px; }
       table.checks th, table.checks td { border-top: 1px solid var(--line); padding: 2px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -85,6 +92,14 @@
       document.getElementById("marks").addEventListener("click", function () { document.body.classList.toggle("nomarks"); });
       document.getElementById("openall").addEventListener("click", function () { document.querySelectorAll("details.page").forEach(function (d) { d.open = true; }); });
       document.querySelectorAll("nav.toc a").forEach(function (a) { a.addEventListener("click", function () { var d = document.querySelector(a.getAttribute("href")); if (d) d.open = true; }); });
+      document.querySelectorAll("button[data-step-src]").forEach(function (b) {          // 段の画面を、上の大きな枠に映す。枠の印は最後の段のもの
+        b.addEventListener("click", function () {
+          var body = b.closest(".body"), stage = body.querySelector(".stage");
+          stage.querySelector("img").src = b.dataset.stepSrc;
+          stage.classList.toggle("at-step", !("last" in b.dataset));
+          body.querySelectorAll("button[data-step-src]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+        });
+      });
       document.querySelectorAll("tr[data-mark]").forEach(function (tr) {
         var mark = tr.closest(".body").querySelector('.mark[data-of="' + tr.dataset.mark + '"]');
         ["mouseenter", "mouseleave"].forEach(function (e, i) { tr.addEventListener(e, function () { if (mark) mark.classList.toggle("on", !i); }); });

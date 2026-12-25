@@ -58,7 +58,7 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 2. **先に、止めた 1 枚を作る。** 時間を書かずに html-slide のページとして組み、`build … --no-fill` で誤りを 0 にする。出し切った形が良くない資料は、動かしても良くならない
 3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。段の付いた見本は `catalog --mode motion` で並ぶ。見せたい 1 つだけを動かす
 4. **もう一度 `build`。** 段のあるページは、検査が段ごとに見る。`2 段目で: …` と出たら、その段の画像 `slides/steps/slide-03-2.png` を見る
-5. **段ごとの画像を自分の目で見る。** 声を思い浮かべて、段の順に追う。見る所は [`INSPECTION.md`](INSPECTION.md) の M-1〜M-5（段の割り方・最初の画面・最後の段・間・語り）
+5. **段ごとの画像を自分の目で見る。** `review` が、ページごとに段の画面と語りを順に並べる。声を思い浮かべて、段の順に追う。見る所は [`INSPECTION.md`](INSPECTION.md) の M-1〜M-5（段の割り方・最初の画面・最後の段・間・語り）
 6. `deck.html` を開いて、自動再生（P）で最後まで流す。間が足りない段は `data-times` を直す
 
 ## 直すとき
