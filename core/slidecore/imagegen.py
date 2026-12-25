@@ -167,8 +167,8 @@ def _whole(deck, page, s: dict, taste: T.Taste, area: Path) -> dict:
         o = mod.order(deck, page, page.draw, taste)
     except mod.S.ScriptError as e:
         raise DeckError(f"{page.no}枚目: {e}")
-    if len(o["refs"]) > MAX_REFS - 1:
-        raise DeckError(f"{page.no}枚目: 1 枚絵に添える画像は {MAX_REFS - 1} 枚まで（いま {len(o['refs'])} 枚）")
+    if len(o["refs"]) > MAX_REFS:
+        raise DeckError(f"{page.no}枚目: 1 枚絵に添える画像は {MAX_REFS} 枚まで（いま {len(o['refs'])} 枚）")
     placed = next((q for e in EXTS if (q := deck.root / "assets" / "gen" / f"{s['page']}-{s['slot']}{e}").is_file()), None)
     path = placed or area / f"gen-{o['key']}.png"
     other = False

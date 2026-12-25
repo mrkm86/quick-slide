@@ -30,9 +30,9 @@ def convert(script, to, *, theme=None, layouts=None) -> tuple[Path, list[str]]:
     """(資料のフォルダ, 知らせること)。"""
     deck = S.load(script)
     root = Path(to).expanduser().resolve()
-    if (root / "deck.json").exists():
-        raise S.ScriptError(f"もう資料がある: {root}（上書きしない）")
-    lays, notes, pages, seen = Y.load(layouts or []), [], [], set()
+    if root.is_file() or root.is_dir() and any(root.iterdir()):
+        raise S.ScriptError(f"変換先は、空のフォルダか新しい名前にする: {root}（中にある物を上書きしない）")
+    lays, notes, pages, seen, copied = Y.load(layouts or []), [], [], set(), {}
     (root / "assets").mkdir(parents=True, exist_ok=True)
 
     def bring(src, name: str) -> str:
@@ -40,6 +40,16 @@ def convert(script, to, *, theme=None, layouts=None) -> tuple[Path, list[str]]:
         dest = root / "assets" / f"{name}{src.suffix.lower()}"
         shutil.copy2(src, dest)
         return dest.relative_to(root).as_posix()
+
+    def bring_layout(name: str) -> str:
+        """レイアウトの YAML と構図の見本を資料の中に写す（この機械での場所を、deck.json に残さない）。"""
+        import yaml
+        if name not in copied:
+            lay, no = lays[name], len(copied) + 1
+            made = {"name": lay["name"], "composition": lay["composition"], **({"reference": Path(bring(lay["reference"], f"layout{no}-ref")).name} if lay["reference"] else {}), **({"parts": lay["parts"]} if lay["parts"] else {})}
+            (root / "assets" / f"layout{no}.yaml").write_text(yaml.safe_dump(made, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            copied[name] = f"assets/layout{no}.yaml"
+        return copied[name]
 
     for p in deck["slides"]:
         no, spec = p["no"], copy.deepcopy(p["spec"])
@@ -53,8 +63,7 @@ def convert(script, to, *, theme=None, layouts=None) -> tuple[Path, list[str]]:
         spec.pop("_characters", None)
         lay = Y.resolve(p, lays)
         if lay:
-            spec["_layout"] = {"file": str(lays[lay["name"]]["path"]), "parts": lay["parts"]}
-            notes.append(f"{no}枚目: レイアウトは元の場所のファイルを指している（人に渡すなら、資料の中に写して書き換える）")
+            spec["_layout"] = {"file": bring_layout(lay["name"]), "parts": lay["parts"]}
         pid = spec.get("id") if isinstance(spec.get("id"), str) and D.ID.fullmatch(spec.get("id")) else f"p{no:02d}"
         pid = pid if pid not in seen else f"p{no:02d}-{no}"
         seen.add(pid)

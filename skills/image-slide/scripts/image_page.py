@@ -87,6 +87,8 @@ def words_of(spec: dict) -> list[str]:
     if S.image_only(spec):
         hidden |= {"kicker", "headline", "body"}
     walk({k: (S.free_texts(v) if k == "body" and spec["type"] == "free" else v) for k, v in spec.items() if k not in hidden})
+    if isinstance(spec.get("_layout"), dict):
+        walk(spec["_layout"].get("parts") or {})
     return [w for w in out if w.strip()]
 
 

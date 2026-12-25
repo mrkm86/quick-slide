@@ -1,5 +1,6 @@
 """ページの描き方（mode）を 1 冊の中で混ぜる。1 枚絵のページ（image）。本物の Codex は呼ばない。"""
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -74,10 +75,10 @@ def t_image_page_layers():
 def t_image_page_typed():
     """draw に台本の 1 枚（型とキー）を書ける。画像の枠・キャラ・レイアウトは参照画像に並ぶ。全ページの既定を image にもできる"""
     root = tmp()
-    png(root / "assets" / "ref.png"), png(root / "assets" / "hana.png")
+    png(root / "assets" / "ref.png"), png(root / "assets" / "guide.png")
     (root / "lay.yaml").write_text("name: poster\ncomposition: 左に大きな題、右に絵\nparts:\n  corner: 右上の札\n", encoding="utf-8")
     raw = {"title": "試験", "mode": "image", "draw": {"style": "standard"}, "pages": [
-        {"id": "a", "title": "件数は半分になった", "_characters": [{"name": "Hana", "image": "assets/hana.png", "pose": "指差し"}],
+        {"id": "a", "title": "件数は半分になった", "_characters": [{"name": "案内役", "image": "assets/guide.png", "pose": "指差し"}],
          "draw": {"type": "big-number", "headline": "件数は半分になった", "value": "48", "unit": "件", "side": [{"value": "96", "label": "前の月"}]}},
         {"id": "b", "title": "絵で見る", "draw": {"type": "figure", "headline": "絵で見る", "image": {"path": "assets/ref.png"}}},
         {"id": "c", "title": "題だけのページ", "draw": {"words": ["題だけのページ"], "layout": {"file": "lay.yaml", "parts": {"corner": "予告"}}}}]}
@@ -86,7 +87,7 @@ def t_image_page_typed():
     st("fill", root)
     by = {next(p["id"] for p in raw["pages"] if f"「{p['title']}」" in c["text"] or f"{p['title']}  ← このページ" in c["text"]): c for c in st.calls}
     check(set(by) == {"a", "b", "c"}, str(len(st.calls)))
-    check(by["a"]["refs"] == 1 and "Hana" in by["a"]["text"] and '"48"' in by["a"]["text"], by["a"]["text"])
+    check(by["a"]["refs"] == 1 and "案内役" in by["a"]["text"] and '"48"' in by["a"]["text"], by["a"]["text"])
     check(by["b"]["refs"] == 1 and "添付の参照画像1" in by["b"]["text"], by["b"]["text"])
     check("左に大きな題" in by["c"]["text"] and "予告" in by["c"]["text"], by["c"]["text"])
     check(all("スタイル「standard」" in c["text"] for c in st.calls), "deck.json の draw.style が効かない")
@@ -135,18 +136,28 @@ def t_image_entry():
 def t_convert():
     """前の台本を資料に読み替える: 画像・キャラを assets/ に写し、配色を持ち込み、そのまま検査が通る。1 ページだけ html に替えられる"""
     src, root = tmp(), tmp() / "deck"
-    png(src / "images" / "s02-image.png"), png(src / "hana.png")
+    png(src / "images" / "s02-image.png"), png(src / "guide.png")
     (src / "s.json").write_text(json.dumps({"title": "前の台本", "theme": "forest", "footer": "窓口の案内", "slides": [
-        {"type": "cover", "title": "朝の受付", "talk": ["はじめに"], "_visual": "広い受付", "_characters": [{"name": "Hana", "image": "hana.png"}]},
-        {"type": "figure", "id": "map", "headline": "配置を変えた", "image": {"prompt": "配置の図"}, "transition": "fade"}]}, ensure_ascii=False), encoding="utf-8")
-    image_cli("convert", root, "--script", src / "s.json", ok=0)
+        {"type": "cover", "title": "朝の受付", "talk": ["はじめに"], "_visual": "広い受付", "_characters": [{"name": "案内役", "image": "guide.png"}]},
+        {"type": "figure", "id": "map", "headline": "配置を変えた", "image": {"prompt": "配置の図"}, "transition": "fade", "_layout": {"name": "poster", "parts": {"corner": "予告"}}}]}, ensure_ascii=False), encoding="utf-8")
+    png(src / "lay.png")
+    (src / "lay.yaml").write_text("name: poster\ncomposition: 左に題\nreference: lay.png\nparts:\n  corner: 右上の札\n", encoding="utf-8")
+    (root / "assets").mkdir(parents=True)
+    (root / "assets" / "s02-image.png").write_bytes(b"mine")
+    check("上書きしない" in image_cli("convert", root, "--script", src / "s.json", "--layout", src / "lay.yaml", ok=2)[2] and (root / "assets" / "s02-image.png").read_bytes() == b"mine", "先にあった素材を消した")
+    root = tmp() / "deck"
+    image_cli("convert", root, "--script", src / "s.json", "--layout", src / "lay.yaml", ok=0)
+    check(str(src) not in (root / "deck.json").read_text(encoding="utf-8") and str(src) not in (root / "assets" / "layout1.yaml").read_text(encoding="utf-8"), "この機械での場所が残った")
+    shutil.rmtree(src / "images")
     raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
     a, b = raw["pages"]
     check(raw["brand"] == "brand.yaml" and raw["mode"] == "image" and a["talk"] == ["はじめに"] and "talk" not in a["draw"] and "transition" not in b["draw"], str(raw))
     check(b["id"] == "map" and b["draw"]["image"]["path"] == "assets/s02-image.png" and (root / a["_characters"][0]["image"]).is_file(), str(raw))
     st = Studio()
     st("fill", root)
-    check(len(st.calls) == 2 and any("Hana" in c["text"] and "広い受付" in c["text"] for c in st.calls), str(len(st.calls)))
+    check(any(c["refs"] == 2 and "右上の札" in c["text"] and "予告" in c["text"] for c in st.calls), "レイアウトを写せていない")
+    check("予告" in next(p for p in inspect(root, rc=0)["pages"] if p["id"] == "map")["said"], "部品の文字を検品に出していない")
+    check(len(st.calls) == 2 and any("案内役" in c["text"] and "広い受付" in c["text"] for c in st.calls), str(len(st.calls)))
     (root / "pages").mkdir(exist_ok=True)
     (root / "pages" / "map.html").write_text(FIG, encoding="utf-8")
     edit(root, 1, mode="html", file="pages/map.html")
