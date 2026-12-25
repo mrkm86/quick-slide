@@ -71,6 +71,104 @@ def t_edit_together():
         check(digest(root) == was and not E.last(root), "断ったのに、途中まで当てた")
 
 
+def refused(what, *args, **kw) -> str:
+    try:
+        what(*args, **kw)
+    except D.DeckError as e:
+        return str(e)
+    raise AssertionError(f"通した: {args} {kw}")
+
+
+def t_edit_many():
+    """控えの上限より多い直しをまとめて当てても、断られたら全部戻り、当たれば undo 1 回で戻る。古い控えは、当て終えてから消す"""
+    root = deck(THREE)
+    was = digest(root)
+    many = [{"do": "words", "page": 2, "item": 1, "to": f"案{'あ' * (i % 7)}{i}"} for i in range(E.KEEP + 5)]
+    refused(E.apply_all, root, [*many, {"do": "move", "page": 1, "to": 9}])
+    check(digest(root) == was and not E.count(root), "断ったのに、途中の形が残った")
+    E.apply_all(root, many)
+    E.undo(root)
+    check(digest(root) == was, "1 回で戻らない")
+    for i in range(E.KEEP):
+        E.apply(root, {"do": "words", "page": 2, "item": 1, "to": f"案 {i}"})
+    old = [d.name for d in E._entries(root)]
+    refused(E.apply_all, root, [many[0], many[1], {"do": "move", "page": 1, "to": 9}])
+    check([d.name for d in E._entries(root)] == old and len(old) == E.KEEP, "断った直しが、古い控えを消した")
+    E.apply(root, many[0])
+    check(len(E._entries(root)) == E.KEEP, "控えが増え続ける")
+
+
+def t_undo_keeps_later_work():
+    """直したあとに手で書き足した分は、undo で黙って消さない。--force なら戻す。まとめた直しでも同じ"""
+    root = deck(THREE)
+    was, f = digest(root), root / "pages" / "fig.html"
+    E.apply_all(root, [{"do": "words", "page": 2, "item": 1, "to": "一つ目"}, {"do": "words", "page": 2, "item": 1, "to": "二つ目"}])
+    f.write_text(f.read_text(encoding="utf-8").replace("</section>", "<p>書き足した</p></section>"), encoding="utf-8")
+    check("pages/fig.html" in cli("undo", root, ok=2)[2] and "書き足した" in f.read_text(encoding="utf-8"), "書き足した分を消した")
+    cli("undo", root, "--force", ok=0)
+    check(digest(root) == was, "--force で戻らない")
+    E.apply(root, {"do": "add", "id": "extra", "title": "足した", "html": "<section><h2>足した</h2></section>"})
+    (root / "pages" / "extra.html").write_text("<section><h2>手で書いた</h2></section>", encoding="utf-8")
+    refused(E.undo, root)
+    check((root / "pages" / "extra.html").is_file(), "手で書いたページを消した")
+
+
+def t_undo_stays_inside():
+    """受け取った資料の控えが外のファイルを指していても、消さない・書き換えない"""
+    root = deck(THREE)
+    out = root.parent / f"{root.name}-outside.txt"
+    out.write_text("大事", encoding="utf-8")
+    h = root / ".slide" / "history" / "0001"
+    h.mkdir(parents=True)
+    (h / "0.txt").write_text("差し替え", encoding="utf-8")
+    for name, kept in ((f"../{out.name}", None), (str(out), "0.txt"), (str(out), None), ("pages/fig.html", "../../../deck.json")):
+        (h / "note.json").write_text(json.dumps({"say": "x", "files": [{"file": name, "kept": kept}]}), encoding="utf-8")
+        refused(E.undo, root)
+        check(out.read_text(encoding="utf-8") == "大事" and h.is_dir(), f"{name} に触った")
+    out.unlink()
+
+
+def t_edit_at_once():
+    """別のプロセスが同時に直しても、どちらの直しも残り、1 つずつ戻せる"""
+    root = deck(THREE)
+    was = digest(root)
+    code = f"import sys; sys.path.insert(0, {str(CORE)!r}); from slidecore import edit as E\nfor i in range(8): E.apply({str(root)!r}, {{'do': 'set', 'key': sys.argv[1], 'value': f'{{sys.argv[1]}} {{i}}'}})"
+    ps = [subprocess.Popen([sys.executable, "-c", code, k], stderr=subprocess.PIPE) for k in ("title", "footer")]
+    said = [p.communicate(timeout=120)[1].decode("utf-8", "replace") for p in ps]
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    check(not any(p.returncode for p in ps) and raw["title"] == "title 7" and raw["footer"] == "footer 7" and len(E._entries(root)) == 16, f"{said} {raw}")
+    for _ in range(16):
+        E.undo(root)
+    check(digest(root) == was, "元に戻らない")
+
+
+def t_edit_stale():
+    """描けなくなる値は書かない。見ていた文字・考えていたページが変わっていれば当てない"""
+    root = deck(THREE)
+    was = digest(root)
+    for op in ({"do": "set", "key": "brand", "value": "青"}, {"do": "set", "key": "taste", "value": "neon"}, {"do": "words", "page": 3, "item": 2, "to": "札", "was": "人を決める"}):
+        refused(E.apply, root, op)
+    check(digest(root) == was and not E.count(root), "断ったのに書いた")
+    seen = {p.id: E.mark(p.html) for p in D.load(root).pages}
+    E.apply(root, {"do": "words", "page": "end", "item": 2, "to": "広い場所を決める"})
+    check("書き換わった" in refused(E.apply_all, root, [{"do": "words", "page": "end", "item": 1, "to": "始める"}], seen=seen), "古い形への直しを当てた")
+    E.apply_all(root, [{"do": "words", "page": "fig", "item": 1, "to": "短い"}], seen=seen)
+    first = E.last_id(root)
+    E.apply_all(root, [{"do": "words", "page": "fig", "item": 1, "to": "もっと短い"}], onto=first)
+    check(E.count(root) == 2 and E.last_id(root) == first, "まとまらない")
+    E.apply_all(root, [{"do": "words", "page": "fig", "item": 1, "to": "別の直し"}], onto="ちがう")
+    check(E.count(root) == 3, "ほかの人の直しにまとめた")
+
+
+def t_changed_says_what_it_drops():
+    """変わったページだけを描く回は、古くなった PDF を消して、そう言う"""
+    root = deck(THREE)
+    cli("build", root, "--here", "--format", "png,pdf", ok=0)
+    E.apply(root, {"do": "words", "page": 3, "item": 1, "to": "五月に始める"})
+    said = cli("build", root, "--here", "--changed", ok=0)[2]
+    check("deck.pdf" in said and "出し直す" in said and not (root / "out" / "deck.pdf").exists(), said)
+
+
 def t_edit_title_follows():
     """見出しと同じ題を付けたページは、見出しを替えると題も替わる。別の題なら、そのまま"""
     root = deck({"a": ("<section><h2>長い見出しを書いた</h2></section>", {"title": "長い見出しを書いた"}), "b": "<section><h2>別の見出し</h2></section>"})
@@ -219,7 +317,8 @@ def t_phrases():
             pages = ["fig", "end", "x4"]
         check(got["pages"] == pages and (got["item"] or {}).get("id") == ident, f"{text}: {got}")
     for text, op in (("全体をピッチ向けに", {"do": "set", "key": "taste", "value": "pitch"}), ("2 番で", {"do": "pick", "no": 2}), ("二番がいい", {"do": "pick", "no": 2}), ("やっぱり元に戻して", {"do": "undo"}),
-                     ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
+                     ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("4ページ目はいらない", {"do": "remove", "page": "x4"}), ("4枚目を丸ごと消して", {"do": "remove", "page": "x4"}), ("全体をもう少し落ち着いた感じにして", {"do": "set", "key": "taste", "value": "quiet"}),
+                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
         check(P.as_op(text, d) == op, f"{text}: {P.as_op(text, d)}")
     try:
         P.where("9ページ目を直して", d)

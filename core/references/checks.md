@@ -29,7 +29,7 @@
 | `external-ref` | 外の URL や、資料のフォルダの外を指している | `assets/` に置く |
 | `script` | スクリプト・`on…` 属性・`iframe` | 外す。順に出す動きは `data-step` |
 | `motion` | 段の番号・相手の id・現れ方・`data-times` の書き方の誤り（消えない `data-until` は警告） | 書いてあるとおりに直す。[書き方](../../skills/motion-slide/references/authoring.md) |
-| `page-root`・`page-file`・`deck`・`slot`・`characters` | ファイルや `deck.json`、絵の枠の書き方の誤り | 書いてあるとおりに直す |
+| `page-root`・`page-file`・`deck`・`draw`・`slot`・`characters` | ファイルや `deck.json`、絵の枠の書き方の誤り | 書いてあるとおりに直す |
 
 ## 警告
 
@@ -50,6 +50,8 @@
 | `logo` | 濃い地でロゴが見えず、板を敷いた | 白いロゴを渡す |
 | `talk-steps` | 語りの配列の数と、画面の段の数が違う | 数をそろえる |
 | `empty-slot` | まだ描いていない絵 | `fill` で描く（build は rc=1） |
+| `text-overlap`（警告） | 横に並んだ字がくっついている | 間を空ける |
+| `media` | 動画・音声の要素 | PDF と画像には止まった形でしか出ない。止めた 1 枚の絵にする |
 
 ## 機械では見ないこと
 

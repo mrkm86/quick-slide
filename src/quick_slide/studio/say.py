@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import tempfile
@@ -18,7 +19,8 @@ ORDER = re.compile(r"入れ替え|入れかえ|並べ替え|並べかえ|順番�
 ASK_ONLY = re.compile(r"案を|候補|どれがいい|選びたい|いくつか")
 WHOLE = re.compile(r"作り直|書き直|組み直|やり直|レイアウト|別の見せ方")
 FACT = re.compile(r"\s*(?:倍|割|点|%|％|円|ドル|億|万|千|年|か月|ヶ月|カ月|月|日|時|分(?![けか担])|秒|件|社|位|人|名)")
-REMOVE = re.compile(r"消|外し|削|いらない|要らない|なくして|まとめて")
+REMOVE = re.compile(r"(?:ページ|枚|頁)(?:目|と)*(?:を|は|も)?(?:全部|まるごと|丸ごと)?(?:消|外|削|減ら|いらない|要らない|なくして)|表紙(?:を|は)?(?:消|外|削|いらない)|(?:いらない|要らない|余分な|だぶった|重なった)(?:ページ|枚)|まとめて|(?:1枚|1ページ)に")
+PICTURES = re.compile(r"書き出|出力|保存して|ダウンロード|(?:画像|png)で(?:欲しい|ほしい|ちょうだい|渡して|出して)")
 
 
 def _flat(t: str) -> str:
@@ -41,13 +43,15 @@ def read(text: str, deck, now: str | None) -> dict:
             raise deckio.DeckError(f"{no} ページ目は無い（全部で {n} ページ）" if 0 < no and m[1] else "これより先のページは無い" if no > n else "これより前のページは無い")
         return {"kind": "go", "page": deck.pages[no - 1].id}
     fmt = next((v for k, v in FORMATS.items() if k in t), None)
-    if fmt and re.search(r"書き出|出力|保存|ダウンロード|欲しい|ほしい|(?:pdf|pptx|パワポ|パワーポイント)(?:に|で|を)?(?:して|出して|作って|ちょうだい|渡して)", t):
+    if fmt and (PICTURES.search(t) if fmt == "png" else re.search(r"書き出|出力|保存|ダウンロード|欲しい|ほしい|(?:pdf|pptx|パワポ|パワーポイント)(?:に|で|を)?(?:して|出して|作って|ちょうだい|渡して)", t)):
         return {"kind": "export", "format": fmt}
     if re.fullmatch(r"(?:(?:まだ)?描いていない|残りの|足りない)?絵を(?:描いて|描く|全部描いて)", t):
         return {"kind": "fill", "pages": []}
     m = re.fullmatch(r"(\d)番(?:の?案)?(?:で|に|を|が(?:いい|良い|よい))?(?:する|して|お願い|選ぶ)?", t)
     if m:
         return {"kind": "pick", "no": int(m[1])}
+    if re.fullmatch(r"それでも(?:元に)?(?:戻して|戻す)", t):
+        return {"kind": "undo", "force": True}
     op = phrases.as_op(text, deck, now)
     if op:
         return {"kind": op["do"]} | ({"no": op["no"]} if op["do"] == "pick" else {}) if op["do"] in ("undo", "pick") else {"kind": "op", "op": op}
@@ -56,7 +60,7 @@ def read(text: str, deck, now: str | None) -> dict:
     if it and it["do"] == "redraw" and len(pages) == 1 and "data-gen" in deckio.pick(deck, pages[0]).html:
         return {"kind": "redraw", "page": pages[0], "note": text}
     if it and it["do"] in ("set", "undo", "pick", "remove"):         # 辞書では決まりきらなかった（ページを名指ししたテイストなど）
-        it = None if it["do"] != "set" else it
+        it = it if it["do"] == "set" and not re.search(r"という|の文字|の言葉", t) else None
     layer = "image" if it and it["do"] == "mode" else it.get("layer") if it else None
     one = len(pages) == 1
     return {"kind": "write", "pages": pages, "named": bool(got["pages"]) and len(pages) < n, "layer": layer, "hint": phrases.describe(it) if it else "", "ask_only": bool(ASK_ONLY.search(text)) and one,
@@ -136,6 +140,12 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
             raise ValueError(f"頼まれていない {page.no} ページ目を直そうとしている")
         if op.get("do") == "page" and op.get("layer") == "look":
             op |= {"layer": "text", "look": True}
+        elif not (op.get("do") == "page" and op.get("layer") == "text"):      # 見た目だけの直しは、文字の層の差し替えにしか無い
+            op.pop("look", None)
+        if page:                                             # 番号でなく id で持つ（前の直しや、外の並べ替えで番号がずれても、同じページに当たる）
+            op["page"] = page.id
+        if op.get("do") == "add" and op.get("after") not in (None, "", 0, "0"):
+            op["after"] = deckio.pick(deck, op["after"]).id
         if op.get("do") == "page" and op.get("layer") == "whole" and not how["whole"]:
             raise ValueError("ページ全体の差し替えは、作り直しを頼まれたときだけ。直す層を 1 つ選ぶ")
         if not _allowed({**op, "layer": "look"} if op.get("look") else op, how, page.mode if page else ""):
@@ -148,11 +158,20 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
     return out
 
 
+def _link(src: str, dst: str) -> None:
+    try:
+        os.link(src, dst)
+    except OSError:                                          # 別のボリューム・権限が無い
+        shutil.copy2(src, dst)
+
+
 def dry(root: Path, ops: list[dict]) -> None:
     """写しの上で当ててみる（断られる直しは、案として見せない）。"""
     with tempfile.TemporaryDirectory(prefix="slide-dry-", ignore_cleanup_errors=True) as d:
         to = Path(d) / "deck"
         shutil.copytree(root, to, ignore=lambda base, names: [n for n in names if n.startswith(".") or (Path(base) == root and n in ("out", "assets"))])
+        if (root / "assets").is_dir():                      # 曲・ロゴ・ブランドのファイルが要る。大きいことがあるので、写さずに同じ中身を指す
+            shutil.copytree(root / "assets", to / "assets", copy_function=_link)
         try:
             edit.apply_all(to, ops)
         except deckio.DeckError as e:

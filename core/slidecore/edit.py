@@ -9,16 +9,22 @@
     move     {page, to}                          並べ替える
     remove   {page}                              並びから外す（ページのファイルは残す）
 
-- 控えは資料の `.slide/history/<番号>/`。`undo` で 1 つずつ戻る
+- 控えは資料の `.slide/history/<番号>/`。`undo` で 1 つずつ戻る。直したあとに別の手で書き換わっていれば、消さずに断る
+- 会話のエージェントと画面が同時に直しても混ざらないように、直す・戻すは資料ごとの錠の中でする（`alone`）
 - 替えたあとの資料が読めなければ、元に戻して DeckError
 - 絵の直し（revise）は imagegen。ここの `keep` に、描いた絵を控えさせる
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
 import re
 import shutil
+import threading
 import time
+import uuid
 from pathlib import Path
 
 from . import deckio as D
@@ -26,10 +32,39 @@ from . import layers as L
 from . import modes as M
 from . import oscompat as OS
 from . import places as PL
+from . import tastes as T
 
 KEEP = 50                       # 控えの数。超えたら古いものから消す
 SETTINGS = D.DECK_KEYS - {"pages", "mode"}
 PAGE_SETTINGS = {"title", "talk", "draw"}
+WAIT = 60                       # ほかの直しが終わるのを待つ秒
+_LOCK, _HELD = threading.RLock(), {}
+
+
+@contextlib.contextmanager
+def alone(root: Path):
+    """この資料の直しと控えを、1 つずつにする（同じプロセスの中でも、別のプロセスとも）。中でもう一度呼んでもよい。"""
+    key = str(root)
+    with _LOCK:
+        if key in _HELD:
+            yield
+            return
+        PL.work(root).mkdir(parents=True, exist_ok=True)
+        fd = os.open(PL.work(root) / "edit.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            until = time.monotonic() + WAIT
+            while not OS.lock_nowait(fd):
+                if time.monotonic() > until:
+                    raise D.DeckError("ほかの直しが終わらないので、当てなかった。少し待って、もう一度頼む")
+                time.sleep(0.05)
+            _HELD[key] = fd
+            try:
+                yield
+                _trim(root)
+            finally:
+                del _HELD[key]
+        finally:
+            os.close(fd)
 
 
 def _write(path: Path, text: str) -> None:
@@ -48,8 +83,52 @@ def _entries(root: Path) -> list[Path]:
     return sorted((p for p in h.iterdir() if p.is_dir() and re.fullmatch(r"\d{4,}", p.name)), key=lambda p: int(p.name)) if h.is_dir() else []
 
 
+def _trim(root: Path) -> None:
+    """古い控えを消す。まとめて当てている途中では消さない（全部戻せなくなる）。"""
+    for p in _entries(root)[:-KEEP]:
+        shutil.rmtree(p, ignore_errors=True)
+
+
+def _mark(f: Path) -> str | None:
+    return hashlib.sha256(f.read_bytes()).hexdigest()[:16] if f.is_file() else None
+
+
+def mark(html: str) -> str:
+    """ページの中身の印（考えている間に書き換わったかを見る）。"""
+    return hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
+
+
+def _note(d: Path) -> dict:
+    return json.loads((d / "note.json").read_text(encoding="utf-8"))
+
+
+def _save(d: Path, note: dict) -> None:
+    _write(d / "note.json", json.dumps(note, ensure_ascii=False, indent=1) + "\n")
+
+
+def _seal(root: Path, d: Path) -> None:
+    """当てたあとの形の印を控えに足す。戻すときに違っていれば、そのあとに別の手が入っている。"""
+    note = _note(d)
+    for r in note["files"]:
+        r["made"] = _mark(root / r["file"])
+    _save(d, note)
+
+
+def _target(root: Path, name: str) -> Path:
+    """控えに書いてある戻し先。資料の中か、描いた絵（gen-…）だけ。受け取った資料の控えで、外のファイルに触らない。"""
+    to = root / name
+    if not to.resolve().is_relative_to(root.resolve()) and not (Path(name).is_absolute() and re.fullmatch(r"gen-[0-9a-f]+\.(png|json)", to.name)):
+        raise D.DeckError(f"控えの戻し先が、資料の外を指している: {name}")
+    return to
+
+
 def keep(root: Path, files: list[Path], say: str) -> Path:
     """files（資料の中でも外でも）の今の形を控える。無いファイルは「無かった」と書く。"""
+    with alone(root):
+        return _keep(root, files, say)
+
+
+def _keep(root: Path, files: list[Path], say: str) -> Path:
     old = _entries(root)
     to = _history(root) / f"{int(old[-1].name) + 1 if old else 1:04d}"
     d = to.with_name(f".{to.name}.new")            # 書き終えてから名前を付ける（読んでいる画面に、書きかけを見せない）
@@ -61,17 +140,17 @@ def keep(root: Path, files: list[Path], say: str) -> Path:
         rows.append({"file": rel, "kept": f"{i}{f.suffix}" if f.is_file() else None})
         if f.is_file():
             shutil.copy2(f, d / f"{i}{f.suffix}")
-    _write(d / "note.json", json.dumps({"say": say, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": rows}, ensure_ascii=False, indent=1) + "\n")
+    _save(d, {"id": uuid.uuid4().hex[:12], "say": say, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": rows})
     OS.replace(d, to)
-    for p in old[:max(0, len(old) + 1 - KEEP)]:
-        shutil.rmtree(p, ignore_errors=True)
     return to
 
 
 def _restore(root: Path, d: Path) -> dict:
-    note = json.loads((d / "note.json").read_text(encoding="utf-8"))
-    for r in note["files"]:
-        to = root / r["file"]                 # 絶対パスなら、そのまま（描いた絵の置き場が資料の外のとき）
+    note = _note(d)
+    rows = [(r, _target(root, r["file"])) for r in note["files"]]
+    if any(r["kept"] and Path(r["kept"]).name != r["kept"] for r, _ in rows):
+        raise D.DeckError("控えの書き方がおかしいので、戻さない")
+    for r, to in rows:
         if r["kept"]:
             to.parent.mkdir(parents=True, exist_ok=True)
             tmp = to.with_name(to.name + ".tmp")
@@ -86,13 +165,18 @@ def _restore(root: Path, d: Path) -> dict:
     return note
 
 
-def undo(path) -> str:
-    """いちばん新しい直しを 1 つ戻す。戻した直しの言葉を返す。"""
+def undo(path, force: bool = False) -> str:
+    """いちばん新しい直しを 1 つ戻す。戻した直しの言葉を返す。直したあとに別の手で書き換わっていれば、force でない限り断る。"""
     root = D.deck_file(path).parent
-    got = _entries(root)
-    if not got:
-        raise D.DeckError("戻せる直しが無い")
-    return _restore(root, got[-1])["say"]
+    with alone(root):
+        got = _entries(root)
+        if not got:
+            raise D.DeckError("戻せる直しが無い")
+        note = _note(got[-1])
+        later = [r["file"] for r in note["files"] if "made" in r and _mark(_target(root, r["file"])) != r["made"]]
+        if later and not force:
+            raise D.DeckError(f"「{note['say'][:60]}」のあとに、{'・'.join(later)} が別の手で書き換わっている。戻すとその分も消えるので、戻さなかった。それでもよければ「それでも戻して」（undo --force）")
+        return _restore(root, got[-1])["say"]
 
 
 def last(root: Path) -> str:
@@ -100,7 +184,7 @@ def last(root: Path) -> str:
     for _ in range(5):
         got = _entries(root)
         try:
-            return json.loads((got[-1] / "note.json").read_text(encoding="utf-8"))["say"] if got else ""
+            return _note(got[-1])["say"] if got else ""
         except FileNotFoundError:                  # 読む間に、別の人が戻した
             continue
     return ""
@@ -139,6 +223,11 @@ def _draw_of(deck: D.Deck, page: D.Page, given) -> dict:
 
 def apply(path, op: dict) -> dict:
     """直しを 1 つ当てる。{say: 1 行の文, pages: [変わったページの id], layers: [変わった層], deck: 設定が変わったか}。"""
+    with alone(D.deck_file(path).parent):
+        return _apply(path, op)
+
+
+def _apply(path, op: dict) -> dict:
     file = D.deck_file(path)
     root = file.parent
     deck = D.load(file)
@@ -173,6 +262,9 @@ def apply(path, op: dict) -> dict:
             layer = op.get("layer") or "text"
             if layer not in ("text", "figure"):
                 raise D.DeckError("言い換えられるのは、文字（text）と図の中の文字（figure）")
+            was = next((i for i in L.read(p.html).items if i.layer == layer and str(i.no) == str(op["item"])), None)
+            if op.get("was") is not None and was and op["was"] not in (was.text, was.lines):
+                raise D.DeckError(f"{p.no} ページ目の {op['item']} 番の文字は、いまは「{was.text[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
             try:
                 new = L.words(p.html, layer, int(op["item"]), str(op["to"]))
             except (TypeError, ValueError) as e:
@@ -293,6 +385,8 @@ def apply(path, op: dict) -> dict:
         writes[file] = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
         if raw == deck.raw and len(writes) == 1:
             raise D.DeckError("前と何も変わっていない")
+        if do == "set" and op["key"] in ("taste", "brand"):       # 描けなくなる値は書かない
+            T.load(raw.get("taste"), root, raw.get("brand"))
     kept = keep(root, [*writes, *moved], say)
     try:
         for f in moved:
@@ -303,6 +397,7 @@ def apply(path, op: dict) -> dict:
         for p in now.pages:                                       # 直したページが読めなくなったら戻す（前からの誤りは、そのまま）
             if p.id in hit and p.broken and not any(q.id == p.id and q.broken for q in deck.pages):
                 raise D.DeckError(p.findings[-1]["detail"])
+        _seal(root, kept)
     except BaseException:
         _restore(root, kept)
         raise
@@ -315,43 +410,62 @@ def count(root: Path) -> int:
     return int(got[-1].name) if got else 0
 
 
-def join(root: Path, since: int, say: str = "") -> None:
+def last_id(root: Path) -> str:
+    """いちばん新しい控えの名前（番号は、戻すと使い回す。名前は同じにならない）。無ければ空。"""
+    for _ in range(5):
+        got = _entries(root)
+        try:
+            return str(_note(got[-1]).get("id") or got[-1].name) if got else ""
+        except FileNotFoundError:
+            continue
+    return ""
+
+
+def _join(root: Path, since: int, say: str = "") -> None:
     """since 番の控えに、それより後の控えをまとめる（undo 1 回で全部戻る）。"""
     kept = [d for d in _entries(root) if int(d.name) >= since]
     if len(kept) < 2:
         return
-    first, notes = kept[0], [json.loads((d / "note.json").read_text(encoding="utf-8")) for d in kept]
-    rows, seen = [], set()
+    first, notes = kept[0], [_note(d) for d in kept]
+    rows, seen = [], {}
     for d, n in zip(kept, notes):
         for r in n["files"]:
-            if r["file"] in seen:                        # 先の控えが、まとめる前の形
+            if r["file"] in seen:                        # 先の控えが、まとめる前の形。当てたあとの印は、後の控えのもの
+                if "made" in r:
+                    seen[r["file"]]["made"] = r["made"]
                 continue
-            seen.add(r["file"])
             if r["kept"] and d is not first:
                 name = f"{d.name}-{r['kept']}"
                 shutil.copy2(d / r["kept"], first / name)
                 r = {**r, "kept": name}
+            seen[r["file"]] = r
             rows.append(r)
-    _write(first / "note.json", json.dumps({**notes[0], "say": say or "。".join(n["say"] for n in notes), "files": rows}, ensure_ascii=False, indent=1) + "\n")
+    _save(first, {**notes[0], "say": say or "。".join(n["say"] for n in notes), "files": rows})
     for d in kept[1:]:
         shutil.rmtree(d)
 
 
-def apply_all(path, ops: list[dict], say: str = "") -> list[dict]:
-    """直しをまとめて当て、控えを 1 つにする（undo 1 回で全部戻る）。1 つでも断られたら、どれも当てない。"""
+def apply_all(path, ops: list[dict], say: str = "", *, seen: dict | None = None, onto: str = "") -> list[dict]:
+    """直しをまとめて当て、控えを 1 つにする（undo 1 回で全部戻る）。1 つでも断られたら、どれも当てない。
+    seen（ページの id → mark）を渡すと、直すページが考えたときと違っていれば断る。onto に控えの名前を渡すと、それがまだいちばん新しいときだけ、そこにまとめる。"""
     root = D.deck_file(path).parent
-    done, first = [], None
-    try:
-        for op in ops:
-            done.append(apply(path, op))
-            first = first or count(root)
-    except BaseException:
-        while first and count(root) >= first:
-            _restore(root, _entries(root)[-1])
-        raise
-    if first:
-        join(root, first, say)
-    return done
+    with alone(root):
+        if seen:
+            now = {p.id: p for p in D.load(path).pages}
+            for pid in {str(op["page"]) for op in ops if op.get("page") is not None} & set(seen):
+                if pid not in now or mark(now[pid].html) != seen[pid]:
+                    raise D.DeckError(f"考えている間に、{f'{now[pid].no} ページ目が書き換わった' if pid in now else f'ページ「{pid}」が無くなった'}ので、当てなかった。もう一度頼む")
+        base, done = count(root), []
+        since = base if onto and onto == last_id(root) else base + 1
+        try:
+            for op in ops:
+                done.append(_apply(path, op))
+        except BaseException:
+            while count(root) > base:
+                _restore(root, _entries(root)[-1])
+            raise
+        _join(root, since, say)
+        return done
 
 
 def listing(deck: D.Deck) -> list[dict]:

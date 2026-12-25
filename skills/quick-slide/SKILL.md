@@ -12,7 +12,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 > **別の用事**: PPTX の取り込み・デザインテンプレート・前の画面・導入と更新・Windows と Codex での注意 → [`references/app.md`](references/app.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)
 
-入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
+入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の `video` と画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
 
 ## 1. 聞くのは最大 2 つ
 
@@ -88,9 +88,9 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
    | 全体をピッチ向けに | `edit <フォルダ> --taste pitch` |
    | 表紙だけ絵に | `edit <フォルダ> --page 1 --mode image --scene "描く場面"` のあと、`fill <フォルダ> --here --page 1` で描く |
    | この絵を夜に | `revise <フォルダ> --here --page 1 --note "夜にする"` |
-   | 元に戻して | `undo <フォルダ>` |
+   | 元に戻して | `undo <フォルダ>`（直したあとに手で書き換えた所があれば断られる。伝えて、よければ `--force`） |
 
-3. `build <フォルダ> --here --changed --no-fill --progress` で描き、`NG:` があれば直す（`--no-fill` を付けないと、まだ描いていない絵を全部描きにいく。絵を頼まれたときだけ `fill` する）
+3. `build <フォルダ> --here --changed --no-fill --progress` で描き、`NG:` があれば直す（`--no-fill` を付けないと、まだ描いていない絵を全部描きにいく。絵を頼まれたときだけ `fill` する）。前に出した PDF・PPTX は古くなるので消える。渡す前に `--format pdf,pptx` で出し直す
 4. 「3 ページ目の見出しを短くした」のように 1 行で言う
 
 - 1 つに決まらないときは、番号つきで最大 3 つの案を出す（「1. 落ち着いた言い切り／2. 問いかけ／3. 数字を前に」）

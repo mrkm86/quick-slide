@@ -1,8 +1,8 @@
 # 受け口 — 台本の読み方と、描く指示の組み方
 
-## 台本は html-slide と同じ
+## 台本は、前の版の html-slide と同じ
 
-台本の書き方は html-slide の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) が正本。image-slide は**同じ JSON をそのまま読む**（[ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
+台本の JSON（`--script`）の書き方は、前の版の html-slide（`legacy/html-slide`）の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) が正本。image-slide は**同じ JSON をそのまま読む**（[ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
 
 | 台本のキー | image-slide での扱い |
 |---|---|
@@ -42,7 +42,7 @@ html-slide の型の定義と同じ: `cover`・`section`・`photo` と、`quote`
 | ファイルが無く `prompt` がある | 描く文字の中で「この位置に描く絵: {prompt}」 |
 | どちらも無い | rc=2 |
 
-置き場の規則は html-slide と同じ（`html_slide.py images` の一覧がそのまま使える）。
+置き場の規則は前の版の html-slide と同じ（`legacy/html-slide/scripts/html_slide.py images` の一覧がそのまま使える）。
 参照画像は**描き直しの手がかり**であって、貼り込むのではない（写真そのものを見せたいなら html-slide）。
 
 ## 描く指示の組み方（`scripts/prompt.py`）

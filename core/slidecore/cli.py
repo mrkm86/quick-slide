@@ -189,8 +189,11 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
     if only is None:
         clean(out)
     else:                                              # 前の回の画像は使う。作り直さない出力は、古いまま残さない
+        gone = [n for n in ("deck.pdf", "deck.pptx") if (out / n).is_file() and n.split(".")[1] not in fmts]
         for n in ("deck.pdf", "deck.pptx", "review.html"):
             (out / n).unlink(missing_ok=True)
+        if gone:
+            print(f"前の回の {'・'.join(gone)} は古くなったので消した。渡す前に build --format {','.join(n.split('.')[1] for n in gone)} で出し直す", file=sys.stderr)
         for i in only:
             for p in (shots / "steps").glob(f"slide-{i + 1:02d}-*.png"):
                 p.unlink()
@@ -388,7 +391,7 @@ def cmd_edit(a) -> int:
 
 
 def cmd_undo(a) -> int:
-    print(f"戻した: {E.undo(a.deck)}")
+    print(f"戻した: {E.undo(a.deck, a.force)}")
     return 0
 
 
@@ -574,6 +577,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_edit)
     p = sub.add_parser("undo", help="いちばん新しい直しを 1 つ戻す")
     p.add_argument("deck")
+    p.add_argument("--force", action="store_true", help="直したあとに別の手で書き換えた分ごと戻す")
     p.set_defaults(func=cmd_undo)
     p = sub.add_parser("phrases", help="言い方の辞書")
     p.add_argument("deck", nargs="?", help="資料のフォルダ（ページの指し方も読む。--add なら、この資料だけに足す）")

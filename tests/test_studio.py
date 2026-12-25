@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,7 +24,7 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 from quick_slide.studio import make as M
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy
-from quick_slide.studio.engine import deckio
+from quick_slide.studio.engine import EngineFailed, deckio, edit
 from quick_slide.studio.writer import Writer, WriterFailed
 
 SHORT = "来月から始める"
@@ -141,6 +142,97 @@ class EditByWordsTests(StudioCase):
             time.sleep(0.05)
         d.open("other")
         self.assertNotIn("taste", json.loads((self.work / "other" / "deck.json").read_text(encoding="utf-8")))
+
+    def test_this_page_is_the_one_seen(self) -> None:
+        """「このページ」「3 ページ目」は、頼んだときに見えていたページ。待っている間に別のページへ移っても、並びが変わっても、同じページに当たる。"""
+        root = make(self.work)
+        gate = threading.Event()
+
+        def pen(prompt: str) -> dict:
+            gate.wait(30)
+            return one({"do": "words", "page": 1, "layer": "text", "item": 1, "to": "短い題"})
+        d = self.desk(pen)
+        d.look("plan")
+        n = len(d.told)
+        d.ask("say", text="1 ページ目の見出しを短く")
+        d.ask("say", text="このページを消して")
+        d.look("end")
+        edit.apply(root, {"do": "move", "page": "end", "to": 1})
+        gate.set()
+        s = self.idle(d, n + 2)
+        self.assertTrue(all(t["ok"] for t in s["told"][-2:]), s["told"])
+        raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+        self.assertEqual([p["id"] for p in raw["pages"]], ["end", "cover"])
+        self.assertIn("短い題", (root / "pages" / "cover.html").read_text(encoding="utf-8"))
+
+    def test_page_changed_while_thinking(self) -> None:
+        """書き手が考えている間に、そのページが外で書き換わったら当てない。"""
+        root = make(self.work)
+
+        def pen(prompt: str) -> dict:
+            edit.apply(root, {"do": "words", "page": "end", "item": 2, "to": "広い場所を決める"})
+            return one({"do": "words", "page": 3, "layer": "text", "item": 1, "to": SHORT})
+        d = self.desk(pen)
+        told = self.say(d, "3 ページ目の見出しを短く")
+        self.assertFalse(told["ok"], told)
+        self.assertIn("書き換わった", told["said"])
+        self.assertNotIn(SHORT, (root / "pages" / "end.html").read_text(encoding="utf-8"))
+
+    def test_old_ideas_do_not_undo_others(self) -> None:
+        """案を出したあとに、別の人が戻して別の直しを入れたら、案の番号は効かない（控えの番号が同じでも）。"""
+        root = make(self.work)
+        ideas = {"options": [{"title": t, "ops": [{"do": "words", "page": 3, "layer": "text", "item": 1, "to": t}]} for t in (SHORT, "始める月を決める")]}
+        d = self.desk([ideas])
+        self.assertTrue(self.say(d, "3 ページ目の見出しを短く")["ok"])
+        edit.undo(root)
+        edit.apply(root, {"do": "words", "page": "plan", "item": 1, "to": "手順は減らせる"})
+        self.idle(d)
+        self.assertFalse(self.say(d, "2 番")["ok"])
+        self.assertIn("手順は減らせる", (root / "pages" / "plan.html").read_text(encoding="utf-8"))
+
+    def test_stopped_drawing_says_the_edit_is_in(self) -> None:
+        """当てたあとに描く所で止まったら、直しは入っていると言う。勝手に描き直し始めない。"""
+        root = make(self.work)
+        d = self.desk()
+        real = d.engine.build
+        d.engine.build = mock.Mock(side_effect=EngineFailed("止めた"))
+        told = self.say(d, "全体をピッチ向けに")
+        self.assertFalse(told["ok"])
+        self.assertIn("直しは入っている", told["said"])
+        self.assertIn('"taste": "pitch"', (root / "deck.json").read_text(encoding="utf-8"))
+        time.sleep(2.5)
+        self.assertEqual(d.engine.build.call_count, 1)
+        d.engine.build = real
+        self.assertTrue(self.say(d, "元に戻して")["ok"])
+
+    def test_deck_with_music_can_be_edited(self) -> None:
+        """曲やブランドのファイルを使う資料でも、書き手の直しを確かめられる。"""
+        root = make(self.work, player={"bgm": "assets/a.mp3"})
+        (root / "assets").mkdir()
+        (root / "assets" / "a.mp3").write_bytes(b"x")
+        deck, ask = deckio.load(root), "3 ページ目の見出しを短く"
+        got = S.check(deck, one({"do": "words", "page": 3, "layer": "text", "item": 1, "to": SHORT})["options"][0], S.read(ask, deck, "end"), ask)
+        self.assertEqual(got[0]["page"], "end")
+        self.assertEqual((root / "assets" / "a.mp3").read_bytes(), b"x")
+
+    def test_look_is_only_for_the_look(self) -> None:
+        """文字の見た目の直しに、言い回しや図の直しを紛れ込ませない。"""
+        deck, ask = deckio.load(make(self.work)), "3 ページ目の文字を大きく"
+        for op in ({"do": "words", "page": 3, "layer": "text", "item": 1, "look": True, "to": "全然ちがう主張にする"},
+                   {"do": "page", "page": 3, "layer": "figure", "look": True, "html": PAGES["end"].replace("</section>", "<svg width='9' height='9'></svg></section>")}):
+            with self.assertRaises(ValueError, msg=str(op)):
+                S.check(deck, {"ops": [op]}, S.read(ask, deck, "end"), ask)
+
+    def test_removing_a_part_is_not_removing_the_page(self) -> None:
+        """「3 ページ目の図を消して」で、ページを外さない。書き手がページを外す答えを返しても断る。"""
+        deck = deckio.load(make(self.work))
+        for ask in ("3 ページ目の図を消して", "このページの文字を消して", "3 ページ目の見出しを消して", "見出しの色を元に戻して", "3 ページ目に画像が欲しい"):
+            how = S.read(ask, deck, "end")
+            self.assertEqual(how["kind"], "write", ask)
+            with self.assertRaises(ValueError, msg=ask):
+                S.check(deck, {"ops": [{"do": "remove", "page": 3}]}, how, ask)
+        self.assertEqual(S.read("画像で書き出して", deck, "end")["kind"], "export")
+        self.assertEqual(S.read("それでも戻して", deck, "end"), {"kind": "undo", "force": True})
 
     def test_waiting_edit_stays_with_its_deck(self) -> None:
         """新しい資料を作っている間に頼んだ直しを、できあがった別の資料に当てない。"""
