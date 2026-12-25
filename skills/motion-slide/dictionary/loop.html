@@ -1,0 +1,38 @@
+<!--
+芯の組み見本 core/dictionary/loop.html に、時間の属性だけを足したもの（選ぶ・避ける・組み方・替える所は、芯の見本の先頭を読む）
+motion_orders: 起点の言葉 → 矢印と次の言葉を 1 組ずつ → 輪が閉じて真ん中の言葉 → 切れ目と打ち手
+pause: 輪が閉じた所で一拍おき、打ち手を出す
+-->
+<section>
+  <style>
+    h2 { width: 800px; }
+    .ring { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+    .n { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); line-height: 1.4; }
+    .n.hit { color: var(--key-text); }
+    .mid { color: var(--sub); font-family: var(--font-body); font-weight: 400; font-size: var(--t-body); }
+    .fix { position: absolute; left: var(--pad-x); width: calc(700px + var(--line) / 2 - var(--pad-x)); top: 504px; border-top: var(--rule) solid var(--key-edge); padding-top: var(--space-2); }
+    .fix b { display: block; font-family: var(--font-head); font-size: var(--t-head); line-height: 1.35; color: var(--key-text); }
+    .fix p { margin-top: var(--space-2); }
+    .src { position: absolute; left: var(--pad-x); bottom: 110px; }
+  </style>
+  <svg class="ring" viewBox="0 0 1920 1080" aria-hidden="true">
+    <defs><marker id="tip" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sub)" /></marker></defs>
+    <g fill="none" stroke="var(--sub)" stroke-width="var(--line-strong)">
+      <path data-step="1" d="M1470.0 245.6 A340 340 0 0 1 1625.1 440.6" marker-end="url(#tip)" />
+      <path data-step="2" d="M1625.1 639.4 A340 340 0 0 1 1459.6 840.2" marker-end="url(#tip)" />
+      <path data-step="3" d="M1140.4 840.2 A340 340 0 0 1 980.5 656.3" marker-end="url(#tip)" />
+      <path data-step="4" d="M973.2 446.3 A340 340 0 0 1 1130.0 245.6" marker-end="url(#tip)" />
+    </g>
+    <!-- 切れ目。輪を止める所 -->
+    <path data-step="5" d="M1066.7 357.8 L997.4 303.6" fill="none" stroke="var(--key-edge)" stroke-width="calc(var(--line-strong) * 2)" />
+    <path data-step="5" data-enter="draw" d="M1032.1 330.7 L700 330.7 V504" fill="none" stroke="var(--key-edge)" stroke-width="var(--line)" />
+  </svg>
+  <h2>町のバスは、<br>便を減らすほど客が減る</h2>
+  <p class="n hit" style="left:1300px;top:200px">便を減らす</p>
+  <p class="n" data-step="1" style="left:1640px;top:540px">待つ時間が<br>延びる</p>
+  <p class="n" data-step="2" style="left:1300px;top:880px">乗る人が減る</p>
+  <p class="n" data-step="3" style="left:960px;top:540px">運賃の<br>収入が減る</p>
+  <p class="n mid" data-step="4" style="left:1300px;top:540px">回るたびに<br>客が減っていく</p>
+  <div class="fix" data-step="5"><b>小さなバスで<br>本数を保つ</b><p>便を減らさず、輪をここで切る</p></div>
+  <small class="src">町の路線バスの例（架空）</small>
+</section>

@@ -1,5 +1,6 @@
 """テイスト（同梱・持ち込み・ブランドの上書き）・組み見本・警告の規則。"""
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from common import CORE, EXAMPLE, WEB, check, cli, deck, inspect, png, rules, tmp
 
-from slidecore import gallery
+from slidecore import gallery, modes
 from slidecore import palette as P
 from slidecore import tastes as T
 
@@ -84,6 +85,43 @@ def t_recipes_pitch():
 def t_recipes_paper():
     """組み見本はどれも誤りも警告も出ない: paper"""
     _recipes("paper")
+
+
+def t_dictionary_ways():
+    """辞書の 1 件は、同じ id で描き方ごとの実現につながる。1 枚の絵の型は全部が 1 件ずつ出て、組み方の文は描く指示と同じ。芯の無い id を指さない"""
+    image = modes.image()
+    types, core = image.types(), {r["name"]: r for r in gallery.recipes()}
+    check([t["id"] for t in types] == list(image.S.TYPES), "型と辞書の並びが違う")
+    check(all(t["composition"] == image.P.TYPE_NOTES[t["id"]] for t in types), "描く指示と違う文を出している")
+    for t in types:
+        check(t["of"] in core and set(t) == {"id", "of", "composition"} if "of" in t else all(t.get(k) for k in ("title", "choose", "avoid")) and t["id"] not in core, f"{t['id']}: 芯に同じ見せ方があれば of、無ければ title・choose・avoid を書く")
+    got = gallery.entries()
+    check(sum(len(r["ways"].get("image", [])) for r in got) == len(types) and len({r["name"] for r in got}) == len(got), "型が抜けたか、id が重なった")
+    check(all(r[k] for r in got for k in ("title", "choose", "avoid", "composition")), "共通の項目が空の件がある")
+    _, o, _ = cli("catalog", "--text", ok=0)
+    check(all(f"型 {t['id']}" in o for t in types) and "描き方: 図解＝見本あり・1 枚の絵＝型 bar-chart・動き＝段の付いた見本あり" in o, o[-500:])
+    _, o, _ = cli("catalog", "--mode", "image", ok=0)
+    check(f"同梱 {len(types)} 件" in o and "loop（" not in o and ".png" not in o, o[-300:])
+
+
+def t_dictionary_moving():
+    """動きの見本は、時間の属性を消すと芯の見本と 1 字も違わない。3 つのテイストで、どの段にも誤りも警告も無い"""
+    from concurrent.futures import ThreadPoolExecutor
+    rs = gallery.moving()
+    check(len(rs) >= 3 and all(r["ways"]["motion"][k] for r in rs for k in ("orders", "pause")), str(len(rs)))
+    body = lambda f: Path(f).read_text(encoding="utf-8").split("-->", 1)[1].strip()
+    for r in rs:
+        check(re.sub(r' data-(?:step|until|hl|dim|strike|count|enter|delay|dur|times)="[^"]*"', "", body(r["file"])) == body(r["ways"]["html"]), f"{r['name']}: 芯の見本と、時間の属性のほかが違う")
+
+    def one(taste):
+        with tempfile.TemporaryDirectory() as t:
+            gallery.recipe_deck(taste, Path(t), rs)
+            rep = inspect(Path(t))
+        check(all(len(p["steps"]) >= 2 and p["mode"] == "motion" for p in rep["pages"]), str([(p["id"], p["steps"]) for p in rep["pages"]]))
+        return [f"{taste} {p['id']}: {f['rule']} {f['target']} {f['detail']}" for p in rep["pages"] for f in p["findings"] if f["level"] != "info"]
+    with ThreadPoolExecutor(3) as ex:
+        bad = [x for xs in ex.map(one, ("quiet", "pitch", "paper")) for x in xs]
+    check(not bad, "\n".join(bad))
 
 
 def t_own_taste():

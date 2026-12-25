@@ -13,6 +13,7 @@ from pathlib import Path
 
 MODES = ("html", "image", "motion")
 DEFAULT = "html"
+NAMES = {"html": "図解", "image": "1 枚の絵", "motion": "動き"}
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
 
 

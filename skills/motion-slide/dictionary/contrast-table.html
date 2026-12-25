@@ -1,0 +1,35 @@
+<!--
+芯の組み見本 core/dictionary/contrast-table.html に、時間の属性だけを足したもの（選ぶ・避ける・組み方・替える所は、芯の見本の先頭を読む）
+motion_orders: 表の枠・項目・いままでの列を先に見せる → 変えたあとの列 → 差の列
+pause: 差の列は、読み比べる時間がいるので長めに
+-->
+<section>
+  <style>
+    table { width: 100%; flex: 1; margin-top: var(--space-3); border-top: var(--rule) solid var(--rule-color); }
+    th, td { border-bottom: var(--hair) solid var(--hair-color); padding: 0; vertical-align: middle; text-align: right; white-space: nowrap; font-weight: 400; }
+    thead th { height: 56px; color: var(--sub); border-bottom-color: var(--rule-color); }
+    th:first-child { text-align: left; }
+    tbody th { font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); }
+    .a, .b { font-family: var(--font-num); font-variant-numeric: tabular-nums lining-nums; }
+    .a { font-size: var(--t-lead); color: var(--sub); width: 17%; }
+    .b { font-size: calc(var(--t-figure) * .9); line-height: 1.1; font-weight: 700; width: 27%; }
+    .u { font-size: .5em; margin-left: .1em; }
+    /* 色は見出しの主張の行だけ */
+    tbody tr:first-child .b { color: var(--key-text); }
+    .d { width: 25%; }
+    small { margin-top: var(--space-2); }
+  </style>
+  <h2>生地を前の晩に仕込むと、朝は1時間半おそく始められる</h2>
+  <table>
+    <thead><tr><th>項目</th><th>いままで</th><th>前の晩の仕込み</th><th>差</th></tr></thead>
+    <tbody>
+      <tr><th>出勤の時刻</th><td class="a">4:00</td><td class="b" data-step="1" data-enter="fade">5:30</td><td class="d" data-step="2" data-enter="fade">1時間30分おそい</td></tr>
+      <tr><th>開店までの作業</th><td class="a">180分</td><td class="b" data-step="1" data-enter="fade">90<span class="u">分</span></td><td class="d" data-step="2" data-enter="fade">90分へる</td></tr>
+      <tr><th>焼く回数</th><td class="a">2回</td><td class="b" data-step="1" data-enter="fade">4<span class="u">回</span></td><td class="d" data-step="2" data-enter="fade">2回ふえる</td></tr>
+      <tr><th>売れ残り</th><td class="a">38個</td><td class="b" data-step="1" data-enter="fade">14<span class="u">個</span></td><td class="d" data-step="2" data-enter="fade">24個へる</td></tr>
+      <tr><th>売り切れる時刻</th><td class="a">15時</td><td class="b" data-step="1" data-enter="fade">18<span class="u">時</span></td><td class="d" data-step="2" data-enter="fade">3時間のびる</td></tr>
+      <tr><th>1日の売上</th><td class="a">8.2万円</td><td class="b" data-step="1" data-enter="fade">9.1<span class="u">万円</span></td><td class="d" data-step="2" data-enter="fade">0.9万円ふえる</td></tr>
+    </tbody>
+  </table>
+  <small>町のパン屋の4週間の平均（架空の数値）。開店は7時</small>
+</section>
