@@ -84,6 +84,9 @@ const at = (n) => plain((n.type === "rule" ? n.prelude : n.tokens).find((x) => x
 const nameOf = (n) => unquote(n.prelude.join("").trim().replace(/^@[-\w\\]+\s*/, ""));
 const KEYFRAMES = /^@(-webkit-)?keyframes$/;
 
+/** 字体の名前。引用符なしの 2 語以上（My Face）は、空白 1 つでつないだ名前と同じ。 */
+const family = (tokens) => { const w = tokens.filter((x) => x.trim() && !x.startsWith("/*")); return w.length === 1 ? (/^["']/.test(w[0]) ? unquote(w[0]) : plain(w[0])) : w.map(plain).join(" "); };
+
 /** ページの中で決めた名前（ほかのページと混ざらないように変えるもの）。全部の <style> を先に見てから渡す。 */
 export function collectNames(css, names = { frames: new Set(), fonts: new Set(), props: new Set() }) {
   const walk = (ns) => ns.forEach((n) => {
@@ -91,7 +94,7 @@ export function collectNames(css, names = { frames: new Set(), fonts: new Set(),
     const a = at(n);
     if (KEYFRAMES.test(a)) names.frames.add(nameOf(n));
     else if (a === "@property") names.props.add(nameOf(n));
-    else if (a === "@font-face") for (const k of n.body) { const d = k.type === "decl" && splitDecl(k.tokens); if (d && d.prop === "font-family") names.fonts.add(unquote(d.value.join("").trim())); }
+    else if (a === "@font-face") for (const k of n.body) { const d = k.type === "decl" && splitDecl(k.tokens); if (d && d.prop === "font-family") names.fonts.add(family(d.value)); }
     else walk(n.body);
   });
   walk(parse(css));
@@ -102,11 +105,27 @@ function rename(prop, value, ctx) {
   const N = ctx.names;
   if (!N) return value;
   const custom = prop.startsWith("--");
+  const face = prop === "font-family" || prop === "font" || custom;
+  // 引用符なしの字体名は、名前の始まり（先頭・, の後・font の大きさの後）から , か終わりまでの語の並びで見つけ、引用符つきにする
+  const bare = face ? [...N.fonts].map((f) => f.split(" ")) : [];
+  const starts = (k) => !k || k === "," || k === ")" || /^[-+.\d]/.test(k) || /^((x{1,3}-)?(small|large)|medium|smaller|larger|normal)$/i.test(k);
+  const from = value;
+  value = [];
+  for (let i = 0; i < from.length; i++) {
+    let hit = null;
+    if (from[i].trim() && starts(value.findLast((x) => x.trim()))) for (const words of bare) {
+      let j = i, n = 0;
+      while (j < from.length && n < words.length && !/^["']/.test(from[j]) && (from[j].trim() ? plain(from[j]) === words[n] : n > 0)) { if (from[j].trim()) n++; j++; }
+      const next = from.slice(j).find((x) => x.trim());
+      if (n === words.length && (!next || next === "," || next === "!")) { hit = [words.join(" "), j]; break; }
+    }
+    if (hit) { value.push(JSON.stringify(hit[0])); i = hit[1] - 1; } else value.push(from[i]);
+  }
   return value.map((k) => {
     const w = /^["']/.test(k) ? unquote(k) : plain(k);
     if (N.props.has(w)) return `--${ctx.prefix}${w.slice(2)}`;
     if ((/^(-webkit-)?animation(-name)?$/.test(prop) || custom) && N.frames.has(w)) return ctx.prefix + w;
-    if ((prop === "font-family" || prop === "font" || custom) && N.fonts.has(w)) return `"${ctx.prefix}${w}"`;
+    if (face && /^["']/.test(k) && N.fonts.has(w)) return `"${ctx.prefix}${w}"`;
     return k;
   });
 }

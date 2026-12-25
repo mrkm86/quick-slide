@@ -76,6 +76,12 @@ def t_names_are_per_page():
     t = (out / "deck.html").read_text(encoding="utf-8")
     for want in ('font-family:"one--My Face"', '"one--My Face",serif', "@property --one--deg", "var(--one--deg)", "--one--deg:9deg", "animation:one--k 1s"):
         check(want in t, f"{want} が無い")
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        f'import {{scopeCss,collectNames}} from {json.dumps((SCRIPTS / "cssfix.mjs").as_uri())};'
+                        'const c="@font-face{font-family: My  Face;src:url(a)} p{font-family:My Face , serif} b{font:700 20px/1.2 My Face} i{font-family:Not My Face}";'
+                        'console.log(scopeCss(c,"X",{ids:new Map(),prefix:"a--",names:collectNames(c)}).css)'],
+                       capture_output=True, text=True, encoding="utf-8")
+    check(r.stdout.count('"a--My Face"') == 3 and "20px/1.2 " in r.stdout and '"a--My Face",serif' in r.stdout.replace(" ,", ",").replace(", ", ",") and "Not My Face" in r.stdout, r.stdout + r.stderr)
     from PIL import Image
     with Image.open(out / "slides" / "slide-01.png") as im:
         check(im.convert("RGB").getpixel((900, 700)) == (1, 2, 3), "section 自身の id の指定が効かない")
