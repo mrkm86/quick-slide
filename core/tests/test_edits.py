@@ -299,17 +299,17 @@ def t_stop_painting():
         return
     root = deck({"a": '<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'})
     exe, mark = tmp() / "slow.py", tmp() / "pid"
-    exe.write_text(f"#!/usr/bin/env python3\nimport os, time\nopen({str(mark)!r}, 'w').write(str(os.getpid()))\ntime.sleep(120)\n", encoding="utf-8")
+    exe.write_text(f"#!/usr/bin/env python3\nimport os, time\nopen({str(mark)!r}, 'w', encoding='utf-8').write(str(os.getpid()))\ntime.sleep(120)\n", encoding="utf-8")
     exe.chmod(0o755)
     p = subprocess.Popen([sys.executable, str(ROOT / "skills" / "quick-slide" / "scripts" / "slide.py"), "fill", str(root), "--here"], env={**os.environ, "SLIDE_PAINTER": str(exe)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(300):
-        if mark.is_file() and mark.read_text():
+        if mark.is_file() and mark.read_text(encoding="utf-8"):
             break
         time.sleep(0.1)
     p.send_signal(signal.SIGTERM)
     check(p.wait(20) == 143, str(p.returncode))
     try:
-        os.kill(int(mark.read_text()), 0)
+        os.kill(int(mark.read_text(encoding="utf-8")), 0)
         check(False, "描く子が残っている")
     except ProcessLookupError:
         pass

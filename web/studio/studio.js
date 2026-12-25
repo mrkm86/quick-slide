@@ -2,7 +2,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
-let state = null, shown = {}, overlay = false, shownUrl = "", failed = "";
+let state = null, shown = {}, overlay = false, shownUrl = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -48,6 +48,7 @@ function place() {
   frame.hidden = false;
   const base = new URL(`${d.url}?v=${d.stamp}${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.no}${d.stop ? "." + d.stop : ""}`;
   if (to === shownUrl) return;
+  going = p.no;
   if (shownUrl.split("#")[0] === base) frame.contentWindow.location.replace(to);      // 同じ資料の中の移動は、読み直さない
   else frame.src = to;
   shownUrl = to;
@@ -158,6 +159,8 @@ $("new-form").onsubmit = async (e) => { e.preventDefault(); if (await send("new"
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる
   const d = state && state.deck, m = e.data;
   if (!d || e.source !== frame.contentWindow || !m || m.qs !== "move") return;
+  if (going && m.page !== going) return;                                // 開かせる前の場所の知らせ（読み込みの直後など）。利用者が送ったのではない
+  going = 0;
   const p = d.pages[m.page - 1];
   if (p && (p.id !== d.page || m.stop !== d.stop || m.stops !== d.stops)) { shownUrl = shownUrl.split("#")[0] + `#${m.page}${m.stop ? "." + m.stop : ""}`; send("page", { page: p.id, stop: m.stop, stops: m.stops }); }
 });
