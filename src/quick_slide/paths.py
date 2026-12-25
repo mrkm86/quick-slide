@@ -23,7 +23,8 @@ SKILLS_DIR = REPO_ROOT / "skills"
 # スライドのスキルの共通の芯（`slidecore`。置き場・Chrome の探し方・配色など。docs/adr/0040-one-core-three-modes.md）
 CORE_DIR = REPO_ROOT / "core"
 # いまサーバが呼ぶ前の版のエンジンの置き場（`skills/` の隣）
-LEGACY_NAME = "legacy"
+LEGACY_DIR = REPO_ROOT / "legacy"
+LEGACY_SKILLS = ("html-slide", "motion-slide")
 # 同梱の見本（モードごとに 1 冊。最初の起動で入れる。docs/adr/0007-bundled-samples.md）
 SAMPLES_DIR = REPO_ROOT / "samples"
 
@@ -31,11 +32,10 @@ SAMPLES_DIR = REPO_ROOT / "samples"
 def engine_path(rel: str, skills_dir: Path = SKILLS_DIR) -> Path:
     """エンジンのフォルダ・ファイルの在りか（`<スキル>/…` で渡す）。サーバがエンジンの場所を決めるのは、ここ 1 か所。
 
-    前の版の html-slide・motion-slide は `skills/` の隣の `legacy/` にある（ADR 0040）。`legacy/` にそのスキルが無ければ
-    `skills/` を見る（試験の偽物のエンジンは `skills/` だけに置く）。"""
+    前の版の html-slide・motion-slide は `legacy/` にある（ADR 0040）。`skills/` の同じ名前は台本の形が違う新しい版なので、
+    `legacy/` に無くてもそちらへは落ちない。別の置き場（試験の偽物のエンジン）を渡されたら、その中だけを見る。"""
     skill, _, rest = rel.partition("/")
-    legacy = skills_dir.parent / LEGACY_NAME / skill
-    base = legacy if legacy.is_dir() else skills_dir / skill
+    base = (LEGACY_DIR if skill in LEGACY_SKILLS and skills_dir == SKILLS_DIR else skills_dir) / skill
     return base / rest if rest else base
 
 

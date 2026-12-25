@@ -45,6 +45,11 @@ def _cfg(cfg: dict | None) -> dict:
         return {}
 
 
+def core_cfg() -> dict:
+    """3 つのスキルの共通の設定で引くとき。共通の設定（slide）に無い在りかは、前からある html-slide の設定から補う。"""
+    return {**_cfg(None), **{k: v for k, v in PL.load_config("slide").items() if v is not None}}
+
+
 def product_dir() -> pathlib.Path:
     """Quick Slide の置き場の中の、html-slide の道具の置き場（入れるのは Quick Slide の setup）。"""
     return PL.home() / "engines" / SKILL

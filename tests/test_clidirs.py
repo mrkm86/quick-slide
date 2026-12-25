@@ -43,6 +43,19 @@ class OneSourceTest(unittest.TestCase):
         self.assertEqual(Path(out).resolve(), core)
 
 
+class EnginePathTest(unittest.TestCase):
+    def test_the_old_engines_come_from_legacy_and_never_from_skills(self) -> None:
+        """前の版は legacy/。無くても、台本の形が違う skills/ の新しい版へは落ちない。別の置き場を渡されたら、その中だけ。"""
+        from quick_slide import paths as P
+
+        self.assertEqual(P.engine_path("html-slide/scripts/html_slide.py"), REPO / "legacy" / "html-slide" / "scripts" / "html_slide.py")
+        self.assertEqual(P.engine_path("image-slide"), REPO / "skills" / "image-slide")
+        with mock.patch.object(P, "LEGACY_DIR", temp_dir(self)):
+            self.assertFalse(P.engine_path("motion-slide").exists())
+        fake = temp_dir(self) / "skills"
+        self.assertEqual(P.engine_path("html-slide/x", fake), fake / "html-slide" / "x")
+
+
 class SearchPathTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = temp_dir(self, "qs-clidirs-")

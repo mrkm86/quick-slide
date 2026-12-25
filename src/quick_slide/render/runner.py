@@ -32,7 +32,7 @@ from typing import Any
 
 from ..childenv import child_env
 from ..engines import RC_DEPENDENCY, RC_OK, RC_PARTIAL, RC_SCRIPT, Engine
-from ..paths import CORE_DIR, SKILLS_DIR
+from ..paths import SKILLS_DIR
 from ..worker.proc import run_process
 from ..worker.tools import Tools
 
@@ -102,7 +102,7 @@ class Prerequisites:
 
 def _browser_probe(*, tools: Tools, home: Path, cwd: Path, stop: threading.Event | None = None) -> dict[str, Any] | None:
     """芯の `browser.py`（Node・puppeteer-core・Chrome の在りかの探し方の正本）の答え。聞けなければ None。"""
-    probe = CORE_DIR / "slidecore" / "browser.py"
+    probe = tools.skills_dir.parent / "core" / "slidecore" / "browser.py"
     if not probe.is_file():
         return None
     r = run_process([tools.python, str(probe)], cwd=cwd, env=child_env(home=home, extra=tools.extra_env),

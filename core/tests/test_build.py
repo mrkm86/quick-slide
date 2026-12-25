@@ -36,6 +36,35 @@ def t_core_missing():
     check(r.returncode == 0 and "quiet" in r.stdout.decode("utf-8"), str(r))
 
 
+def t_core_config():
+    """道具の在りかと Codex: 共通の設定（slide）が先で、書いていないものは前からある html-slide の設定から補う。環境変数は SLIDE_CODEX が先"""
+    import os
+    import sys
+    from slidecore import browser as B
+    from slidecore import codex_run as X
+    home = tmp()
+    keys = {k: os.environ.pop(k, None) for k in ("HTML_SLIDE_CHROME", "HTML_SLIDE_NODE_MODULES", "SLIDE_CODEX", "HTML_SLIDE_CODEX", "QUICK_SLIDE_HOME")}
+    try:
+        os.environ["QUICK_SLIDE_HOME"] = str(home)
+        for skill, text in (("html-slide", "chrome: /old/chrome\nnode_modules: /old/node\n"), ("slide", "chrome: /new/chrome\n")):
+            (home / "engines" / skill).mkdir(parents=True)
+            (home / "engines" / skill / "config.yaml").write_text(text, encoding="utf-8")
+        cfg = B.core_cfg()
+        check((cfg["chrome"], cfg["node_modules"]) == ("/new/chrome", "/old/node"), str(cfg))
+        check(B._cfg(None)["chrome"] == "/old/chrome", "前の版の設定まで変わった")
+        os.environ["HTML_SLIDE_CODEX"] = sys.executable
+        os.environ["SLIDE_CODEX"] = "no-such-codex"
+        check(X.find_cli({}) == sys.executable, "HTML_SLIDE_CODEX だけの呼び手に SLIDE_CODEX が効いた")
+        try:
+            X.find_cli({}, ("SLIDE_CODEX", "HTML_SLIDE_CODEX"))
+        except X.CodexError:
+            return
+        raise AssertionError("SLIDE_CODEX が先に効いていない")
+    finally:
+        for k, v in keys.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def t_doc_links():
     """文書の相対のリンクが、すべて在るファイルを指す。`where` が出す場所も在る"""
     import re

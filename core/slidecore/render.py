@@ -95,7 +95,7 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
 
 def lacking() -> str:
     """Chrome で描く道具が足りなければ、その文（足りていれば空）。"""
-    lack = B.missing()
+    lack = B.missing(B.core_cfg())
     return "・".join(lack) + "。" + B.SETUP_HINT if lack else ""
 
 
@@ -103,12 +103,12 @@ def run(job: dict) -> dict:
     lack = lacking()
     if lack:
         raise RenderError(lack, 4)
-    node, _ = B.node()
+    node, _ = B.node(B.core_cfg())
     with tempfile.TemporaryDirectory(prefix="slide-core-") as tmp:
         j, r = Path(tmp) / "job.json", Path(tmp) / "result.json"
         j.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
         try:
-            got = subprocess.run([node, str(ENGINE), str(j), str(r)], capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT, env=B.child_env())
+            got = subprocess.run([node, str(ENGINE), str(j), str(r)], capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT, env=B.child_env(B.core_cfg()))
         except subprocess.TimeoutExpired:
             raise RenderError(f"Chrome の処理が {TIMEOUT} 秒で終わらない")
         if got.returncode != 0 or not r.is_file():

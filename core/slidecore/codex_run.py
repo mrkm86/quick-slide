@@ -76,9 +76,10 @@ def real_home() -> pathlib.Path:
     return pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex").expanduser()
 
 
-def find_cli(cfg: dict, env: str = "HTML_SLIDE_CODEX") -> str:
-    """codex の実行ファイル。env は呼ぶ側の環境変数の名前（SLIDE_CODEX はどのエンジンにも効く）。"""
-    cli = os.environ.get(env) or os.environ.get("SLIDE_CODEX") or cfg.get("codex_bin") or shutil.which("codex")
+def find_cli(cfg: dict, env: str | tuple = "HTML_SLIDE_CODEX") -> str:
+    """codex の実行ファイル。env は呼ぶ側の環境変数の名前（並べたら先のものが勝つ）。"""
+    names = (env,) if isinstance(env, str) else env
+    cli = next((os.environ[n] for n in names if os.environ.get(n)), None) or cfg.get("codex_bin") or shutil.which("codex")
     if not cli or not shutil.which(cli):
         raise CodexError("auth", "codex が見つからない（npm install -g @openai/codex、設定の codex_bin でも指せる）")
     return shutil.which(cli)
@@ -152,7 +153,7 @@ def _read_auth(path: pathlib.Path) -> bytes:
         raise CodexError("auth", f"{path} が読めない（{e.__class__.__name__}）。`codex login` で入り直す")
 
 
-def quick_check(cfg: dict, env: str = "HTML_SLIDE_CODEX") -> str:
+def quick_check(cfg: dict, env: str | tuple = "HTML_SLIDE_CODEX") -> str:
     """子プロセスを起こさずに見られるところだけ見る（codex が見つかり、ChatGPT のログインの記録がある）。
     呼ぶ側が「描けそうか」を画面に出すための軽い確かめで、トークンが生きているか・更新できるかは見ない
     （それは描く前の `check_auth` が見る）。戻り値は codex の在りか。"""
