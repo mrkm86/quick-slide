@@ -21,6 +21,7 @@ TIME = {"data-step", "data-until", "data-hl", "data-dim", "data-ring", "data-str
         "data-from", "data-to", "data-times", "data-chapter", "data-term"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 INLINE = {"a", "b", "br", "code", "em", "i", "mark", "q", "ruby", "rb", "rt", "rp", "s", "small", "span", "strong", "sub", "sup", "u", "wbr"}
+BR = "\x1f"                # 読み取りの中での <br>（書いてある改行と区別する。空白として扱われる字）
 SKIP = {"style", "script", "title", "desc", "defs", "template"}
 
 
@@ -33,6 +34,7 @@ class Item:
     start: int
     end: int
     no: int = 0
+    lines: str = ""          # 改行（<br>）を残した文字
 
 
 @dataclass
@@ -89,7 +91,7 @@ class _Reader(HTMLParser):
             self.out.frame.append((tag, rest))
         if tag in VOID:
             if tag == "br" and not svg:
-                self._text("\n", len(raw))
+                self._text(BR, len(raw))
             return
         self.stack.append({"tag": tag, "plain": plain, "wire": wire, "svg": svg, "inner": pos + len(raw), "runs": [], "kids": [], "own": False, "deep": False})
 
@@ -131,7 +133,7 @@ class _Reader(HTMLParser):
             parts = x["kids"]
         else:
             parts = [(x["inner"], end, "".join(t for _, _, t in x["runs"]))]
-        self.out.items += [Item(layer, x["tag"], _flat(t), a, b) for a, b, t in parts]
+        self.out.items += [Item(layer, x["tag"], _flat(t), a, b, lines="\n".join(filter(None, map(_flat, t.split(BR))))) for a, b, t in parts]
 
     def _text(self, t: str, n: int):
         if self._in("style"):
@@ -158,7 +160,24 @@ class _Reader(HTMLParser):
 
 
 def _flat(t: str) -> str:
-    return re.sub(r"\s+", " ", t).strip()
+    return re.sub(r"\s+", " ", t.replace(BR, " ")).strip()
+
+
+def _marks(src: str) -> list[tuple[str, str]]:
+    """文の中の強調（<b>・<em> など）。[(タグ, 中の文字の HTML)]。"""
+    return re.findall(rf"<({'|'.join(INLINE)})>([^<]*)</\1>", src)
+
+
+def unmarked(before: str, after: str) -> list[str]:
+    """言い換えで外れた強調の、中の文字。"""
+    left = [t for _, t in _marks(after)]
+    out = []
+    for _, t in _marks(before):
+        if t in left:
+            left.remove(t)
+        elif t.strip():
+            out.append(H.unescape(t).strip())
+    return out
 
 
 def read(src: str) -> Page:
@@ -179,8 +198,14 @@ def words(src: str, layer: str, no: int, to: str) -> str:
     new = H.escape(to.strip(), quote=False)
     if not new:
         raise ValueError("空の文字にはできない（消すなら、ページの HTML から外す）")
-    new = new.replace("\n", "<br>" if layer == "text" else " ")
+    new = re.sub(r"[ \t]*\r?\n[ \t]*", "<br>" if layer == "text" else " ", new)
     old = src[it.start:it.end]
+    at = 0
+    for tag, inner in _marks(old):                       # 強調した言葉が残っていれば、強調も残す
+        i = new.find(inner, at) if inner.strip() else -1
+        if i >= 0:
+            mark = f"<{tag}>{inner}</{tag}>"
+            new, at = new[:i] + mark + new[i + len(inner):], i + len(mark)
     pre, post = re.match(r"\s*", old).group(0), re.search(r"\s*$", old).group(0)
     return src[:it.start] + pre + new + post + src[it.end:]
 

@@ -41,7 +41,7 @@ main > section > * + *, aside > section > * + *, form > * + * { margin-top: 12px
 #findings li { padding: 6px 0 6px 12px; border-left: 5px solid var(--warn); margin: 6px 0; }
 #findings li.error { border-color: var(--bad); }
 #findings li.ok { border-color: #2c7a4b; }
-#items form { display: grid; grid-template-columns: 7em 1fr auto; gap: 10px; align-items: center; }
+#items form { display: grid; grid-template-columns: 7.5em 1fr 13em; gap: 10px; align-items: center; }
 #items form > * { margin: 0; }
 #items form + form { margin-top: 10px; }
 #plan li { padding: 6px 0; border-top: 1px solid var(--line); }

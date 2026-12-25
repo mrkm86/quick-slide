@@ -307,7 +307,7 @@ try {
       save(a, `slide-${no}.png`);
       if (stops.length > 1) save(a, "steps", `slide-${no}-${stops.length - 1}.png`);
       rp.findings.push(...found, ...(await tool.evaluate((f, e) => QSCheck.stages(f, e), found, early)));
-      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps, said: m.said });
+      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, drawn: m.drawn, steps: m.steps, said: m.said });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
       for (let r = 0; r < m.runs.length; r++) {

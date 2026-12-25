@@ -50,7 +50,7 @@ class Engine:
         """変わったページだけを描いて検査する。{errors, warnings, pages, drawn}。資料が読めない・道具が無いときは EngineFailed。"""
         before = stamp(root)
         rc, said = self.run("build", str(root), "--here", "--progress", "--no-fill", *(more or ("--changed",)))
-        if rc == 4 or stamp(root) == before:
+        if rc == 4 or stamp(root) in (0, before):          # 全部を描く回は、前の検査の結果を先に消す。無ければ、描けていない
             raise EngineFailed(next((t for t in said.splitlines() if t.startswith("NG:")), said.strip()[-200:] or "描けなかった").removeprefix("NG:").strip())
         return report(root)
 

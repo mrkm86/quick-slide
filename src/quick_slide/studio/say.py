@@ -12,7 +12,9 @@ from .engine import deckio, edit, layers, phrases
 
 MAX_OPTIONS = 3
 FORMATS = {"pdf": "pdf", "ピーディーエフ": "pdf", "pptx": "pptx", "パワポ": "pptx", "パワーポイント": "pptx", "powerpoint": "pptx", "画像": "png", "png": "png"}
-NEW = re.compile(r"(資料|スライド|プレゼン|提案書|報告書)(?:を|として|に|で|、)?.{0,14}(作って|作りたい|つくって|つくりたい|作成して|起こして)")
+# 資料を開いているときに新しい 1 冊と読むのは、「〇〇の資料を作って」と直に言うか、「新しい・別の」があるときだけ（「資料の最後にまとめを作って」は直し）
+NEW = re.compile(r"(?:資料|スライド|プレゼン|提案書|報告書)(?:を|も)?(?:\d+(?:ページ|枚)(?:くらい|ほど)?で?)?(?:新しく)?(?:作って|作りたい|つくって|つくりたい|作成して)|(?:新しい|別の)(?:資料|スライド|プレゼン|提案書|報告書)")
+ORDER = re.compile(r"入れ替え|入れかえ|並べ替え|並べかえ|順番を|の(?:前|後ろ?|あと)に(?:移|動)|(?:1つ|1枚|1ページ)に(?:まとめ|して)")
 ASK_ONLY = re.compile(r"案を|候補|どれがいい|選びたい|いくつか")
 WHOLE = re.compile(r"作り直|書き直|組み直|やり直|レイアウト|別の見せ方")
 REMOVE = re.compile(r"消|外し|削|いらない|要らない|なくして|まとめて")
@@ -27,9 +29,7 @@ def read(text: str, deck, now: str | None) -> dict:
     t = _flat(text)
     if t in ("止めて", "とめて", "止める", "やめて", "中止"):
         return {"kind": "stop"}
-    if NEW.search(t) and not re.search(r"もう1?枚|1枚足|ページ(?:を|も)足", t):
-        return {"kind": "new"}
-    if deck is None:
+    if deck is None or NEW.search(t):
         return {"kind": "new"}
     n = len(deck.pages)
     at = deckio.pick(deck, now).no if now else 1
@@ -44,6 +44,9 @@ def read(text: str, deck, now: str | None) -> dict:
         return {"kind": "export", "format": fmt}
     if re.fullmatch(r"(?:(?:まだ)?描いていない|残りの|足りない)?絵を(?:描いて|描く|全部描いて)", t):
         return {"kind": "fill", "pages": []}
+    m = re.fullmatch(r"(\d)番(?:の?案)?(?:で|に|を|が(?:いい|良い|よい))?(?:する|して|お願い|選ぶ)?", t)
+    if m:
+        return {"kind": "pick", "no": int(m[1])}
     op = phrases.as_op(text, deck, now)
     if op:
         return {"kind": op["do"]} | ({"no": op["no"]} if op["do"] == "pick" else {}) if op["do"] in ("undo", "pick") else {"kind": "op", "op": op}
@@ -56,7 +59,7 @@ def read(text: str, deck, now: str | None) -> dict:
     layer = "image" if it and it["do"] == "mode" else it.get("layer") if it else None
     one = len(pages) == 1
     return {"kind": "write", "pages": pages, "layer": layer, "hint": phrases.describe(it) if it else "", "ask_only": bool(ASK_ONLY.search(text)) and one,
-            "many": MAX_OPTIONS if one and (ASK_ONLY.search(text) or layer == "text") else 1, "whole": bool(WHOLE.search(t)), "remove": bool(REMOVE.search(t))}
+            "many": MAX_OPTIONS if one and (ASK_ONLY.search(text) or layer == "text") else 1, "order": bool(ORDER.search(t)), "whole": bool(WHOLE.search(t)), "remove": bool(REMOVE.search(t))}
 
 
 def _allowed(op: dict, how: dict, mode: str) -> bool:

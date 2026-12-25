@@ -46,6 +46,11 @@ def page_block(p) -> str:
     return f"## {p.no} ページ目（{p.mode}）: {p.title}\n文字の番号:\n{items}\n\nHTML の全文:\n```html\n{p.html}\n```"
 
 
+NOTHING = """（素材は無い）
+- 数字・実在の名前・起きた事実・実績は書かない
+- 提案の中身は、頼みごとから考えた**具体の案**を書く（役割の名前と受け持ち・手順・決める項目など、読んだ人がすぐ賛否を言える細かさ）。「案」か「例」と分かる言葉を、そのページに 1 か所添える"""
+
+
 def edit(deck, pages: list, text: str, hint: str, many: int, back: str = "") -> str:
     motion = any(w in text for w in ("動", "順", "段")) or any(p.mode == "motion" for p in pages)
     return f"""スライドの直しを、下の「使える直し」だけで組み立てる。返すのは JSON 1 つだけ。
@@ -84,11 +89,12 @@ def outline(text: str, material: str, tastes: list[tuple[str, str]], back: str =
 {text}
 
 # 素材
-{material or "（素材は無い。頼みごとに無い数字・固有の名前・事実は書かない。具体は「決めること」や「考え方」で組み、数字の無い見せ方を選ぶ）"}
+{material or NOTHING}
 
 # 決まり
 {RULES}
 - 枚数は、言われていなければ 5〜7。表紙から始め、最後は、相手に決めてほしいこと・次にすることで終える
+- facts には、そのページの図や表に入る**中身の言葉**を全部書く（役割の名前と受け持ち、手順の 1 つずつ、比べる点など）。「班」「持ち場」のような入れ物の名前だけにしない
 - 1 ページに 1 つの主張。題（title）は主張の文で書き、題だけを順に読んで話が通るようにする（表紙は短い題でよい）
 - 描き方（mode）は html が既定。**image と motion は、頼みごとで求められたときだけ**使う
 - 見せ方（show）は、同じ組みを続けない
@@ -126,10 +132,11 @@ def page(plan: dict, no: int, text: str, material: str, taste_doc: str, back: st
 {text}
 
 # 素材
-{material or "（無い。書く事実に無い数字・固有の名前は書かない）"}
+{material or NOTHING}
 
 # 決まり
 {RULES}
+- **中身の無い枠・同じ言葉だけが並ぶ箱を作らない。** 書くことが少なければ、枠を減らして字を大きくする
 - 舞台は 1920×1080。見出しの下を使い切る。主役の図か言葉に、画面の 6〜8 割を使わせる
 - 色・字・余白は変数（var(--…)）だけで書く。最後に、はみ出し・重なり・線が字を横切る所が無いかを、座標を計算して確かめる
 
@@ -142,7 +149,11 @@ def page(plan: dict, no: int, text: str, material: str, taste_doc: str, back: st
 {f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
 
 
-def fix(p, wrong: list[str]) -> str:
+TOUCH = {"text": "文字の言い回しだけ（HTML の形と <style> は 1 字も変えない）", "look": "<style> と、字の大きさ・余白だけ（文は 1 字も変えない）", "figure": "図の形と位置と、そのための <style> だけ（文は 1 字も変えない）",
+         "picture": "絵の枠と、そのための <style> だけ（文は 1 字も変えない）", "ground": "地（背景）と、そのための <style> だけ", "motion": "data-step などの時間の指定だけ"}
+
+
+def fix(p, wrong: list[str], layer: str = "whole") -> str:
     return f"""スライドの 1 ページに、検査で誤りが出た。誤りだけを直す。返すのは JSON 1 つだけ: {{"html":"<section>…</section>"}}
 
 # 誤り
@@ -151,6 +162,7 @@ def fix(p, wrong: list[str]) -> str:
 # 決まり
 {RULES}
 - 見出しと言っていることは変えない。直し方は、位置・大きさ・余白・文を短くする、の順に考える
+{f"- **触ってよいのは、{TOUCH[layer]}。** ほかを変えた答えは使わない" if layer in TOUCH else ""}
 
 {page_block(p)}
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from . import prompts as P
 from . import say as S
 from .engine import deckio, edit, gallery, layers
+from .writer import WriterFailed
 
 PARALLEL = 4
 FIXES = 2
@@ -32,7 +33,10 @@ def material_of(work: Path, text: str, given: str) -> tuple[str, list[str]]:
                 break
         else:
             raise deckio.DeckError(f"作業フォルダに {name} が無い")
-    return "\n\n".join(parts)[:MAX_MATERIAL], names
+    whole = "\n\n".join(parts)
+    if len(whole) > MAX_MATERIAL:                          # 黙って切らない
+        raise deckio.DeckError(f"素材が長すぎる（{len(whole):,} 字。{MAX_MATERIAL:,} 字まで）。使う所を選んで貼る")
+    return whole, names
 
 
 def taste_names() -> list[tuple[str, str]]:
@@ -74,12 +78,17 @@ def _plan(raw: dict, known: set[str]) -> dict:
         talk = [str(x) for x in talk] if isinstance(talk, list) else str(talk)
         out.append({"id": pid, "title": title, "mode": mode, "show": str(p.get("show") or ""), "facts": [str(x) for x in p.get("facts") or []], "recipe": str(p.get("recipe") or ""), "talk": talk,
                     **({"draw": {"words": [str(w) for w in draw["words"]][:3], "scene": str(draw["scene"])}} if draw else {})})
-    more = S.new_numbers([x for p in out for x in (p["title"], *p["facts"], *([p["talk"]] if isinstance(p["talk"], str) else p["talk"]), *p.get("draw", {}).get("words", []))], known)
+    more = S.new_numbers(_said({"pages": out}), known)
     if more:
         raise ValueError(f"もとに無い数字がある: {'・'.join(more)}（素材に無い数字は書かない）")
     brand = raw.get("brand")
     return {"title": str(raw.get("title") or out[0]["title"]).strip(), "slug": re.sub(r"[^a-z0-9-]+", "-", str(raw.get("slug") or "").lower()).strip("-")[:40] or "deck",
             "taste": raw.get("taste") if raw.get("taste") in TASTES else "quiet", "brand": brand if isinstance(brand, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", brand) else None, "pages": out}
+
+
+def _said(pl: dict) -> list[str]:
+    """筋の中の、資料に出る文（見せ方のメモは入れない）。"""
+    return [x for p in pl["pages"] for x in (p["title"], *p["facts"], *([p["talk"]] if isinstance(p["talk"], str) else p["talk"]), *p.get("draw", {}).get("words", []))]
 
 
 def write_page(ask, pl: dict, no: int, text: str, material: str, known: set[str]) -> str:
@@ -93,7 +102,7 @@ def write_page(ask, pl: dict, no: int, text: str, material: str, known: set[str]
         if not why and not more:
             return html.strip() + "\n"
         back = "- " + (why or f"もとに無い数字がある: {'・'.join(more)}")
-    raise deckio.DeckError(f"{no} ページ目を書けなかった（{back[2:120]}）")
+    raise deckio.DeckError(back[2:120])
 
 
 def blank(title: str) -> str:
@@ -107,15 +116,17 @@ def make(work: Path, ask, build: Callable[[Path], dict], tell: Callable[..., Non
     pl = plan(ask, text, material)
     todo = [i for i, p in enumerate(pl["pages"], 1) if p["mode"] != "image"]
     tell(f"全部で {len(pl['pages'])} ページ。いま {len(todo)} ページを書いている", plan=[p["title"] for p in pl["pages"]])
-    known = _numbers(text) | _numbers(material) | _numbers(S._flat(text)) | _numbers(json.dumps(pl, ensure_ascii=False))
+    known = _numbers(text) | _numbers(material) | _numbers(S._flat(text)) | _numbers(" ".join(_said(pl)))
     notes, done, htmls = [f"素材に {'・'.join(names)} を読んだ"] if names else [], [], {}
 
     def one(no: int) -> None:
         try:
             htmls[no] = write_page(ask, pl, no, text, material, known)
-        except deckio.DeckError as e:
+        except (deckio.DeckError, WriterFailed) as e:
+            if getattr(e, "stops", False):
+                raise
             htmls[no] = blank(pl["pages"][no - 1]["title"])
-            notes.append(str(e))
+            notes.append(f"{no} ページ目は書けなかった（{e}）。「{no} ページ目を作り直して」と頼める")
         done.append(no)
         tell(f"{len(todo)} ページ中 {len(done)} ページを書いた")
     with ThreadPoolExecutor(PARALLEL) as ex:
@@ -136,7 +147,11 @@ def make(work: Path, ask, build: Callable[[Path], dict], tell: Callable[..., Non
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     rep = build(root)
     for _ in range(FIXES):
-        rep, again = repair(root, ask, build, tell, rep)
+        try:
+            rep, again = repair(root, ask, build, tell, rep)
+        except WriterFailed as e:                            # 資料はできている。誤りは残って、文で出る
+            notes.append(f"誤りの直しは考えられなかった（{e}）")
+            break
         if not again:
             break
     return root, rep, notes
@@ -146,8 +161,8 @@ def errors(p: dict) -> list[str]:
     return [f"{f['target']}: {f['detail']}" + (f"（直し方: {f['fix']}）" if f.get("fix") else "") for f in p["findings"] if f["level"] == "error"]
 
 
-def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None) -> tuple[dict, bool]:
-    """誤りのあるページを 1 回だけ書き手に戻す。(検査, 何か直したか)。文と数字を変えた直しは使わない。"""
+def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None, layer: str = "whole") -> tuple[dict, bool]:
+    """誤りのあるページを 1 回だけ書き手に戻す。(検査, 何か直したか)。layer のほかを変えた直しと、数字を足した直しは使わない。"""
     deck = deckio.load(root)
     bad = [p for p in rep["pages"] if errors(p) and deck.pages[p["no"] - 1].mode != "image" and (only is None or p["id"] in only)]
     if not bad:
@@ -156,10 +171,10 @@ def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None
 
     def one(p: dict) -> dict | None:
         page = deck.pages[p["no"] - 1]
-        html = str(ask(P.fix(page, errors(p))).get("html") or "")
+        html = str(ask(P.fix(page, errors(p), layer)).get("html") or "")
         if "<section" not in html or S.new_numbers(list(layers.numbers(html)), layers.numbers(page.html)):
             return None
-        return {"do": "page", "page": page.id, "layer": "whole", "html": html.strip() + "\n"}
+        return {"do": "page", "page": page.id, "layer": "text" if layer == "look" else layer, "look": layer == "look", "html": html.strip() + "\n"}
     with ThreadPoolExecutor(PARALLEL) as ex:
         ops = [o for o in ex.map(one, bad) if o]
     done = 0

@@ -20,7 +20,11 @@ TRIES = 2
 
 
 class WriterFailed(Exception):
-    """書けなかった。文は画面にそのまま出す。"""
+    """書けなかった。文は画面にそのまま出す。stops なら、ほかのページを頼んでも同じ（ログイン・利用枠・止めた・道具が無い）。"""
+
+    def __init__(self, message: str, stops: bool = True) -> None:
+        super().__init__(message)
+        self.stops = stops
 
 
 class Writer:
@@ -70,5 +74,5 @@ class Writer:
                     return B.ask(kind, exe, prompt, job_dir=Path(d) / "job", env=self.env(), timeout=TIMEOUT, stop=self.stop, no_tools=True)
                 except B.WriterFailed as e:
                     if e.kind != "format" or n + 1 == TRIES:
-                        raise WriterFailed(e.message) from None
+                        raise WriterFailed(e.message, e.kind in ("auth", "rate", "missing", "stopped")) from None
         raise AssertionError

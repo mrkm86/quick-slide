@@ -387,7 +387,7 @@ function measure(L, last = true) {
   // 実際に使った字体（代わりの字体になったかは CDP で見る）
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
   return {
-    findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
+    findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"), drawn: section.hasAttribute("data-drawn"),
     said: blockTexts(),
     steps: window.QSMotion ? QSMotion.stops(page).slice(1) : [],
     runs: runs.map((r) => ({ label: label(r.el), ref: ref(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, dim: r.dim, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
@@ -435,7 +435,8 @@ async function pixels({ a, b, runs, crossings, empties, limits, never }) {
     const solid = run.pure ? run.fill.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v)) : null;
     for (const c of run.chars) {
       if (empties.some((r) => inside(c, r))) continue;        // まだ描いていない絵の上は測らない
-      const [x0, y0, x1, y1] = clip(c);
+      const thin = c[3] < run.fs * 0.25 ? run.fs * 0.35 : 0;      // 「—」のような薄い字は、測った高さが 1 本の線しか無く、少しのずれで外れる
+      const [x0, y0, x1, y1] = clip([c[0], c[1] - thin, c[2], c[3] + thin * 2]);
       if (x1 - x0 < 1 || y1 - y0 < 1) continue;
       seen++;
       const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 3000)));
@@ -535,14 +536,14 @@ function claims(title) {
   if (/[ぁ-ん]$/.test(t)) return true;             // 言い切り・動詞で終わる
   return /[はがをもへにで]/.test(t);               // 体言で終わっても、助詞があれば文とみなす
 }
-/** pages: [{title, role, title_ok, cells, findings}] */
+/** pages: [{title, role, title_ok, drawn, cells, findings}]。1 枚絵のページは、中の組み方が見えないので並びに数えない */
 function whole(pages) {
   const warn = (p, rule, target, detail, fix) => p.findings.push({ level: "warn", rule, target, detail, fix, rect: null, px: null });
   const like = (a, b) => { let same = 0, n = 0; (a || []).forEach((v, i) => { const w = (b || [])[i]; if (v || w) { n++; if (v === w) same++; } }); return n ? same / n : 0; };
   pages.forEach((p, i) => {
     if (p.title && i > 0 && !FREE.has(p.role) && !p.title_ok && !claims(p.title)) warn(p, "title-not-claim", p.title, `見出し「${p.title}」が主張の文になっていない`, "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）");
     p.findings.forEach((f) => { delete f.ref; });
-    if (i > 1 && like(p.cells, pages[i - 1].cells) >= 0.8 && like(pages[i - 1].cells, pages[i - 2].cells) >= 0.8) warn(p, "same-layout", "", "同じ組み方のページが 3 枚続いている", "中身に合わせて、見せ方（図・数字・絵・文）を変える");
+    if (i > 1 && ![p, pages[i - 1], pages[i - 2]].some((q) => q.drawn) && like(p.cells, pages[i - 1].cells) >= 0.8 && like(pages[i - 1].cells, pages[i - 2].cells) >= 0.8) warn(p, "same-layout", "", "同じ組み方のページが 3 枚続いている", "中身に合わせて、見せ方（図・数字・絵・文）を変える");
   });
   return pages;
 }
@@ -636,7 +637,7 @@ async function run() {
       const early = [], stops = window.QSMotion?.stops(p) || [];
       for (let k = 0; k < stops.length - 1; k++) early.push({ stop: stops[k], findings: (await look(k, false)).found });
       const { m, found } = await look(null, true);
-      Object.assign(row, { findings: [...found, ...stages(found, early)], cells: m.cells, role: m.role, title_ok: m.titleOk });
+      Object.assign(row, { findings: [...found, ...stages(found, early)], cells: m.cells, role: m.role, title_ok: m.titleOk, drawn: m.drawn });
       p.querySelectorAll("[data-qs-run],[data-qs-cliptext],[data-qs-outline]").forEach((e) => ["data-qs-run", "data-qs-cliptext", "data-qs-outline"].forEach((k) => e.removeAttribute(k)));
     }
     whole(pages);

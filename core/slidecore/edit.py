@@ -51,7 +51,9 @@ def _entries(root: Path) -> list[Path]:
 def keep(root: Path, files: list[Path], say: str) -> Path:
     """files（資料の中でも外でも）の今の形を控える。無いファイルは「無かった」と書く。"""
     old = _entries(root)
-    d = _history(root) / f"{int(old[-1].name) + 1 if old else 1:04d}"
+    to = _history(root) / f"{int(old[-1].name) + 1 if old else 1:04d}"
+    d = to.with_name(f".{to.name}.new")            # 書き終えてから名前を付ける（読んでいる画面に、書きかけを見せない）
+    shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     rows = []
     for i, f in enumerate(files):
@@ -60,9 +62,10 @@ def keep(root: Path, files: list[Path], say: str) -> Path:
         if f.is_file():
             shutil.copy2(f, d / f"{i}{f.suffix}")
     _write(d / "note.json", json.dumps({"say": say, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": rows}, ensure_ascii=False, indent=1) + "\n")
+    OS.replace(d, to)
     for p in old[:max(0, len(old) + 1 - KEEP)]:
         shutil.rmtree(p, ignore_errors=True)
-    return d
+    return to
 
 
 def _restore(root: Path, d: Path) -> dict:
@@ -76,7 +79,10 @@ def _restore(root: Path, d: Path) -> dict:
             OS.replace(tmp, to)
         else:
             to.unlink(missing_ok=True)
-    shutil.rmtree(d)
+    gone = d.with_name(f".{d.name}.old")
+    shutil.rmtree(gone, ignore_errors=True)
+    OS.replace(d, gone)
+    shutil.rmtree(gone, ignore_errors=True)
     return note
 
 
@@ -91,8 +97,13 @@ def undo(path) -> str:
 
 def last(root: Path) -> str:
     """次の undo で戻る直しの言葉（無ければ空）。"""
-    got = _entries(root)
-    return json.loads((got[-1] / "note.json").read_text(encoding="utf-8"))["say"] if got else ""
+    for _ in range(5):
+        got = _entries(root)
+        try:
+            return json.loads((got[-1] / "note.json").read_text(encoding="utf-8"))["say"] if got else ""
+        except FileNotFoundError:                  # 読む間に、別の人が戻した
+            continue
+    return ""
 
 
 def _need(op: dict, *keys: str) -> None:
@@ -107,6 +118,11 @@ def _heading(src: str) -> str:
 
 def _same(a: str, b: str) -> bool:
     return re.sub(r"\s+", "", a) == re.sub(r"\s+", "", b)
+
+
+def _placed(root: Path, page: str) -> list[Path]:
+    """1 枚絵のページに置いてある絵（assets/gen/<ページ>-page.*）。描く注文が変われば外して、描き直させる。前の絵は控えに残り、undo で戻る。"""
+    return sorted(f for f in (root / "assets" / "gen").glob(f"{page}-page.*") if f.is_file())
 
 
 def _draw_of(deck: D.Deck, page: D.Page, given) -> dict:
@@ -130,6 +146,7 @@ def apply(path, op: dict) -> dict:
     do = op.get("do")
     specs = raw["pages"]
     writes: dict[Path, str] = {}
+    moved: list[Path] = []                         # 注文が変わって、合わなくなる置いた絵
     hit, touched, settings = [], [], True
 
     def spec(p: D.Page) -> dict:
@@ -160,7 +177,10 @@ def apply(path, op: dict) -> dict:
                 new = L.words(p.html, layer, int(op["item"]), str(op["to"]))
             except (TypeError, ValueError) as e:
                 raise D.DeckError(f"{p.no} ページ目: {e}")
-            what = f"{L.LAYERS[layer]}の {op['item']} 番を「{str(op['to']).strip()[:30]}」にした"
+            it = next(i for i in L.read(p.html).items if i.layer == layer and i.no == int(op["item"]))
+            name = "見出し" if it.tag in ("h1", "h2") else f"{L.LAYERS[layer]}の {op['item']} 番"
+            off = L.unmarked(p.html[it.start:it.end], new[it.start:len(new) - (len(p.html) - it.end)])
+            what = f"{name}を「{' '.join(str(op['to']).split())[:30]}」にした" + (f"（強調していた「{'」「'.join(off)}」は、文から消えたので外れた）" if off else "")
         else:
             _need(op, "layer", "html")
             layer, new = op["layer"], op["html"]
@@ -170,7 +190,7 @@ def apply(path, op: dict) -> dict:
                 raise D.DeckError("ページの HTML は、いちばん外を <section> にして渡す")
             bad = [] if layer == "whole" else L.broken(p.html, new, "look" if layer == "text" and op.get("look") else layer)
             if bad:
-                raise D.DeckError(f"{L.LAYERS[layer]}だけを直すはずが、{'・'.join(bad)}も変わっている（書き込まなかった）")
+                raise D.DeckError(f"{'文字の見た目' if op.get('look') else L.LAYERS[layer]}だけを直すはずが、{'・'.join(bad)}も変わっている（書き込まなかった）")
             what = f"{L.LAYERS[layer]}を直した" if layer != "whole" else "作り直した"
         diff = L.changed(p.html, new)
         if not diff:
@@ -196,6 +216,8 @@ def apply(path, op: dict) -> dict:
             raise D.DeckError(f"ページで替えられる設定は {'・'.join(sorted(PAGE_SETTINGS))}")
         p = D.pick(deck, op["page"])
         s, v = spec(p), op.get("value")
+        if op["key"] == "draw":
+            moved = _placed(root, p.id)
         if op["key"] == "draw" and isinstance(v, dict) and isinstance(s.get("draw"), dict):
             v = {**s["draw"], **v}                # 描く文字だけ・場面だけを替えられる
         if v is None:
@@ -212,6 +234,7 @@ def apply(path, op: dict) -> dict:
         for p in ps:
             s = spec(p)
             if op["value"] == "image":
+                moved += _placed(root, p.id) if op.get("draw") else []
                 src = (root / s["file"]) if s.get("file") else None
                 if not p.html or p.mode != "image" and src and src.is_file():
                     p.html = src.read_text(encoding="utf-8")
@@ -270,8 +293,10 @@ def apply(path, op: dict) -> dict:
         writes[file] = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
         if raw == deck.raw and len(writes) == 1:
             raise D.DeckError("前と何も変わっていない")
-    kept = keep(root, list(writes), say)
+    kept = keep(root, [*writes, *moved], say)
     try:
+        for f in moved:
+            f.unlink()
         for f, text in writes.items():
             _write(f, text)
         now = D.load(file)
@@ -334,7 +359,7 @@ def listing(deck: D.Deck) -> list[dict]:
     out = []
     for p in deck.pages:
         got = L.read(p.html) if p.mode != "image" and not p.broken else L.Page()
-        rows = [{"layer": i.layer, "no": i.no, "text": i.text} for i in got.items]
+        rows = [{"layer": i.layer, "no": i.no, "text": i.text, "lines": i.lines, "head": i.tag in ("h1", "h2")} for i in got.items]
         have = [k for k in L.LAYERS if (k == "ground" and any(got.ground)) or (k != "ground" and getattr(got, k))]
         out.append({"no": p.no, "id": p.id, "title": p.title, "mode": p.mode, "layers": have if p.mode != "image" else ["picture"], "items": rows, "words": p.drawn, "talk": p.talks})
     return out

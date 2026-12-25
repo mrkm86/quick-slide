@@ -120,11 +120,13 @@ class Desk:
         found = {p["id"]: p for p in rep["pages"]}
         url = "/d/" + quote(self.key(root)) + "/"
         drawn = {s["id"] for s in rep["scenes"]}
+        fresh = stamp(root) >= newest(sources(root))          # 直したあと、まだ描いていない間の検査は、前の形のもの
         pages = []
         for row in edit.listing(deck):
             f = found.get(row["id"], {}).get("findings", [])
+            looked = row["id"] in drawn and fresh
             shot = out_of(root) / "slides" / f"slide-{row['no']:02d}.png"
-            pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "errors": sum(x["level"] == "error" for x in f),
+            pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
                           "findings": [{"level": x["level"], "text": S.sentence(row["no"], x)} for x in f if x["level"] in ("error", "warn")],
                           "image": f"{url}slides/slide-{row['no']:02d}.png?v={shot.stat().st_mtime_ns}" if row["id"] in drawn and shot.is_file() else ""})
         if self.page not in {p["id"] for p in pages}:
@@ -305,10 +307,10 @@ class Desk:
         return f"変わった所を描き直した。{self._checked(rep)}"
 
     def _write(self, deck, how: dict, text: str) -> str:
-        root, single = deck.root, len(how["pages"]) == 1
+        root, single, skipped = deck.root, len(how["pages"]) == 1, []
         nos = "・".join(str(deckio.pick(deck, x).no) for x in how["pages"]) if len(how["pages"]) < len(deck.pages) or single else "全部の"
         self.tell(f"{nos} ページ目の直し方を考えている" if nos != "全部の" else "全部のページの直し方を考えている")
-        if single:
+        if single or how["order"]:
             ideas = S.options(self.writer.ask, deck, how, text)
         else:                                                # 何ページにもわたる直しは、1 ページずつ並べて考える
             from concurrent.futures import ThreadPoolExecutor
@@ -317,6 +319,7 @@ class Desk:
             ops = [o for got, _ in each if got for o in got[0]["ops"]]
             if not ops:
                 raise deckio.DeckError(each[0][1] or "直す所が見つからなかった")
+            skipped = [str(deckio.pick(deck, x).no) for x, (got, _) in zip(how["pages"], each) if not got]
             ideas = [{"title": text[:40], "ops": ops}]
         if how["ask_only"]:
             self._keep_ideas(text, ideas, None)
@@ -324,7 +327,9 @@ class Desk:
         before = report(root)
         got = edit.apply_all(root, ideas[0]["ops"])
         hit = {p for g in got for p in g["pages"]}
-        said = self._after(got, hit, before, ideas[0]["ops"])
+        said = self._after(got, hit, before, how["layer"] if how["layer"] in edit.L.ALLOW else "whole" if how["whole"] else "look")
+        if skipped:
+            said += f"。{'・'.join(skipped)} ページ目は、直す所が無いか、直せなかった"
         if len(ideas) > 1:
             self._keep_ideas(text, ideas, 1)
             said += "。ほかの案: " + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas[1:], 2))
@@ -341,26 +346,30 @@ class Desk:
         self.seen = sources(deck.root)
         return f"{page.no} ページ目の絵を直した"
 
-    def _after(self, got: list[dict], hit: set[str], before: dict | None = None, ops: list[dict] | None = None) -> str:
+    def _after(self, got: list[dict], hit: set[str], before: dict | None = None, layer: str = "whole") -> str:
         """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
         root = self.root
         deck = deckio.load(root)
         if len(hit) == 1:
             self.look(next(iter(hit)))
         rep = self.engine.build(root)
-        if before is not None and ops is not None:
+        failed = ""
+        if before is not None:
             was = {p["id"]: p for p in before["pages"]}
             worse = {p["id"] for p in rep["pages"] if p["id"] in hit and len(M.errors(p)) > len(M.errors(was.get(p["id"], {"findings": []})))}
             if worse:
                 n = edit.count(root)
-                rep, _ = M.repair(root, self.writer.ask, self.engine.build, self.tell, rep, worse)
+                try:
+                    rep, _ = M.repair(root, self.writer.ask, self.engine.build, self.tell, rep, worse, layer)
+                except WriterFailed as e:                     # 頼まれた直しは入っている。後始末だけができなかった
+                    failed = f"。誤りの直しは考えられなかった（{e}）"
                 edit.join(root, n)                            # 誤りを直した分も、undo 1 回で一緒に戻る
         self.seen = sources(root)
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
         pics = [p.id for p in deck.pages if p.id in hit and p.mode == "image"] if any("mode" in g["layers"] or "picture" in g["layers"] for g in got) else []
         if pics:
             return f"{said}。{self.do_fill(pics)}"
-        return f"{said}。{self._checked(rep, hit)}"
+        return f"{said}。{self._checked(rep, hit)}{failed}"
 
     def _checked(self, rep: dict, hit: set[str] | None = None) -> str:
         bad = [S.sentence(p["no"], f) for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
@@ -411,6 +420,10 @@ def _one(ask, deck, how: dict, text: str) -> tuple[list[dict] | None, str]:
     try:
         return S.options(ask, deck, how, text), ""
     except deckio.DeckError as e:                             # 直す所の無いページは飛ばす
+        return None, str(e)
+    except WriterFailed as e:
+        if e.stops:
+            raise
         return None, str(e)
 
 
