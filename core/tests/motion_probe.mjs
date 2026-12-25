@@ -11,6 +11,7 @@ const b = await puppeteer.launch({ executablePath: process.env.HTML_SLIDE_CHROME
 const open = async (q = "") => {
   const p = await b.newPage();
   await p.setViewport({ width: 1280, height: 720 });
+  await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);      // Windows のサーバは「動きを減らす」設定になっている
   p.on("pageerror", (e) => out.errors.push(e.message));
   p.on("request", (r) => { if (!/^(data|file|about|blob):/.test(r.url())) out.asked.push(r.url().slice(0, 100)); });
   await p.goto(u + q);

@@ -165,7 +165,7 @@ def t_brand():
     t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Test Face", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
     check(T.var_of(t.css, "--font-head").startswith('"Test Face",') and "Test Face" not in T.var_of(t.css, "--font-num"), t.css[-300:])
     t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Noto Sans JP", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
-    check([f.get("path", "")[-9:] for f in t.fonts] == ["gular.ttf", "/Bold.ttf"], str(t.fonts))
+    check([Path(f.get("path", "")).name for f in t.fonts] == ["Regular.ttf", "Bold.ttf"], str(t.fonts))
     made = tmp() / "new-deck"
     made.mkdir()
     (made / "brand.yaml").write_text('primary: "#0a6b4f"\n', encoding="utf-8")
