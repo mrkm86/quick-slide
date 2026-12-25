@@ -68,21 +68,16 @@ function findings(p) {
 }
 
 function items(p) {
-  const name = { text: "文字", figure: "図の文字" };
+  const name = { text: "文字", figure: "図の文字", picture: "絵の中の文字" }, drawn = p.mode === "image";
   $("items-title").textContent = `${p.no} ページ目の文字`;
   const rows = p.items.map((i) => {
     const label = `${name[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`, id = `item-${i.layer}-${i.no}`;
     const box = el("textarea", { id, rows: i.lines.split("\n").length });
     box.value = i.lines;
     return el("form", { "aria-label": label, onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to: box.value }, label: `${p.no} ページ目の${label}を書き換える` }); } },
-      el("label", { for: id }, label), box, el("button", { type: "submit" }, `${name[i.layer]} ${i.no} 番を書き換える`));
+      el("label", { for: id }, label), box, el("button", { type: "submit" }, `${name[i.layer]} ${i.no} 番を書き換える${drawn ? "（絵を描き直す）" : ""}`));
   });
-  if (p.mode === "image") {
-    const box = el("input", { id: "item-words", type: "text", value: p.words.join(" / ") });
-    rows.push(el("form", { "aria-label": "絵の中の文字", onsubmit: (e) => { e.preventDefault(); send("op", { op: { do: "page-set", page: p.id, key: "draw", value: { words: box.value.split("/").map((x) => x.trim()).filter(Boolean) } }, label: `${p.no} ページ目の絵の中の文字を替える` }); } },
-      el("label", { for: "item-words" }, "絵の中の文字（/ で区切る）"), box, el("button", { type: "submit" }, "絵の中の文字を替えて描き直す")));
-  }
-  $("items").replaceChildren(...(rows.length ? rows : [el("p", {}, "書き換えられる文字は無い")]));
+  $("items").replaceChildren(...(rows.length ? rows : [el("p", {}, drawn && p.words.length ? `型で書いた絵なので、ここでは書き換えられない。言葉で頼む。いまの文字: ${p.words.join(" / ")}` : "書き換えられる文字は無い")]));
 }
 
 function ideas(x) {

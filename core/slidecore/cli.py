@@ -344,9 +344,9 @@ def cmd_layers(a) -> int:
     for r in rows:
         print(f"{r['no']} ページ目 {r['id']}（{name[r['mode']]}・{'・'.join(L.LAYERS[k] for k in r['layers'])}）: {r['title']}")
         for i in r["items"]:
-            print(f"  {L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
-        for w in r["words"]:
-            print(f"  絵の中の文字: {w}")
+            print(f"  {'絵の中の文字' if r['mode'] == 'image' else L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
+        for w in [] if r["items"] else r["words"]:
+            print(f"  絵の中の文字（型で書いてあるので、draw の中を直す）: {w}")
     return 0
 
 
@@ -395,8 +395,13 @@ def ops_of(a) -> list[dict]:
 
 
 def cmd_edit(a) -> int:
+    drawn = []
     for got in E.apply_all(a.deck, ops_of(a)):
         print(got["say"])
+        drawn += got["pages"] if "picture" in got["layers"] else []
+    again = [p for p in D.load(a.deck).pages if p.mode == "image" and p.id in drawn]
+    if again:
+        print("絵を描き直すには: fill " + " ".join(f"--page {p.no}" for p in again) + "（描くまでは仮の面になる）", file=sys.stderr)
     print("見るには: build --changed --no-fill（変わったページだけを描く。--here で作った資料なら --here も）。戻すには: undo", file=sys.stderr)
     return 0
 
@@ -575,7 +580,7 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("edit", help="1 か所だけ直す（前の形を控える）")
     p.add_argument("deck")
     p.add_argument("--page", help="ページの id か番号（--mode なら all も）")
-    p.add_argument("--item", type=int, help="文字の番号（layers で見る。省けば 1）")
+    p.add_argument("--item", type=int, help="文字の番号（layers で見る。省けば 1。1 枚の絵のページでは、絵の中の文字の番号）")
     p.add_argument("--to", help="新しい文字")
     p.add_argument("--layer", choices=[*L.LAYERS, "look", "whole"], help="直す層。text 文字の言い回し・look 文字の見た目・figure 図・picture 絵の置き方・ground 地・motion 動き・whole ページ全体")
     p.add_argument("--html", help="書き直したページの HTML のファイル。--layer のほかが変わっていれば書き込まない")

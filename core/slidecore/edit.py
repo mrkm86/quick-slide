@@ -272,11 +272,35 @@ def _apply(path, op: dict) -> dict:
             return True
         return False
 
-    if do in ("words", "page"):
+    if do == "words" and op.get("page") not in (None, "") and D.pick(deck, op["page"]).mode == "image":
+        _need(op, "item", "to")                    # 絵の中の文字。注文の 1 つを替え、その 1 枚を描き直させる
+        p = D.pick(deck, op["page"])
+        words, to = M.image().words_list(p, spec(p).get("draw")), str(op["to"]).strip()
+        if op.get("layer") not in (None, "text", "picture"):
+            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、番号で呼べるのは絵の中の文字だけ。図の形や位置は、絵の直し（revise --note）で頼む")
+        if words is None:
+            raise D.DeckError(f"{p.no} ページ目の絵は型（draw の type）で書いてあるので、番号では直せない。draw の中の、その文字を書き換える")
+        if str(op["item"]) not in {str(i) for i in range(1, len(words) + 1)}:
+            raise D.DeckError(f"{p.no} ページ目の絵の中に {op['item']} 番の文字は無い（1〜{len(words)} 番）")
+        at = int(op["item"]) - 1
+        was = words[at]
+        if op.get("was") is not None and op["was"] != was:
+            raise D.DeckError(f"{p.no} ページ目の絵の中の {op['item']} 番の文字は、いまは「{was[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
+        if not to:
+            raise D.DeckError("空の文字にはできない。文字を減らすなら、draw の words から外す")
+        if to == was:
+            raise D.DeckError(f"{p.no} ページ目は、前と何も変わっていない")
+        s = spec(p)
+        s["draw"] = {**(s.get("draw") or {}), "words": [*words[:at], to, *words[at + 1:]]}
+        if at == 0 and _same(was, p.title):
+            s["title"] = " ".join(to.split())
+        moved = _placed(root, p.id)
+        hit, touched, say = [p.id], ["picture"], f"{p.no} ページ目の絵の中の {op['item']} 番の文字を「{' '.join(to.split())[:30]}」にした（この 1 枚は描き直しになる）"
+    elif do in ("words", "page"):
         _need(op, "page")
         p = D.pick(deck, op["page"])
         if p.mode == "image" or p.file is None:
-            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、文字と形は draw（描く文字・場面）で直す" if p.mode == "image" else f"{p.no} ページ目のファイルを先に直す")
+            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、HTML の差し替えはできない。文字は番号（words）、場面は draw、図や位置は絵の直し（revise）で直す" if p.mode == "image" else f"{p.no} ページ目のファイルを先に直す")
         if do == "words":
             _need(op, "item", "to")
             layer = op.get("layer") or "text"
@@ -493,7 +517,7 @@ def listing(deck: D.Deck) -> list[dict]:
     out = []
     for p in deck.pages:
         got = L.read(p.html) if p.mode != "image" and not p.broken else L.Page()
-        rows = [{"layer": i.layer, "no": i.no, "text": i.text, "lines": i.lines, "head": i.tag in ("h1", "h2")} for i in got.items]
+        rows = [{"layer": "picture", "no": i, "text": " ".join(w.split()), "lines": w, "head": i == 1} for i, w in enumerate(M.image().words_list(p, p.draw) or [], 1)] if p.mode == "image" else [{"layer": i.layer, "no": i.no, "text": i.text, "lines": i.lines, "head": i.tag in ("h1", "h2")} for i in got.items]
         have = [k for k in L.LAYERS if (k == "ground" and any(got.ground)) or (k != "ground" and getattr(got, k))]
         out.append({"no": p.no, "id": p.id, "title": p.title, "mode": p.mode, "layers": have if p.mode != "image" else ["picture"], "items": rows, "words": p.drawn, "talk": p.talks})
     return out

@@ -77,7 +77,7 @@ def _allowed(op: dict, how: dict, mode: str) -> bool:
     if do == "mode":
         return layer == "image" and op.get("value") == "image" or layer == "motion" and op.get("value") == "motion"
     if mode == "image":                                  # 1 枚の絵は、描く文字と場面だけ
-        return do == "page-set" and op.get("key") == "draw" or layer in ("figure", "motion") and do == "mode"
+        return do == "words" and layer in ("text", "picture") or do == "page-set" and op.get("key") == "draw" or layer in ("figure", "motion") and do == "mode"
     if do == "words":
         return (op.get("layer") or "text") == layer
     if do == "page":

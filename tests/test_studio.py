@@ -86,7 +86,11 @@ class EditByWordsTests(StudioCase):
             Image.effect_noise((1920, 1080), 60).convert("RGB").save(placed)
         mine = placed.read_bytes()
         self.idle(d)
-        d.ask("op", op={"do": "page-set", "page": "cover", "key": "draw", "value": {"words": ["ひとつの窓口"]}}, label="絵の中の文字を替える")
+        first = d.state()["deck"]["pages"][0]["items"][0]
+        self.assertEqual((first["layer"], first["no"]), ("picture", 1))
+        ask, deck = "1 ページ目の見出しを短く", deckio.load(root)
+        S.check(deck, {"ops": [{"do": "words", "page": 1, "layer": "picture", "item": 1, "to": "短い題"}]}, S.read(ask, deck, "cover"), ask)
+        d.ask("op", op={"do": "words", "page": "cover", "layer": "picture", "item": 1, "was": first["lines"], "to": "ひとつの窓口"}, label="絵の中の文字を替える")
         s = self.idle(d, len(d.told) + 1)
         self.assertTrue(s["told"][-1]["ok"], s["told"][-1])
         self.assertEqual(len(self.painted()), 2)

@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import CORE, ROOT, check, cli, deck, tmp
+from common import CORE, ROOT, check, cli, deck, png, tmp
 from test_pictures import Studio, runnable
 from slidecore import deckio as D
 from slidecore import edit as E
@@ -435,3 +435,36 @@ def t_build_turns():
     with ThreadPoolExecutor(2) as ex:
         got = [f.result() for f in [ex.submit(cli, "build", root, "--here", "--format", "png,thumbs", "--no-fill", "--progress") for _ in range(2)]]
     check([g[0] for g in got] == [0, 0] and len(list((root / "out" / "slides").glob("*.png"))) == 3, str([g[2][-300:] for g in got]))
+
+
+def t_words_in_picture():
+    """1 枚の絵のページも、絵の中の文字を番号で直せる。番号は draw.words の並び。置いた絵は外れて描き直しになり、undo で戻る。型で書いた注文と図は断る"""
+    pic = lambda **d: ("", {"mode": "image", "draw": {"scene": "朝の受付", **d}})
+    root = deck({"a": pic(words=["受付を、ひとつに", "窓口の案内", "4 月から"]), "b": ("", {"mode": "image", "title": "題だけの絵", "draw": {"scene": "夜の受付"}}),
+                 "c": ("", {"mode": "image", "draw": {"type": "big-number", "headline": "待ち時間", "value": "12"}}), "d": pic(words="一つだけ")})
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    raw["pages"][0]["title"] = "受付を、ひとつに"
+    for s in raw["pages"]:
+        s.pop("file", None)
+    (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    put = root / "assets" / "gen" / "a-page.png"
+    png(put, size=(1600, 900))
+    rows = {r["id"]: r for r in json.loads(cli("layers", root, "--json", ok=0)[1])}
+    check([(i["layer"], i["no"], i["text"]) for i in rows["a"]["items"]] == [("picture", 1, "受付を、ひとつに"), ("picture", 2, "窓口の案内"), ("picture", 3, "4 月から")], str(rows["a"]))
+    check([i["text"] for i in rows["b"]["items"]] == ["題だけの絵"] and rows["c"]["items"] == [] and rows["c"]["words"] and [i["text"] for i in rows["d"]["items"]] == ["一つだけ"], str(rows))
+    page = lambda n: json.loads((root / "deck.json").read_text(encoding="utf-8"))["pages"][n]
+    _, o, e = cli("edit", root, "--page", 1, "--item", 3, "--to", "5 月から", ok=0)
+    check(page(0)["draw"] == {"scene": "朝の受付", "words": ["受付を、ひとつに", "窓口の案内", "5 月から"]} and page(0)["title"] == "受付を、ひとつに" and "fill --page 1" in e, o + e)
+    check(not put.exists(), "合わなくなった絵が残った")
+    cli("undo", root, ok=0)
+    check(put.is_file() and page(0)["draw"]["words"][2] == "4 月から", "戻らない")
+    cli("edit", root, "--page", 1, "--to", "受付は、1 か所", ok=0)
+    check(page(0)["title"] == "受付は、1 か所" and page(0)["draw"]["words"][0] == "受付は、1 か所", str(page(0)))
+    cli("edit", root, "--page", 2, "--item", 1, "--to", "新しい題", ok=0)
+    check(page(1)["draw"]["words"] == ["新しい題"] and page(1)["title"] == "新しい題" and page(1)["draw"]["scene"] == "夜の受付", str(page(1)))
+    keep = (root / "deck.json").read_bytes()
+    for args, word in ((("--page", 1, "--item", 4, "--to", "x"), "1〜3 番"), (("--page", 3, "--item", 1, "--to", "x"), "型"), (("--page", 1, "--item", 1, "--to", "x", "--layer", "figure"), "revise"),
+                       (("--page", 1, "--item", 2, "--to", " "), "空"), (("--page", 1, "--item", 2, "--to", "窓口の案内"), "変わっていない"),
+                       (("--op", json.dumps({"do": "words", "page": 1, "item": 2, "to": "x", "was": "別の文"})), "当てなかった")):
+        check(word in cli("edit", root, *args, ok=2)[2], f"{args} を通した")
+    check((root / "deck.json").read_bytes() == keep, "断ったのに書き換わった")

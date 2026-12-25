@@ -6,9 +6,9 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from .engine import REPO, gallery, layers
+from .engine import REPO, gallery, layers, modes
 
-OPS = """{"do":"words","page":番号,"layer":"text か figure","item":文字の番号,"to":"新しい文字"}  … 文字を 1 つ言い換える（改行は \\n）
+OPS = """{"do":"words","page":番号,"layer":"text か figure（1 枚の絵なら picture）","item":文字の番号,"to":"新しい文字"}  … 文字を 1 つ言い換える（改行は \\n。1 枚の絵は、その 1 枚を描き直す）
 {"do":"page","page":番号,"layer":"text・look・figure・picture・ground・motion","html":"直したページの全文"}  … 1 つの層だけを直す。look は文字の大きさ・色・余白（文は変えない）。その層のほかは 1 字も変えない
 {"do":"page-set","page":番号,"key":"talk か title か draw","value":…}  … 話す台本・題・絵の注文を替える
 {"do":"mode","page":番号,"value":"image か html か motion","draw":{"words":["絵の中に描く文字。2 つまで・1 つ 15 字まで"],"scene":"描く場面。誰が・どこで・何をしているか・いつの光か"}}  … 描き方を替える（draw は image のときだけ）
@@ -42,7 +42,8 @@ def pages_line(deck) -> str:
 def page_block(p) -> str:
     items = "\n".join(f"- {layers.LAYERS[i.layer]}（{i.layer}）の {i.no} 番: {i.text}" for i in layers.read(p.html).items)
     if p.mode == "image":
-        return f"## {p.no} ページ目（1 枚の絵）: {p.title}\n絵の注文: {_json(p.draw)}"
+        words = "".join(f"- 絵の中の文字（picture）の {i} 番: {w}\n" for i, w in enumerate(modes.image().words_list(p, p.draw) or [], 1))
+        return f"## {p.no} ページ目（1 枚の絵）: {p.title}\n{words}絵の注文: {_json(p.draw)}"
     return f"## {p.no} ページ目（{p.mode}）: {p.title}\n文字の番号:\n{items}\n\nHTML の全文:\n```html\n{p.html}\n```"
 
 
