@@ -672,20 +672,21 @@ function text(rep) {
     ...rep.pages.flatMap((p) => p.findings.map((f) => `${name[f.level]}: ${p.no}枚目(${p.id}): [${f.rule}]${f.target ? ` ${f.target}:` : ""} ${f.detail}${f.fix ? ` → ${f.fix}` : ""}`)), ...rep.notes].join("\n");
 }
 
-let panel = null, marks = null, watch = null;
+let panel = null, sheet = null, marks = null, watch = null;
 function hide() {
   if (panel && document.documentElement.classList.contains("qs-print")) document.querySelectorAll(".qs-page").forEach((p) => window.QSMotion?.apply(p));      // 指摘を見るために替えた段を戻す
-  panel?.remove(); marks?.forEach((m) => m.remove()); watch?.disconnect();
-  panel = marks = watch = null;
+  panel?.remove(); sheet?.remove(); marks?.forEach((m) => m.remove()); watch?.disconnect();
+  panel = sheet = marks = watch = null;
   document.documentElement.classList.remove("qs-check-on");
 }
-async function show() {
+/** 検査して重ねる。bare なら、一覧の板を出さずに、ページの上の枠だけを置く（一覧を自分で出す画面のため。?check=marks）。 */
+async function show(bare) {
   if (busy) return null;
   hide();
   const rep = await run(), stage = document.getElementById("qs-stage"), all = [...document.querySelectorAll(".qs-page")];
   const make = (tag, cls, said) => { const e = document.createElement(tag); if (cls) e.className = cls; if (said !== undefined) e.textContent = said; return e; };
   panel = make("aside", "qs-check");
-  const css = make("style");
+  const css = sheet = make("style");
   css.textContent = `.qs-check-on:not(.qs-print) #qs-stage{left:calc((100vw - 380px)/2)!important;transform:translate(-50%,-50%) scale(calc(var(--qs-k,1)*var(--qs-check-k,1)))!important}
 .qs-check-marks{position:absolute;inset:0;pointer-events:none;z-index:9}.qs-check-marks i{position:absolute;border:4px dashed #b26a00;border-radius:4px}.qs-check-marks i.error{border:5px solid #d0202e}
 aside.qs-check{position:fixed;right:0;top:0;bottom:0;width:380px;box-sizing:border-box;overflow:auto;padding:16px;background:#fff;color:#1d2430;font:13px/1.6 system-ui,sans-serif;border-left:1px solid #c5cad3}
@@ -713,8 +714,9 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   rep.notes.forEach((n) => panel.append(make("small", "", n)));
   panel.append(make("h3", "", "文字で写す"), copy);
   for (const ev of ["click", "keydown"]) panel.addEventListener(ev, (e) => e.stopPropagation());      // ページ送りに使わせない
-  document.body.append(panel);
-  document.documentElement.classList.add("qs-check-on");
+  if (bare === true) document.body.append(css);
+  else document.body.append(panel);
+  document.documentElement.classList.toggle("qs-check-on", bare !== true);
   document.documentElement.style.setProperty("--qs-check-k", String(Math.max(0.2, (innerWidth - 380) / innerWidth)));
   const boxes = (i) => (rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info" && stopOf(i, f) === (window.QSMotion?.at(all[i]) ?? 0)).map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; });
   if (document.documentElement.classList.contains("qs-print")) {      // 全ページが並ぶ表示では、ページごとに枠を置く
@@ -733,6 +735,6 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
 window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, stages, claims, whole, snap, run, text, show, hide };
 if (typeof document !== "undefined" && document.getElementById("qs-stage")) {
   addEventListener("keydown", (e) => { if (e.shiftKey && e.key === "C" && !e.ctrlKey && !e.metaKey && !e.altKey) { if (panel) hide(); else show(); } });
-  if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show());
+  if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show(new URLSearchParams(location.search).get("check") === "marks"));
 }
 })();

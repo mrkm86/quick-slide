@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スライドの画面</title>
+<link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+<header>
+  <h1 id="title">資料を開いていない</h1>
+  <p id="say" role="status" aria-live="polite" aria-label="いまの進み">つないでいる</p>
+  <button id="stop" type="button" hidden>止める</button>
+</header>
+
+<div id="room" class="empty">
+  <nav id="pages" aria-label="ページの一覧"></nav>
+
+  <main>
+    <section id="view" aria-label="いまのページ" hidden>
+      <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
+      <div class="row" role="group" aria-label="ページを送る">
+        <button id="prev" type="button">前のページ</button>
+        <strong id="where"></strong>
+        <button id="next" type="button">次のページ</button>
+        <button id="step" type="button" hidden>次の段を出す</button>
+        <button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button>
+      </div>
+      <section aria-label="検査の結果"><h2>検査の結果</h2><ul id="findings"></ul></section>
+      <section aria-label="このページの文字"><h2 id="items-title">このページの文字</h2><div id="items"></div></section>
+    </section>
+
+    <section id="new" aria-label="新しい資料を作る">
+      <h2>新しい資料を作る</h2>
+      <form id="new-form">
+        <label for="new-text">どんな資料か（1 文で。作業フォルダの .md・.txt・.csv の名前を書けば、素材に読む）</label>
+        <textarea id="new-text" rows="2" required></textarea>
+        <label for="new-material">素材の文章（あれば貼る）</label>
+        <textarea id="new-material" rows="4"></textarea>
+        <button type="submit">この資料を作る</button>
+      </form>
+      <ol id="plan" aria-label="作っているページ" hidden></ol>
+    </section>
+  </main>
+
+  <aside>
+    <form id="ask" aria-label="言葉で直す">
+      <label for="ask-text">どうするか（言葉で）</label>
+      <textarea id="ask-text" rows="3" required placeholder="3 ページ目の見出しを短く"></textarea>
+      <button type="submit">頼む</button>
+    </form>
+    <section id="ideas" aria-label="直しの案" hidden></section>
+    <section id="tools" hidden>
+      <button id="undo" type="button">元に戻す</button>
+      <button id="fill" type="button" hidden>描いていない絵を描く</button>
+      <div role="group" aria-label="このページの描き方"><h2>このページの描き方</h2><div id="modes" class="row"></div></div>
+      <div role="group" aria-label="資料全体のテイスト"><h2>資料全体のテイスト</h2><div id="tastes" class="row"></div></div>
+      <form id="brand-form" aria-label="ブランドの色"><label for="brand">ブランドの色（#rrggbb）</label><div class="row"><input id="brand" type="text" size="9" spellcheck="false"><button type="submit">この色にする</button></div></form>
+      <div role="group" aria-label="書き出す"><h2>書き出す</h2><div id="exports" class="row"><button type="button" data-format="pdf">PDF を書き出す</button><button type="button" data-format="png">画像を書き出す</button><button type="button" data-format="pptx">PPTX を書き出す</button></div><ul id="files"></ul></div>
+    </section>
+    <section aria-label="資料の一覧"><h2>資料の一覧</h2><ul id="decks"></ul></section>
+    <section aria-label="これまでのやり取り"><h2>これまでのやり取り</h2><ol id="told"></ol></section>
+    <p id="hands"></p>
+  </aside>
+</div>
+<script src="/studio.js"></script>
+</body>
+</html>

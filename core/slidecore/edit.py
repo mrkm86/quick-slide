@@ -284,6 +284,51 @@ def apply(path, op: dict) -> dict:
     return {"say": say, "pages": hit, "layers": touched, "deck": settings}
 
 
+def count(root: Path) -> int:
+    """いまの控えの番号（無ければ 0）。直しの前後で比べて、間に別の直しが入ったかを見る。"""
+    got = _entries(root)
+    return int(got[-1].name) if got else 0
+
+
+def join(root: Path, since: int, say: str = "") -> None:
+    """since 番の控えに、それより後の控えをまとめる（undo 1 回で全部戻る）。"""
+    kept = [d for d in _entries(root) if int(d.name) >= since]
+    if len(kept) < 2:
+        return
+    first, notes = kept[0], [json.loads((d / "note.json").read_text(encoding="utf-8")) for d in kept]
+    rows, seen = [], set()
+    for d, n in zip(kept, notes):
+        for r in n["files"]:
+            if r["file"] in seen:                        # 先の控えが、まとめる前の形
+                continue
+            seen.add(r["file"])
+            if r["kept"] and d is not first:
+                name = f"{d.name}-{r['kept']}"
+                shutil.copy2(d / r["kept"], first / name)
+                r = {**r, "kept": name}
+            rows.append(r)
+    _write(first / "note.json", json.dumps({**notes[0], "say": say or "。".join(n["say"] for n in notes), "files": rows}, ensure_ascii=False, indent=1) + "\n")
+    for d in kept[1:]:
+        shutil.rmtree(d)
+
+
+def apply_all(path, ops: list[dict], say: str = "") -> list[dict]:
+    """直しをまとめて当て、控えを 1 つにする（undo 1 回で全部戻る）。1 つでも断られたら、どれも当てない。"""
+    root = D.deck_file(path).parent
+    done, first = [], None
+    try:
+        for op in ops:
+            done.append(apply(path, op))
+            first = first or count(root)
+    except BaseException:
+        while first and count(root) >= first:
+            _restore(root, _entries(root)[-1])
+        raise
+    if first:
+        join(root, first, say)
+    return done
+
+
 def listing(deck: D.Deck) -> list[dict]:
     """ページごとの、名前で呼べるもの。"""
     out = []

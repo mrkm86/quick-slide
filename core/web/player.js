@@ -8,6 +8,7 @@
     pages.forEach(function (p, i) { p.classList.toggle("qs-on", i === at); });
     M.apply(pages[at], step, { play: play });
     document.dispatchEvent(new CustomEvent("qs:move", { detail: { page: at, stop: step, forward: !!play } }));
+    if (window.parent !== window) window.parent.postMessage({ qs: "move", page: at + 1, stop: step, stops: many(at) }, "*");      // 枠の中で開いた画面が、いまのページを知る
   }
   function go(i, k, play) {
     var was = at;

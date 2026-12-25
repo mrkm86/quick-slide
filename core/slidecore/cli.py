@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html
 import json
 import os
@@ -45,6 +46,7 @@ from . import places as PL  # noqa: E402
 from . import pptx_pages as PP  # noqa: E402
 from . import progress as PR  # noqa: E402
 from . import modes as M  # noqa: E402
+from . import oscompat as OS  # noqa: E402
 from . import render as R  # noqa: E402
 from . import review as V  # noqa: E402
 from . import tastes as T  # noqa: E402
@@ -139,7 +141,30 @@ def cmd_build(a) -> int:
     return make(deck, taste, out, fmts, slots, fill_rc, wanted=wanted if part else None)
 
 
+@contextlib.contextmanager
+def alone(out: Path):
+    """同じ出力先へ 2 つが同時に書かない（会話のエージェントと画面が、同じ資料を同時に描くことがある）。"""
+    out.mkdir(parents=True, exist_ok=True)
+    fd = os.open(out / ".build.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if not OS.lock_nowait(fd):
+            PR.say("ほかの書き出しが終わるのを待っている")
+            until = time.monotonic() + R.TIMEOUT
+            while not OS.lock_nowait(fd):
+                if time.monotonic() > until:
+                    raise R.RenderError(f"ほかの書き出しが終わらない（{out}）")
+                time.sleep(0.2)
+        yield
+    finally:
+        os.close(fd)
+
+
 def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
+    with alone(out):
+        return _make(deck, taste, out, fmts, slots, fill_rc, review, wanted)
+
+
+def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
     """検査して、頼まれた形で書き出す。wanted があれば、そこと変わったページだけを描き、残りは前の回のものを使う。"""
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -350,8 +375,7 @@ def ops_of(a) -> list[dict]:
 
 
 def cmd_edit(a) -> int:
-    for op in ops_of(a):
-        got = E.apply(a.deck, op)
+    for got in E.apply_all(a.deck, ops_of(a)):
         print(got["say"])
     print("見るには: build --changed --no-fill（変わったページだけを描く。--here で作った資料なら --here も）。戻すには: undo", file=sys.stderr)
     return 0
