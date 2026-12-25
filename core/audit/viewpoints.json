@@ -1,0 +1,742 @@
+{
+ "viewpoints": [
+  {
+   "name": "正本",
+   "what": "場面の並びを 1 つの設定に書く",
+   "html": {
+    "state": "core",
+    "text": "ページは自由な HTML 1 ファイル",
+    "paths": [
+     "core/slidecore/deckio.py",
+     "skills/html-slide/references/authoring.md"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "HTML ではなく draw（描く文字 words と場面 scene、または型とキー）。読むのは芯、注文の中身は自前",
+    "paths": [
+     "skills/image-slide/scripts/image_page.py",
+     "core/slidecore/modes.py"
+    ],
+    "count": "型 {types}",
+    "old": {
+     "text": "台本 JSON の口（--script）は別の正本。convert で資料のフォルダに読み替えられる",
+     "paths": [
+      "skills/image-slide/scripts/script_io.py",
+      "skills/image-slide/scripts/convert.py"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じファイルに、時間の属性を足すだけ",
+    "paths": [
+     "core/slidecore/deckio.py",
+     "core/web/motion.js"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "deck.json＋pages/*.html。mode はページごと。どの入口から読んでも同じ",
+    "paths": [
+     "core/slidecore/deckio.py",
+     "core/slidecore/modes.py"
+    ],
+    "count": "入口 {subs}"
+   }
+  },
+  {
+   "name": "層",
+   "what": "地・絵・図・文字（と動き）の名前",
+   "html": {
+    "state": "core",
+    "text": "5 つの名前で読み分け、頼まれた層のほかが変わったら書き込まない",
+    "paths": [
+     "core/slidecore/layers.py",
+     "core/slidecore/edit.py"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "絵の中の文字は番号で呼んで 1 つだけ替えられる（その 1 枚は描き直し）。直す口は芯、番号の振り方は自前。型で書いた注文には番号が無い。絵の中の図・位置・色は、絵に層が無いので名前では指せない（描き方の性質）",
+    "paths": [
+     "core/slidecore/edit.py",
+     "skills/image-slide/scripts/image_page.py"
+    ]
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じ。時間の属性だけを「動き」の層として見張る",
+    "paths": [
+     "core/slidecore/layers.py"
+    ],
+    "count": "動きの属性 {attrs}"
+   },
+   "core": {
+    "state": "core",
+    "text": "文字・図・絵・地・動き",
+    "paths": [
+     "core/slidecore/layers.py"
+    ],
+    "count": "層 5"
+   }
+  },
+  {
+   "name": "時間",
+   "what": "「段」を単位にする",
+   "html": {
+    "state": "core",
+    "text": "data-step は図解のページでも同じに効く。PDF と画像は最後の段の形",
+    "paths": [
+     "core/web/motion.js"
+    ]
+   },
+   "image": {
+    "state": "nature",
+    "text": "止まった 1 枚。段は持たない",
+    "paths": [
+     "skills/image-slide/scripts/image_page.py"
+    ]
+   },
+   "motion": {
+    "state": "core",
+    "text": "段の計算は芯。自前なのは自動再生の進め方だけ",
+    "paths": [
+     "core/web/motion.js",
+     "skills/motion-slide/player/player.js"
+    ],
+    "count": "始まりの属性 {starts}・現れ方 {enters}"
+   },
+   "core": {
+    "state": "core",
+    "text": "段の番号だけから見た目が決まる 1 つの関数。画面・検査・印刷が同じものを呼ぶ",
+    "paths": [
+     "core/web/motion.js",
+     "core/web/player.js"
+    ]
+   }
+  },
+  {
+   "name": "見せ方の知識",
+   "what": "選ぶ・避ける・組み方を書いた見本",
+   "html": {
+    "state": "core",
+    "text": "組み見本の HTML を写して使う。芯の部分（選ぶ・避ける・組み方）を兼ねる",
+    "paths": [
+     "core/dictionary/cover.html",
+     "core/slidecore/gallery.py"
+    ],
+    "count": "見本 {recipes}"
+   },
+   "image": {
+    "state": "own",
+    "text": "型が 1 件ずつ、芯と同じ項目名で一覧に出る。芯に同じ見せ方があれば id で指す",
+    "paths": [
+     "skills/image-slide/dictionary/types.json",
+     "skills/image-slide/scripts/prompt.py",
+     "core/slidecore/gallery.py"
+    ],
+    "count": "型 {types}（芯の見本につながるもの {linked}）"
+   },
+   "motion": {
+    "state": "own",
+    "text": "芯の見本と同じ id で、時間の属性だけを足した見本。出す順と間を持つ",
+    "paths": [
+     "skills/motion-slide/dictionary/timeline.html",
+     "core/slidecore/gallery.py"
+    ],
+    "count": "見本 {moving}"
+   },
+   "core": {
+    "state": "core",
+    "text": "1 件を芯の部分と描き方ごとの実現に分け、id でつなぐ。言い方の辞書と、外の辞書を読む口もある",
+    "paths": [
+     "core/dictionary/phrases.json",
+     "core/slidecore/gallery.py",
+     "core/slidecore/phrases.py"
+    ],
+    "count": "見せ方 {entries} 件・言い方 {phrases}"
+   }
+  },
+  {
+   "name": "学ぶ仕組み",
+   "what": "再現 → 比較 → 別の題材で確かめ → 辞書へ",
+   "html": {
+    "state": "off",
+    "text": "芯の口（言い方を足す・外の見本を読む）だけ",
+    "paths": [
+     "core/slidecore/phrases.py"
+    ]
+   },
+   "image": {
+    "state": "off",
+    "text": "無い。画風やレイアウトの YAML を手で書いて持ち込む",
+    "paths": [
+     "skills/image-slide/scripts/layouts.py",
+     "skills/image-slide/scripts/styles.py"
+    ]
+   },
+   "motion": {
+    "state": "off",
+    "text": "動きを学ぶ工程は無い。芯の口（言い方を足す）だけ",
+    "paths": [
+     "core/slidecore/phrases.py",
+     "skills/motion-slide/SKILL.md"
+    ]
+   },
+   "core": {
+    "state": "off",
+    "text": "使った言い方を足す口と、外の見本を読む口まで。再現して比べて確かめる工程は無い",
+    "paths": [
+     "core/slidecore/phrases.py",
+     "core/slidecore/gallery.py",
+     "core/references/dictionary.md"
+    ]
+   }
+  },
+  {
+   "name": "ブランド",
+   "what": "主役の 1 色から残りを作る",
+   "html": {
+    "state": "core",
+    "text": "HTML は役割の変数だけを使う",
+    "paths": [
+     "core/slidecore/brands.py",
+     "core/slidecore/palette.py"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "芯が作った色のうち 6 つを、描く指示の文に入れる。字体は渡らない",
+    "paths": [
+     "skills/image-slide/scripts/image_page.py"
+    ],
+    "count": "渡す色 6",
+    "old": {
+     "text": "台本の口は、色を全部書いたテーマの YAML",
+     "paths": [
+      "skills/image-slide/themes/default.yaml"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じ",
+    "paths": [
+     "core/slidecore/palette.py"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "1 色（か YAML）から役割の色を計算する",
+    "paths": [
+     "core/slidecore/brands.py",
+     "core/slidecore/palette.py",
+     "core/brands/example.yaml"
+    ],
+    "count": "役割 {roles}＋導いた色 {derived}"
+   }
+  },
+  {
+   "name": "調子",
+   "what": "テイストのフォルダに、配分・字・余白・画風",
+   "html": {
+    "state": "core",
+    "text": "3 つのテイスト＋持ち込み",
+    "paths": [
+     "core/slidecore/tastes.py",
+     "core/tastes/quiet/taste.css"
+    ],
+    "count": "テイスト {tastes}"
+   },
+   "image": {
+    "state": "own",
+    "text": "画風の文はテイストから。その上に自前のスタイルと画風の語が重なる",
+    "paths": [
+     "skills/image-slide/scripts/styles.py",
+     "skills/image-slide/scripts/image_page.py"
+    ],
+    "count": "スタイル {styles}・画風の語 {looks}"
+   },
+   "motion": {
+    "state": "core",
+    "text": "見た目に加えて、動きの速さと間もテイストの値。ページに書いた長さが勝つ",
+    "paths": [
+     "core/slidecore/tastes.py",
+     "core/tastes/pitch/taste.json",
+     "core/web/motion.js"
+    ],
+    "count": "値 {tempo}"
+   },
+   "core": {
+    "state": "core",
+    "text": "字体・字の段・余白・線の変数と、検査の値、画風の文",
+    "paths": [
+     "core/tastes/quiet/taste.json",
+     "core/tastes/pitch/taste.json",
+     "core/tastes/paper/taste.json"
+    ],
+    "count": "テイスト {tastes}・変数 {vars}"
+   }
+  },
+  {
+   "name": "ロゴ・透かし",
+   "what": "ブランドに含め、置き方の規則は 1 つ",
+   "html": {
+    "state": "core",
+    "text": "空いた角を探して載せ、見えなければ白いロゴか板",
+    "paths": [
+     "core/web/engine.mjs",
+     "core/slidecore/render.py"
+    ]
+   },
+   "image": {
+    "state": "core",
+    "text": "絵の上にも芯が同じ規則で載せる（1 枚目と、表紙・扉の型には載せない）",
+    "paths": [
+     "core/web/engine.mjs",
+     "skills/image-slide/scripts/image_page.py"
+    ],
+    "old": {
+     "text": "台本の口は自前の規則。ロゴの枠も 329×44 で、芯の 320×44 と違う",
+     "paths": [
+      "skills/image-slide/scripts/layout.py",
+      "skills/image-slide/scripts/compose.py"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じ",
+    "paths": [
+     "core/web/engine.mjs"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "deck.json かブランドの logo・logo_white、deck.json の watermark",
+    "paths": [
+     "core/web/engine.mjs",
+     "core/slidecore/render.py",
+     "core/slidecore/brands.py"
+    ]
+   }
+  },
+  {
+   "name": "絵の生成",
+   "what": "並列・キャッシュ・1 枚の直し",
+   "html": {
+    "state": "core",
+    "text": "挿絵の枠を、背景と部品に分けて描ける",
+    "paths": [
+     "core/slidecore/imagegen.py",
+     "core/references/images.md"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "描く・直す・控えるは芯。1 枚に文字まで描かせる指示文と 16:9 へのそろえは自前",
+    "paths": [
+     "skills/image-slide/scripts/image_page.py",
+     "skills/image-slide/scripts/prompt.py",
+     "skills/image-slide/scripts/compose.py"
+    ],
+    "old": {
+     "text": "台本の口は、並列・やり直し・直しの流れも自前（Codex の呼び方は芯）",
+     "paths": [
+      "skills/image-slide/scripts/image_slide.py"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じ",
+    "paths": [
+     "core/slidecore/imagegen.py"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "描き手は codex・hand（注文だけ書く）・コマンドから選ぶ",
+    "paths": [
+     "core/slidecore/imagegen.py",
+     "core/slidecore/codex_run.py",
+     "core/slidecore/painter.py"
+    ],
+    "count": "並列 {par}・添える絵 {refs} まで"
+   }
+  },
+  {
+   "name": "キャラ",
+   "what": "名前・絵・ポーズで指定する",
+   "html": {
+    "state": "core",
+    "text": "ページの最初の部品の絵に添える",
+    "paths": [
+     "core/slidecore/imagegen.py"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "書き方は同じ。読み取りと指示文は、芯と別に同じ中身をもう 1 つ持っている",
+    "paths": [
+     "skills/image-slide/scripts/script_io.py"
+    ]
+   },
+   "motion": {
+    "state": "core",
+    "text": "html と同じ",
+    "paths": [
+     "core/slidecore/imagegen.py"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "_characters に name・image・pose を書く",
+    "paths": [
+     "core/slidecore/imagegen.py",
+     "core/slidecore/deckio.py"
+    ]
+   }
+  },
+  {
+   "name": "語り",
+   "what": "段ごとの文 talk",
+   "html": {
+    "state": "core",
+    "text": "PPTX のノートと検品の写しに入る",
+    "paths": [
+     "core/slidecore/deckio.py",
+     "core/slidecore/pptx_pages.py"
+    ]
+   },
+   "image": {
+    "state": "core",
+    "text": "同じ（段が無いので 1 つの文）",
+    "paths": [
+     "core/slidecore/deckio.py"
+    ]
+   },
+   "motion": {
+    "state": "own",
+    "text": "読むのは芯。画面に出す・字数から秒を決める・音と曲は自前",
+    "paths": [
+     "skills/motion-slide/player/player.js",
+     "skills/motion-slide/references/sound-video.md"
+    ],
+    "count": "効果音 {sounds}・設定 {player}"
+   },
+   "core": {
+    "state": "core",
+    "text": "文 1 つか、段ごとの配列。段の数と合わなければ知らせる",
+    "paths": [
+     "core/slidecore/deckio.py",
+     "core/slidecore/checks.py"
+    ]
+   }
+  },
+  {
+   "name": "機械の検査",
+   "what": "1 つの時点の画面を測る",
+   "html": {
+    "state": "core",
+    "text": "字・図・組み方・テイストの規則が効く",
+    "paths": [
+     "core/web/check.js",
+     "core/slidecore/checks.py"
+    ],
+    "count": "規則 {rules}（絵の注文の 2 つを除く）"
+   },
+   "image": {
+    "state": "nature",
+    "text": "絵の中の文字は測れない。注文の書き方・まだ無い絵・見出し・語り・フッタ・ロゴと字体だけを見て、描かせた文字を写しに並べる",
+    "paths": [
+     "core/slidecore/checks.py",
+     "skills/image-slide/scripts/image_page.py"
+    ],
+    "count": "専用の規則 2（draw・drawn-text）",
+    "old": {
+     "text": "台本の口は、下端の帯が空いているかを別に見る",
+     "paths": [
+      "skills/image-slide/scripts/compose.py"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "段ごとに測り、書き方の誤りも見る",
+    "paths": [
+     "core/web/check.js",
+     "core/web/motion.js"
+    ],
+    "count": "規則は図解と同じ"
+   },
+   "core": {
+    "state": "core",
+    "text": "1 本の JS。手元の Chrome でも、配った deck.html の上でも同じものが走る",
+    "paths": [
+     "core/web/check.js",
+     "core/references/checks.md"
+    ],
+    "count": "誤り {err}・注意 {warn}・情報 {info}"
+   }
+  },
+  {
+   "name": "検品の基準",
+   "what": "共通の章（数字・単位・出どころ）＋描き方の章",
+   "html": {
+    "state": "core",
+    "text": "芯の 2 つの章をそのまま使う",
+    "paths": [
+     "core/INSPECTION.md"
+    ],
+    "count": "共通 {c}・スライド {e}"
+   },
+   "image": {
+    "state": "own",
+    "text": "芯の共通の章を先に見て、絵のページの章を足す",
+    "paths": [
+     "core/INSPECTION.md",
+     "skills/image-slide/INSPECTION.md"
+    ],
+    "count": "絵の章 {i}"
+   },
+   "motion": {
+    "state": "own",
+    "text": "芯の 2 つの章に、動きのページの章（段の割り方・最初の画面・最後の段・間・語り）を足す",
+    "paths": [
+     "core/INSPECTION.md",
+     "skills/motion-slide/INSPECTION.md"
+    ],
+    "count": "動きの章 {m}"
+   },
+   "core": {
+    "state": "core",
+    "text": "共通の章・スライドの章と、描き方ごとの章への案内",
+    "paths": [
+     "core/INSPECTION.md"
+    ],
+    "count": "共通 {c}・スライド {e}"
+   }
+  },
+  {
+   "name": "人と詰める場",
+   "what": "場面を並べ、メモ・OK・希望と検査の結果",
+   "html": {
+    "state": "core",
+    "text": "review と、言葉で直す画面",
+    "paths": [
+     "core/slidecore/review.py",
+     "src/quick_slide/studio/desk.py"
+    ]
+   },
+   "image": {
+    "state": "core",
+    "text": "同じ。絵の案は revise で直す",
+    "paths": [
+     "core/slidecore/review.py",
+     "core/slidecore/imagegen.py"
+    ]
+   },
+   "motion": {
+    "state": "core",
+    "text": "review が、段ごとの画面と語りを順に並べる",
+    "paths": [
+     "core/slidecore/review.py",
+     "core/web/review.html"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "review・辞書で直しを当てる口・画面（studio）",
+    "paths": [
+     "core/slidecore/review.py",
+     "core/slidecore/edit.py",
+     "src/quick_slide/studio/say.py",
+     "web/studio/index.html"
+    ],
+    "count": "控え {keep} まで"
+   }
+  },
+  {
+   "name": "出力",
+   "what": "書き出しの口を 1 つ",
+   "html": {
+    "state": "core",
+    "text": "HTML はいつも。ほかは --format で選ぶ",
+    "paths": [
+     "core/slidecore/cli.py",
+     "core/slidecore/outputs.py"
+    ],
+    "count": "形式 {fmts}＋HTML"
+   },
+   "image": {
+    "state": "core",
+    "text": "同じ",
+    "paths": [
+     "core/slidecore/outputs.py"
+    ],
+    "old": {
+     "text": "帯を PowerPoint の部品で直せる PPTX は、台本の口だけが出す",
+     "paths": [
+      "skills/image-slide/scripts/pptx_out.py"
+     ]
+    }
+   },
+   "motion": {
+    "state": "own",
+    "text": "動画も --format mp4 で選ぶ（書いたときだけ）。撮る中身は自前。途中から・コマ数を変えるときの video の入口も残る",
+    "paths": [
+     "core/slidecore/cli.py",
+     "skills/motion-slide/scripts/video.py",
+     "skills/motion-slide/scripts/record.mjs"
+    ],
+    "count": "足す形式 1"
+   },
+   "core": {
+    "state": "core",
+    "text": "PPTX はページの画像を貼る形。文字を直せる PPTX は前の版にだけある",
+    "paths": [
+     "core/slidecore/outputs.py",
+     "core/slidecore/pptx_pages.py"
+    ],
+    "count": "形式 {fmts}＋HTML",
+    "old": {
+     "text": "文字を直せる PPTX は前の版だけ。前の画面のサーバが呼ぶ",
+     "paths": [
+      "legacy/html-slide/SKILL.md",
+      "src/quick_slide/paths.py"
+     ]
+    }
+   }
+  },
+  {
+   "name": "指摘の記録",
+   "what": "同じ書式。共通の指摘は着手前に読む",
+   "html": {
+    "state": "core",
+    "text": "芯の記録を読む",
+    "paths": [
+     "core/FEEDBACK.md"
+    ]
+   },
+   "image": {
+    "state": "own",
+    "text": "着手前に芯の「共通」の指摘を読み、絵のページだけの指摘は自前に残す",
+    "paths": [
+     "core/FEEDBACK.md",
+     "skills/image-slide/FEEDBACK.md",
+     "skills/image-slide/SKILL.md"
+    ],
+    "count": "絵の指摘 {fbi}"
+   },
+   "motion": {
+    "state": "core",
+    "text": "芯の記録を読む",
+    "paths": [
+     "core/FEEDBACK.md",
+     "skills/motion-slide/SKILL.md"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "「共通」の印が付いた指摘",
+    "paths": [
+     "core/FEEDBACK.md"
+    ],
+    "count": "指摘 {fbc}"
+   }
+  },
+  {
+   "name": "テスト",
+   "what": "入口と流し方は同じ、中身は描き方ごと",
+   "html": {
+    "state": "core",
+    "text": "芯のテストに入っている",
+    "paths": [
+     "core/tests/run.sh",
+     "core/tests/test_build.py",
+     "core/tests/test_checks.py"
+    ]
+   },
+   "image": {
+    "state": "core",
+    "text": "資料のフォルダの口は、芯のテストに入っている",
+    "paths": [
+     "core/tests/test_modes.py"
+    ],
+    "old": {
+     "text": "台本の口のテストは別",
+     "paths": [
+      "skills/image-slide/tests/test_logic.py",
+      "skills/image-slide/tests/run.sh"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "芯のテストに入っている",
+    "paths": [
+     "core/tests/test_motion.py"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "本物の Chrome で描いて測る。絵を描く手は偽物",
+    "paths": [
+     "core/tests/run.sh",
+     "core/tests/run_tests.py"
+    ]
+   }
+  },
+  {
+   "name": "置き場",
+   "what": "場所を決めるのは 1 か所",
+   "html": {
+    "state": "core",
+    "text": "",
+    "paths": [
+     "core/slidecore/places.py"
+    ]
+   },
+   "image": {
+    "state": "core",
+    "text": "キャッシュも 3 つで共通",
+    "paths": [
+     "core/slidecore/places.py",
+     "core/slidecore/cache.py"
+    ],
+    "old": {
+     "text": "台本の口の設定・キャッシュ・Codex の指定は image-slide の名前のまま",
+     "paths": [
+      "skills/image-slide/scripts/image_slide.py",
+      "skills/image-slide/config.example.yaml"
+     ]
+    }
+   },
+   "motion": {
+    "state": "core",
+    "text": "",
+    "paths": [
+     "core/slidecore/places.py"
+    ]
+   },
+   "core": {
+    "state": "core",
+    "text": "設定・出力・描いた絵・控えの場所を places.py が決める",
+    "paths": [
+     "core/slidecore/places.py",
+     "core/slidecore/cache.py",
+     "core/slidecore/browser.py"
+    ],
+    "old": {
+     "text": "Chrome と Node の指定は HTML_SLIDE_… の名前のまま。slide の設定が無ければ、html-slide の設定を読む",
+     "paths": [
+      "core/slidecore/browser.py",
+      "core/slidecore/places.py"
+     ]
+    }
+   }
+  }
+ ]
+}
