@@ -12,7 +12,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 > **別の用事**: PPTX の取り込み・デザインテンプレート・前の画面・導入と更新・Windows と Codex での注意 → [`references/app.md`](references/app.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
-入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の `video` と画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
+入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の細かい指定をする `video` と、画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
 
 ## 1. 聞くのは最大 2 つ
 
@@ -110,7 +110,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 `build <フォルダ> --here --no-fill --format pdf,png,thumbs`（PPTX が要るなら `pptx` も。ページの画像を貼った形で、文字は直せない）。`rc=0` を確かめてから「できた」と言う（`rc=1` で `NG:` が無く、残りがまだ描いていない絵だけのときは、「絵のほかはできた」と、残っている枚数を添えて言う）。
 
 - `out/deck.html` は 1 枚で開ける（←→ で送る。`?check` で検査を重ねる）。動きのあるページは HTML で見せる。PDF は出し切った形になる
-- 動画は `video <フォルダ>/out/deck.html`（`ffmpeg` が要る）
+- 動画は `build <フォルダ> --here --no-fill --format mp4`（`out/deck.mp4`。順に出るページのある資料だけ・`ffmpeg` が要る）
 - 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）。**台本は、PPTX のノートと、`player.notes` を入れた資料の `deck.html` にも入る。** 台本を渡さないなら、PPTX でなく PDF にし、`deck.json` の `player` から `notes` を外して作り直す
 - 使ってもらった言い方が辞書に無かったら、`phrases <フォルダ> --add "…" --layer … --how "…"` で足しておく
 

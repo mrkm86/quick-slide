@@ -44,7 +44,7 @@ def player_errors(raw) -> str:
 def player(deck) -> dict | None:
     """発表の部品（motion-slide の player/）。motion のページがあるか、deck.json に player を書いた資料だけに入れる。"""
     raw = deck.raw.get("player")
-    if raw is None and not any(p.mode == "motion" for p in deck.pages):
+    if not moves(deck):
         return None
     raw = raw or {}
     here = SKILLS / "motion-slide" / "player"
@@ -59,11 +59,16 @@ def player(deck) -> dict | None:
     return {"js": (here / "player.js").read_text(encoding="utf-8"), "css": (here / "player.css").read_text(encoding="utf-8"), "config": config}
 
 
-def image():
-    """1 枚絵のページの部品（image_page）。使うときだけ読む。"""
-    name = "slidecore_image_page"
+def moves(deck) -> bool:
+    """発表の部品が入る資料か（motion のページがあるか、deck.json に player を書いた資料）。自動再生と動画が使えるのはこれだけ。"""
+    return deck.raw.get("player") is not None or any(p.mode == "motion" for p in deck.pages)
+
+
+def _part(name: str, *path: str):
+    """描き方のスキルの部品を、使うときだけ読む。"""
+    name = f"slidecore_{name}"
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, SKILLS / "image-slide" / "scripts" / "image_page.py")
+        spec = importlib.util.spec_from_file_location(name, SKILLS.joinpath(*path))
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
         try:
@@ -72,3 +77,13 @@ def image():
             del sys.modules[name]
             raise
     return sys.modules[name]
+
+
+def image():
+    """1 枚絵のページの部品（image_page）。"""
+    return _part("image_page", "image-slide", "scripts", "image_page.py")
+
+
+def video():
+    """自動再生を動画にする部品。"""
+    return _part("video", "motion-slide", "scripts", "video.py")

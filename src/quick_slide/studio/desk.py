@@ -313,12 +313,12 @@ class Desk:
 
     def do_export(self, format: str) -> str:  # noqa: A002 - 画面からの名前のまま
         root = self._need()
-        fmts = {"pdf": "pdf", "png": "png,thumbs", "pptx": "pptx"}.get(format)
+        fmts = {"pdf": "pdf", "png": "png,thumbs", "pptx": "pptx", "mp4": "mp4"}.get(format)
         if fmts is None:
-            raise deckio.DeckError("書き出せるのは pdf・png・pptx")
+            raise deckio.DeckError("書き出せるのは pdf・png・pptx・mp4")
         rep = self.engine.build(root, "--format", ",".join(dict.fromkeys(["png", "thumbs", *fmts.split(",")])))
         self.seen = self.engine.drew[2]
-        name = {"pdf": "deck.pdf", "png": "slides/", "pptx": "deck.pptx"}[format]
+        name = {"pdf": "deck.pdf", "png": "slides/", "pptx": "deck.pptx", "mp4": "deck.mp4"}[format]
         if format != "png" and not (out_of(root) / name).is_file():
             raise EngineFailed(f"{name} を作れなかった")
         return f"書き出した: {self.key(root)}/out/{name}。{self._checked(rep)}"

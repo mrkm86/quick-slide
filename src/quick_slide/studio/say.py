@@ -12,7 +12,7 @@ from . import prompts as P
 from .engine import deckio, edit, layers, phrases
 
 MAX_OPTIONS = 3
-FORMATS = {"pdf": "pdf", "ピーディーエフ": "pdf", "pptx": "pptx", "パワポ": "pptx", "パワーポイント": "pptx", "powerpoint": "pptx", "画像": "png", "png": "png"}
+FORMATS = {"pdf": "pdf", "ピーディーエフ": "pdf", "pptx": "pptx", "パワポ": "pptx", "パワーポイント": "pptx", "powerpoint": "pptx", "画像": "png", "png": "png", "動画": "mp4", "mp4": "mp4"}
 # 資料を開いているときに新しい 1 冊と読むのは、「〇〇の資料を作って」と直に言うか、「新しい・別の」があるときだけ（「資料の最後にまとめを作って」は直し）
 NEW = re.compile(r"(?:資料|スライド|プレゼン|提案書|報告書)(?:を|も)?(?:\d+(?:ページ|枚)(?:くらい|ほど)?で?)?(?:新しく)?(?:作って|作りたい|つくって|つくりたい|作成して)|(?<!この)(?<!いまの)(?<!今の)(?:資料|スライド|プレゼン|提案書|報告書)を[^を]{1,40}(?:作って|つくって|作成して)(?:ください|下さい|ほしい|欲しい)?$|(?:新しい|別の)(?:資料|スライド|プレゼン|提案書|報告書)")
 ORDER = re.compile(r"入れ替え|入れかえ|並べ替え|並べかえ|順番を|の(?:前|後ろ?|あと)に(?:移|動)|(?:1つ|1枚|1ページ)に(?:まとめ|して)")
@@ -43,7 +43,7 @@ def read(text: str, deck, now: str | None) -> dict:
             raise deckio.DeckError(f"{no} ページ目は無い（全部で {n} ページ）" if 0 < no and m[1] else "これより先のページは無い" if no > n else "これより前のページは無い")
         return {"kind": "go", "page": deck.pages[no - 1].id}
     fmt = next((v for k, v in FORMATS.items() if k in t), None)
-    if fmt and (PICTURES.search(t) if fmt == "png" else re.search(r"書き出|出力|保存|ダウンロード|欲しい|ほしい|(?:pdf|pptx|パワポ|パワーポイント)(?:に|で|を)?(?:して|出して|作って|ちょうだい|渡して)", t)):
+    if fmt and (PICTURES.search(t) if fmt == "png" else re.search(r"書き出|出力|保存|ダウンロード|欲しい|ほしい|(?:pdf|pptx|パワポ|パワーポイント|動画|mp4)(?:に|で|を)?(?:して|出して|作って|ちょうだい|渡して)", t)):
         return {"kind": "export", "format": fmt}
     if re.fullmatch(r"(?:(?:まだ)?描いていない|残りの|足りない)?絵を(?:描いて|描く|全部描いて)", t):
         return {"kind": "fill", "pages": []}

@@ -19,8 +19,8 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 |---|---|
 | 雛形を作る（`mode: motion` と `player` が入る） | `new <フォルダ> --title "…" [--taste …] [--brand "#1c4fd6"]` |
 | 検査だけ | `check <資料> --out <フォルダ>` |
-| 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx] [--no-fill]` |
-| 動画にする／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
+| 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx,mp4] [--no-fill]`（`mp4` は書いたときだけ） |
+| 動画を途中から・コマ数を変えて撮る／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
 
 ほかの入口（`where`・`catalog`・`tastes`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
 
@@ -69,5 +69,5 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 
 ## 出力
 
-html-slide と同じ（`deck.html`・`deck.pdf`・`slides/slide-NN.png`・`thumbs.png`・`deck.pptx`・`inspect.md`）。PDF・画像・PPTX は、最後の段の形。`slides/steps/` に、段ごとの画像。
+html-slide と同じ（`deck.html`・`deck.pdf`・`slides/slide-NN.png`・`thumbs.png`・`deck.pptx`・`inspect.md`）と、`--format mp4` の `deck.mp4`。PDF・画像・PPTX は、最後の段の形。`slides/steps/` に、段ごとの画像。
 `deck.html` は、→ ← で進む・戻る／O 一覧／P 自動再生／N 話す台本／M 音／F 全画面。マウスを動かすと、同じ物が文字のボタンで出る。`#3.2` で 3 枚目の 2 段目を開く。

@@ -420,7 +420,7 @@ class ReadingTests(StudioCase):
         """資料を開いているときに、直しを「新しい 1 冊」と読み違えない。"""
         deck = deckio.load(make(self.work))
         want = {"資料の最後にまとめのページを作って": "write", "この資料を短くして": "write", "読書会の資料を作って": "new", "新しい資料を 5 枚で": "new", "資料を 6 ページで作って": "new", "朝市を始める提案の資料を、出店する店の人向けに 5 ページで作って": "new", "この資料をもとに 1 枚作って": "write", "資料を見やすくして、まとめを作って": "write",
-                "スライドの 2 枚目を作り直して": "write", "3 ページ目": "go", "次": "go", "PDF にして": "export", "元に戻して": "undo", "2 番": "pick", "2 番の案にして": "pick", "止めて": "stop"}
+                "スライドの 2 枚目を作り直して": "write", "3 ページ目": "go", "次": "go", "PDF にして": "export", "動画にして": "export", "動画の話を足して": "write", "元に戻して": "undo", "2 番": "pick", "2 番の案にして": "pick", "止めて": "stop"}
         self.assertEqual({t: S.read(t, deck, "cover")["kind"] for t in want}, want)
         self.assertEqual(S.read("何でも", None, None)["kind"], "new")
         for t in ("2 ページ目と 3 ページ目を入れ替えて", "2 ページ目と 3 ページ目を 1 枚にまとめて", "3 ページ目を 2 ページ目の前に移して"):
