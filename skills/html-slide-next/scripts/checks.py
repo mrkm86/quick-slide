@@ -15,13 +15,13 @@ ORDER = {"error": 0, "warn": 1, "info": 2}
 # 規則の名前（人が読むもの）。references/checks.md の表と同じ並び
 RULES = {
     "stage-overflow": "舞台の外", "safe-margin": "安全な余白の外", "text-clipped": "切れた文字", "box-overflow": "箱からのあふれ",
-    "text-overlap": "文字どうしの重なり", "figure-overlap": "文字と図の重なり", "hidden-text": "見えない文字", "small-text": "小さい字",
+    "text-overlap": "文字どうしの重なり", "figure-overlap": "文字と図の重なり", "part-overlap": "文字と絵の部品の重なり", "hidden-text": "見えない文字", "small-text": "小さい字",
     "low-contrast": "コントラスト不足", "missing-asset": "読めない画像", "missing-font": "読めない字体", "external-ref": "外への参照",
-    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot-name": "絵の枠の名前",
+    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方",
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
     "same-boxes": "同じ箱の横並び", "nested-boxes": "箱の中の箱", "icon-cards": "アイコンの箱のくり返し", "side-line-box": "片側だけの色の線",
     "numbering": "順番の無い番号", "emoji": "絵文字", "too-much-text": "文字が多い", "title-not-claim": "主張になっていない見出し",
-    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "characters": "キャラ",
+    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ",
     "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 TOPIC = re.compile(r"(について|とは|概要|背景|目次|まとめ|はじめに|課題|現状|目的|結果|結論|提案|効果|計画|スケジュール|体制|今後)$")

@@ -182,7 +182,7 @@ export function measureInPage(L) {
       const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), pad = stroke ? (sw * k) / 2 + 2 : 1;
       shapes.push({ el, stroke, fill, sw, k, inv: m.inverse(), box: [r.left - pad, r.top - pad, r.width + 2 * pad, r.height + 2 * pad] });
     } else if (!isSvg(el) || el.localName === "image") {
-      if (/^(style|br)$/.test(el.localName) || !visible(el) || mat(el).skew || (el instanceof SVGElement && el.closest(DEFS))) continue;
+      if (/^(style|br)$/.test(el.localName) || el.matches("img[data-gen-role=object]") || !visible(el) || mat(el).skew || (el instanceof SVGElement && el.closest(DEFS))) continue;
       const s = st(el);
       if (s.clipPath !== "none" || s.display === "contents" || (s.maskImage && s.maskImage !== "none")) continue;
       const img = /^(img|image|video|canvas)$/.test(el.localName);
@@ -247,6 +247,39 @@ export function measureInPage(L) {
     images.push({ slot: el.getAttribute("data-slot"), empty, rect: [r.left, r.top, r.width, r.height] });
     if (!empty && !el.hasAttribute("data-qs-lost") && (!el.complete || !el.naturalWidth)) add("error", "missing-asset", el, "画像を読み込めない（壊れているか、画像ではない）", "ファイルを開いて確かめ、差し替える", [r.left, r.top, r.width, r.height]);
     if (!empty && el.naturalWidth && r.width > 200 && r.width > el.naturalWidth * 1.6 && !/svg/.test(el.src.slice(0, 20))) add("info", "image-size", el, `画像が粗い（${el.naturalWidth}px を ${Math.round(r.width)}px で表示）`, "大きい原本に替える", [r.left, r.top, r.width, r.height]);
+  }
+
+  // --- 文字と絵の部品（data-gen-role=object）の重なり: 透けている所の上なら数えない。間に不透明な地があれば数えない ---
+  for (const el of section.querySelectorAll("img[data-gen-role=object]")) {
+    if (!visible(el) || el.closest("[data-overlap-ok]") || el.hasAttribute("data-qs-lost")) continue;
+    const r = el.getBoundingClientRect(), empty = el.hasAttribute("data-qs-empty"), name = el.getAttribute("data-slot") || el.getAttribute("alt") || "部品";
+    const out = { 左: -r.left, 上: -r.top, 右: r.right - 1920, 下: r.bottom - 1080 }, far = Object.keys(out).filter((k) => out[k] > 8);
+    if (far.length) add("warn", "part-cropped", el, `絵の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
+      "絵の縦横比は描いてから決まる。下をそろえるなら top でなく bottom で置くか、width を縮める（わざと切るなら data-overlap-ok）", [r.left, r.top, r.width, r.height]);
+    let px = null;
+    if (!empty && el.naturalWidth) {
+      const cv = document.createElement("canvas"); cv.width = 200; cv.height = Math.max(1, Math.round((200 * r.height) / r.width));
+      const c = cv.getContext("2d", { willReadFrequently: true }), k = Math.min(cv.width / el.naturalWidth, cv.height / el.naturalHeight), f = st(el).objectFit;
+      const w = f === "fill" ? cv.width : f === "cover" ? el.naturalWidth * Math.max(cv.width / el.naturalWidth, cv.height / el.naturalHeight) : el.naturalWidth * k;
+      const h = f === "fill" ? cv.height : (w * el.naturalHeight) / el.naturalWidth;
+      c.drawImage(el, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+      px = c.getImageData(0, 0, cv.width, cv.height);
+    }
+    const flip = /^matrix\(-/.test(st(el).transform);
+    for (const run of mark) {
+      if (okOverlap(run) || !hit([r.left, r.top, r.width, r.height], run.box)) continue;
+      let n = 0, on = 0;
+      for (const c of run.chars) for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]) {
+        const x = c[0] + c[2] * fx, y = c[1] + c[3] * fy; n++;
+        if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
+        if (px) { let u = (x - r.left) / r.width; if (flip) u = 1 - u; const i = (Math.floor(((y - r.top) / r.height) * px.height) * px.width + Math.min(px.width - 1, Math.floor(u * px.width))) * 4; if (px.data[i + 3] < 128) continue; }
+        const stack = document.elementsFromPoint(x, y), at = stack.indexOf(el), plate = stack.slice(0, at < 0 ? 0 : at).some((e) => e instanceof HTMLElement && section.contains(e) && alpha(st(e).backgroundColor) > 0.85);
+        if (!plate) on++;
+      }
+      if (on < 2 || on / n < 0.04) continue;
+      add(empty ? "warn" : "error", "part-overlap", run.el, `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
+        `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
+    }
   }
 
   // --- 並びの警告（禁止ではない。書き手が直すかを決める） ---

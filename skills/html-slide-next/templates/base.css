@@ -6,7 +6,7 @@ html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact
 .qs-page{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;display:none;isolation:isolate;contain:layout paint style;background:var(--bg) var(--texture,none);color:var(--ink);fill:var(--ink);font-family:var(--font-body);font-size:var(--t-body);line-height:var(--leading);line-break:strict;word-break:auto-phrase;font-feature-settings:"palt"}
 .qs-page.qs-on{display:block}
 .qs-wait{visibility:hidden!important}
-:where(.qs-page>section){position:absolute;inset:0;width:1920px;height:1080px;display:flex;flex-direction:column;padding:var(--pad-top) var(--pad-x) var(--pad-bottom)}
+:where(.qs-page>section){isolation:isolate;position:absolute;inset:0;width:1920px;height:1080px;display:flex;flex-direction:column;padding:var(--pad-top) var(--pad-x) var(--pad-bottom)}
 :where(.qs-page :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure,blockquote,table)){margin:0;padding:0}
 :where(.qs-page :is(h1,h2,h3,h4)){font-family:var(--font-head);font-weight:var(--weight-head);letter-spacing:var(--track-head);line-height:1.35;text-wrap:balance}
 :where(.qs-page h1){font-size:var(--t-cover);line-height:1.25}
@@ -19,6 +19,10 @@ html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact
 :where(.qs-page svg){display:block;overflow:visible}
 :where(.qs-page img){display:block;max-width:100%}
 :where(.qs-page a){color:inherit}
+/* 層の重なり: 地 → 背景 → 部品 → 図と文字。背景は全面・部品は好きな所へ（位置と大きさはページの CSS。書いた規則が勝つ） */
+:where(.qs-page img[data-gen-role=background]){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+:where(.qs-page img[data-gen-role=object]){z-index:-1;position:absolute;max-width:none;height:auto;object-fit:contain}
+.qs-slot[data-gen-role=object]{opacity:.75}
 .qs-slot{background:repeating-linear-gradient(135deg,#d9dde4 0 24px,#e6e9ee 24px 48px)}
 /* 枠（エンジンが載せる） */
 .qs-chrome{position:absolute;inset:0;pointer-events:none;font-family:var(--font-body);font-size:var(--t-note);line-height:1.4;font-weight:400;letter-spacing:0}
