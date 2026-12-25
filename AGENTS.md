@@ -37,6 +37,9 @@
 | `src/quick_slide/`（上のほか）・`web/app/` | 前の画面の常駐サーバ（台本係・描き係のワーカーを含む）と画面（段の進め方は `docs/DESIGN.md` §7、控えは `docs/P1-NOTES.md`〜`docs/P5-NOTES.md`） |
 | `CHANGELOG.md`・`tools/release.py` | 版ごとの変更（そのまま GitHub のリリースの本文になる）と、版を上げる手伝い。手順は `docs/RELEASING.md` |
 
+何を芯に置き、何を描き方ごとに置くかは [`core/PRINCIPLES.md`](core/PRINCIPLES.md)（下書き）。18 観点のいまの状態は [`core/MATRIX.md`](core/MATRIX.md)。
+`core/` か `skills/{html,image,motion}-slide/` を変えたら `python3 core/audit/audit.py` を流す（`bash core/tests/run.sh` にも入っている）。
+
 エンジンは状態を持たず、ほかのスキルを呼ばない（素材はファイルで受ける）。
 
 ## 2. エンジンの正本はここ
