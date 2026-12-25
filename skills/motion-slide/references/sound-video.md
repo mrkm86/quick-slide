@@ -10,7 +10,7 @@
 自動再生のときだけ流れる。段の時刻表に合わせて書くと、話の山と曲の山が合う。手で飛ばすと、曲の位置も合わせ直す。
 
 1. 時刻表を出す: `motion_slide.py video <書き出した deck.html> --times`
-2. 曲を用意する。手持ちの mp3・m4a か、[`scripts/bgm/midi.py`](../scripts/bgm/midi.py) の `Song` で音符を書いて（`compose.py` を作る）、`bash <このスキル>/scripts/bgm/render.sh <フォルダ>` で `bgm.m4a` にする（macOS だけ。内蔵の音源で鳴らす）
+2. 曲を用意する。手持ちの mp3・m4a か、[`scripts/bgm/midi.py`](../scripts/bgm/midi.py) の `Song` で音符を書いて（`compose.py` を作る）、`python3 compose.py` で `events.json` を出し、`bash <このスキル>/scripts/bgm/render.sh <フォルダ>` で `bgm.m4a` にする（macOS だけ。内蔵の音源で鳴らす）
 3. `assets/` に置き、`"player": {"bgm": "assets/bgm.m4a"}`
 
 2 分の曲で約 2MB。`deck.html` に埋め込まれる。人の曲を使うときは、使ってよいものかを確かめる。

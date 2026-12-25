@@ -26,7 +26,6 @@ import html
 import json
 import os
 import re
-import shutil
 import signal
 import sys
 import time
@@ -66,12 +65,15 @@ def rc_of(*codes: int) -> int:
 
 
 def out_dir(a, deck: D.Deck) -> Path:
-    out = Path(a.out).expanduser().resolve() if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / deck.root.name
+    out = Path(a.out).expanduser().resolve() if a.out else PL.default_out(SKILL, PL.load_config(SKILL), deck.root)
     if out == deck.root or deck.root.is_relative_to(out):
         raise D.DeckError("--out は、資料のフォルダそのものや、その親にはできない（資料の中なら out/ のような別のフォルダにする）")
     for p in ("pages", "assets"):
         if out.is_relative_to(deck.root / p):
             raise D.DeckError(f"--out を資料の {p}/ の中にはできない")
+    mine = next((p for p in deck.pages if p.file and p.file.is_relative_to(out)), None)
+    if mine:
+        raise D.DeckError(f"--out の中に {mine.no}枚目のページのファイルがある（{mine.file.relative_to(deck.root).as_posix()}）。出力で消えるので、別のフォルダにする")
     return out
 
 
@@ -186,8 +188,11 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
     if only is None:
         clean(out)
     else:                                              # 前の回の画像は使う。作り直さない出力は、古いまま残さない
+        gone = [n for n in ("deck.pdf", "deck.pptx") if (out / n).is_file() and n.split(".")[1] not in fmts]
         for n in ("deck.pdf", "deck.pptx", "review.html"):
             (out / n).unlink(missing_ok=True)
+        if gone:
+            print(f"前の回の {'・'.join(gone)} は古くなったので消した。渡す前に build --format {','.join(n.split('.')[1] for n in gone)} で出し直す", file=sys.stderr)
         for i in only:
             for p in (shots / "steps").glob(f"slide-{i + 1:02d}-*.png"):
                 p.unlink()
@@ -215,12 +220,14 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
                 failed.append(name)
                 err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
     if images and not review and wanted is None and not {"png", "thumbs"} & set(fmts):
-        shutil.rmtree(shots, ignore_errors=True)      # PPTX だけのとき、途中の絵は残さない
+        OUT.prune_pages(shots, 0)                     # PPTX だけのとき、途中の絵は残さない（ほかの人のファイルには触らない）
+        with contextlib.suppress(OSError):
+            shots.rmdir()
     if review:
         made["review"] = V.write(deck, rep, out, slots).name
     C.write(rep, out, made)
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
-    info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
+    info = {"from": PL.out_mark(deck.root), "title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
             "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -248,7 +255,7 @@ def cmd_review(a) -> int:
     def once() -> int:
         try:
             deck, taste = load(a)
-            return make(deck, taste, review_out(a), (), I.find(deck, taste), review=True)
+            return make(deck, taste, review_out(a, deck), (), I.find(deck, taste), review=True)
         except D.DeckError as e:
             err(f"NG: {e}")
             return 2
@@ -268,12 +275,11 @@ def cmd_review(a) -> int:
             return [root, *([] if t.is_relative_to(root) else [t]), *([pics] if pics.is_dir() else [])]
         except D.DeckError:
             return [root]
-    return V.watch(once, roots, review_out(a))
+    return V.watch(once, roots, review_out(a, D.Deck(root, {}, "", [])))      # 始めたときに資料が壊れていても見張る。書き込む前には once が確かめる
 
 
-def review_out(a) -> Path:
-    root = D.deck_file(a.deck).parent
-    return out_dir(a, D.Deck(root, {}, "", [])) if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / root.name / "review"
+def review_out(a, deck: D.Deck) -> Path:
+    return out_dir(a, deck) if a.out else PL.default_out(SKILL, PL.load_config(SKILL), deck.root) / "review"
 
 
 def cmd_images(a) -> int:
@@ -304,14 +310,17 @@ def cmd_revise(a) -> int:
     deck, taste = load(a)
     slots = I.find(deck, taste)
     s = I.pick(deck, slots, a.page, a.slot)
-    kept = None
-    if Path(s["path"]).is_file():
-        kept = E.keep(deck.root, [Path(s["path"]), Path(s["path"]).with_suffix(".json")], f"{s['no']} ページ目の絵を直した")
-    rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
-    if rc == 0:
-        print(s["path"])
-    elif kept:
-        shutil.rmtree(kept, ignore_errors=True)          # 直せなかったので、戻すものが無い
+    files = [Path(s["path"]), Path(s["path"]).with_suffix(".json")]
+    PL.work(deck.root).mkdir(parents=True, exist_ok=True)
+    with (PL.work(deck.root) / f"{files[0].stem}.lock").open("a+b") as turn:
+        if not OS.lock_nowait(turn.fileno()):            # 同じ絵を 2 つが同時に直すと、控えに残る「前の絵」が食い違う
+            raise D.DeckError("この絵は、いま別の頼みで直している途中。終わってから、もう一度頼む")
+        was = {f: f.read_bytes() if f.is_file() else None for f in files}
+        rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
+        if rc == 0:
+            if was[files[0]] is not None:                # 描けてから控える（描いている間の、ほかの直しや undo と混ざらない。直せなければ何も残らない）
+                E.keep(deck.root, was, f"{s['no']} ページ目の絵を直した")
+            print(s["path"])
     return rc
 
 
@@ -383,7 +392,7 @@ def cmd_edit(a) -> int:
 
 
 def cmd_undo(a) -> int:
-    print(f"戻した: {E.undo(a.deck)}")
+    print(f"戻した: {E.undo(a.deck, a.force)}")
     return 0
 
 
@@ -569,6 +578,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_edit)
     p = sub.add_parser("undo", help="いちばん新しい直しを 1 つ戻す")
     p.add_argument("deck")
+    p.add_argument("--force", action="store_true", help="直したあとに別の手で書き換えた分ごと戻す")
     p.set_defaults(func=cmd_undo)
     p = sub.add_parser("phrases", help="言い方の辞書")
     p.add_argument("deck", nargs="?", help="資料のフォルダ（ページの指し方も読む。--add なら、この資料だけに足す）")

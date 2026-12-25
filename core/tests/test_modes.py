@@ -96,7 +96,7 @@ def t_image_page_typed():
 def t_modes_errors():
     """描き方と注文の書き間違いは、そのページだけを誤りにして名指しする。省けば必ず html"""
     root = mixed()
-    for draw, word in (({"word": ["x"]}, "知らないキー"), ({"words": []}, "words"), ({"type": "nope"}, "無い"), ({"type": "table", "headline": "x"}, "columns が無い"), ("x", "words")):
+    for draw, word in (({"word": ["x"]}, "知らないキー"), ({"words": []}, "words"), ({"type": "nope"}, "無い"), ({"type": ["statement"]}, "無い"), ({"type": "table", "headline": "x"}, "columns が無い"), ("x", "words")):
         edit(root, 0, draw=draw)
         rep = inspect(root, rc=2)
         f = [f for f in rep["pages"][0]["findings"] if f["rule"] == "draw"]

@@ -100,8 +100,9 @@ def _talk(v) -> list:
 
 
 def pick(deck: Deck, page) -> Page:
-    """id か番号（1 から）のページ。"""
-    got = next((p for p in deck.pages if p.id == str(page) or str(p.no) == str(page)), None)
+    """id か番号（1 から）のページ。数で渡せば番号、文字なら id が先（id が「2」のページもありうる）。"""
+    by = (lambda p: p.no == page), (lambda p: p.id == str(page)), (lambda p: str(p.no) == str(page))
+    got = next((p for f in (by if isinstance(page, int) else by[1:]) for p in deck.pages if f(p)), None)
     if got is None:
         raise DeckError(f"ページ「{page}」が無い（1〜{len(deck.pages)} か、{' / '.join(p.id for p in deck.pages)}）")
     return got

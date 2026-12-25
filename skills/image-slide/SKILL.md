@@ -9,7 +9,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 
 > **着手前に読む**: [`FEEDBACK.md`](FEEDBACK.md)（受けた指摘）
 > **要るときに読む**: [`script.md`](references/script.md)（台本の JSON で作る前からの口）・[`intake.md`](references/intake.md)（型ごとのキー）・[`codex.md`](references/codex.md)（認証・並列・枠）・[`tastes.md`](../../core/references/tastes.md)（ブランドとテイスト）・[`deploy.md`](references/deploy.md)
-> **出荷検品**: [`INSPECTION.md`](INSPECTION.md)。設計の理由は [`docs/adr/`](docs/adr/) と [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash tests/run.sh`・`bash core/tests/run.sh modes`（リポの根で）
+> **出荷検品**: [`INSPECTION.md`](INSPECTION.md)。設計の理由は [`docs/adr/`](docs/adr/) と [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash skills/image-slide/tests/run.sh`・`bash core/tests/run.sh modes`（リポの根で）
 
 ## 使う所と、使わない所
 
@@ -74,7 +74,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 | 「この文字を変えて」 | `words` を直して `fill`（その 1 枚だけ描き直す） |
 | 「やっぱり文字を直せる形に」 | そのページを `"mode": "html"` にして、`file` に HTML を書く（`draw` は残してよい。戻せる） |
 
-前の絵は、キャッシュの `history/` に残る（`images --json` で今の絵の場所が分かる）。
+前の絵は、キャッシュの `history/` に残る（`images <資料> --json <書き出すファイル>` で今の絵の場所が分かる）。
 
 ## 構成
 

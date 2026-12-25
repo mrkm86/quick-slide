@@ -120,6 +120,37 @@ def _digits(t: str) -> str:
     return t
 
 
+# 戻す・外す・案を選ぶ・資料の設定は、頼みがそれだけのときに限る。「3 ページ目の図を消して」「見出しの色を元に戻して」のように、
+# 当たった言葉とページの名指しとつなぎのほかに言葉が残れば、別の頼み（書き手が読む）
+_WHERE = re.compile(r"(?:\d+(?:(?:ページ|枚|頁)目?)?(?:から|と|・|や|〜|~|-))*\d+(?:ページ|枚|頁|番)目?|表紙|最後の?(?:ページ|枚)?|(?:いま|今)の|この|その|全体|全部|ぜんぶ|すべて|全て|全ページ|資料|スライド|ページ|枚目")
+_LINK = re.compile(r"もう少し|もうちょっと|もっと|出して|\d+|目|少し|ちょっと|やっぱり|やはり|さっき|ひとつ|一つ|1つ|直し|変更|まるごと|丸ごと|いちど|一度|感じ|雰囲気|テイスト|調子|向け|ふう|風|っぽく|らしく|ください|下さい|お願い|おねがい|ほしい|欲しい|なって|しよう|にして|として|して|した|する|します|てみて|みて|案|[をにはのでがもへとてたなくいねよ]")
+
+
+def _whole(it: dict, text: str) -> bool:
+    """頼みが、この言い方だけでできているか。"""
+    t = _digits(text)
+    for say in sorted(it["say"], key=lambda s: -len(s)):
+        m = re.search(".{0,12}?".join(re.escape(x) for x in _flat(say).split("*") if x), t)
+        if m and not _LINK.sub("", _WHERE.sub("", t[:m.start()] + "|" + "".join(_between(say, m[0])) + "|" + t[m.end():])).strip("|"):
+            return True
+    return False
+
+
+_PAGE = re.compile(r"\d+(?:ページ|枚|頁)|表紙|最後の(?:ページ|枚)|最後(?:を|は|も)?(?=元に|戻|取り消)|(?:この|その|今の|いまの)(?:ページ|枚|頁)")
+
+
+def undo_of_a_page(text: str) -> bool:
+    """「3 ページ目の直しを戻して」。控えは新しい順にしか戻せないので、いちばん新しい直しを黙って戻さない。"""
+    t = _flat(text)
+    return bool(_PAGE.search(_digits(t))) and any(it["do"] == "undo" and any(_hit(s, t) for s in it["say"]) and _whole(it, t) for it in load()[0])
+
+
+def _between(say: str, got: str) -> list[str]:
+    """「ページ*消し」の * に挟まった言葉。"""
+    m = re.fullmatch("(.*?)".join(re.escape(x) for x in _flat(say).split("*") if x), got)
+    return list(m.groups()) if m else []
+
+
 def number(text: str) -> int | None:
     """「2 番で」の番号。"""
     m = re.search(r"(\d+)番", _digits(_flat(text)))
@@ -160,6 +191,7 @@ def match(text: str, deck: D.Deck | None = None, now: str | None = None) -> dict
     t = _flat(text)
     scored = [(max(_hit(s, t) for s in it["say"]), -i, it) for i, it in enumerate(items)]
     hits = [it for n, _, it in sorted((x for x in scored if x[0]), key=lambda x: x[:2], reverse=True)]
+    hits = [it for it in hits if it["do"] not in ("undo", "remove", "pick") or _whole(it, t) and not (it["do"] == "undo" and _PAGE.search(_digits(t)))]
     return {"pages": where(text, deck, now) if deck else None, "item": hits[0] if hits else None, "others": [h["title"] for h in hits[1:4]]}
 
 
@@ -174,7 +206,7 @@ def as_op(text: str, deck: D.Deck, now: str | None = None) -> dict | None:
     if it["do"] == "pick":
         n = number(text)
         return {"do": "pick", "no": n} if n else None
-    if it["do"] == "set" and (pages is None or len(pages) == len(deck.pages)):       # テイストは資料全体のもの
+    if it["do"] == "set" and _whole(it, _flat(text)) and (pages is None or len(pages) == len(deck.pages)):       # テイストは資料全体のもの
         return {"do": "set", "key": it.get("key") or "taste", "value": it["value"]}
     if it["do"] == "remove" and pages and len(pages) == 1:
         return {"do": "remove", "page": pages[0]}

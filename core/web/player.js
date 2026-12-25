@@ -40,8 +40,10 @@
   addEventListener("beforeprint", function () { print(true); });
   addEventListener("afterprint", function () { print(false); });
   var TOUCH = "a[href],button,input,select,textarea,label,summary,[contenteditable]";      // その場で触れる部品。ページ送りに使わない
+  // 押したボタンに焦点が残っても、矢印と PageUp・PageDown では送れる（ボタンやリンクは、このキーを使わない）
+  var WRITE = "input,select,textarea,[contenteditable]", MOVE = ["ArrowRight", "ArrowDown", "PageDown", "ArrowLeft", "ArrowUp", "PageUp"];
   addEventListener("keydown", function (e) {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || (e.target.closest && e.target.closest(TOUCH))) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || (e.target.closest && e.target.closest(MOVE.indexOf(e.key) >= 0 ? WRITE : TOUCH))) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].indexOf(e.key) >= 0) { e.preventDefault(); next(); }
     else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].indexOf(e.key) >= 0) { e.preventDefault(); prev(); }
     else if (e.key === "Home") go(0);

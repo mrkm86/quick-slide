@@ -20,6 +20,7 @@
 .qs-pos{margin-left:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .qs-notes{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:min(960px,92vw);max-height:32vh;overflow:auto;padding:16px 22px;border-radius:10px;background:#1c2028f2;color:#fff;font:18px/1.75 system-ui,sans-serif;white-space:pre-wrap;z-index:19}
 .qs-over{position:fixed;inset:0;overflow:auto;padding:32px 40px 80px;background:#14171d;color:#fff;font:15px/1.5 system-ui,sans-serif;z-index:30}
+.qs-listing:not(.qs-checking) #qs-stage{opacity:0}.qs-listing:not(.qs-checking) #qs-stage>.qs-page{display:block}
 .qs-over h2{font-size:22px;margin:0 0 16px}
 .qs-grid{display:grid;grid-template-columns:repeat(auto-fill,320px);gap:24px}
 .qs-grid h3{grid-column:1/-1;margin:12px 0 -8px;font-size:16px;border-top:1px solid #3b4454;padding-top:12px}

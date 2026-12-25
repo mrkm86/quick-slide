@@ -1,6 +1,6 @@
 // ページの CSS を、そのページの中だけに効く形へ書き直す（ADR 0002）。ブラウザを使わない純粋な関数だけ。
 //
-// - 入れ子の数を数えて規則に分ける。閉じ忘れは閉じ、余った } は捨てる（@scope の外へ抜けられない）
+// - 入れ子の数を数えて規則に分ける。閉じ忘れ（{・括弧・引用符）は閉じ、余った } と ) は捨てる（@scope の外へ抜けられない）
 // - 残りの規則は @scope（ページの外枠。フッタなどの枠は除く）の中へ。:scope・:root・html・body と一番外の & は、一番外の section の印に読み替える
 //   （@scope の中の選択子は「根の子孫」にしか当たらない。根を section にすると、section{…} や #id が section 自身に効かない）
 // - @keyframes・@font-face・@property は外へ出し、名前（動き・字体・変数）はページごとに変える。@import・@page・@charset・@namespace は落とす
@@ -12,20 +12,22 @@ export const tokenize = (css) => css.match(TOKEN) || [];
 
 /** 規則の木。{type:"rule", prelude:[...], body:[...]} か {type:"decl", tokens:[...]} の列。 */
 export function parse(css) {
-  const t = tokenize(css);
+  const CLOSE = { "(": ")", "[": "]" }, whole = /^(?:"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*')$/;
+  const t = tokenize(css).filter((k) => k !== "\\").map((k) => (/^["']/.test(k) && !whole.test(k) ? k + k[0] : k));      // 引用符の閉じ忘れは、その行の終わりで閉じる
   let i = 0;
   function block(top) {
     const out = [];
-    let cur = [], depth = 0;
-    const flush = () => { if (cur.some((x) => x.trim() && !x.startsWith("/*"))) out.push({ type: "decl", tokens: cur }); cur = []; };
+    let cur = [], open = [];
+    const close = () => { while (open.length) cur.push(open.pop()); };
+    const flush = () => { close(); if (cur.some((x) => x.trim() && !x.startsWith("/*"))) out.push({ type: "decl", tokens: cur }); cur = []; };
     while (i < t.length) {
       const k = t[i++];
       if (k.startsWith("/*")) continue;
-      if (k === "(" || k === "[") depth++;
-      else if (k === ")" || k === "]") depth = Math.max(0, depth - 1);
-      if (k === "{") { depth = 0; const prelude = cur; cur = []; out.push({ type: "rule", prelude, body: block(false) }); }
-      else if (k === "}") { flush(); depth = 0; if (!top) return out; }
-      else if (k === ";" && depth === 0) flush();
+      if (CLOSE[k]) open.push(CLOSE[k]);
+      else if (k === ")" || k === "]") { if (open[open.length - 1] !== k) continue; open.pop(); }
+      if (k === "{") { close(); const prelude = cur; cur = []; out.push({ type: "rule", prelude, body: block(false) }); }
+      else if (k === "}") { flush(); if (!top) return out; }
+      else if (k === ";" && !open.length) flush();
       else cur.push(k);
     }
     flush();
@@ -139,6 +141,12 @@ function splitDecl(tokens) {
 /** 一番外の <section> の印。:scope と同じ強さ（0,1,0）になる。 */
 export const SECTION = "[data-qs-section]";
 
+/** [name="…"] の値か。資料では name の頭にページの印が付くので、頭から比べる指定にも同じ印を付ける（$= と *= は、付けなくても当たる）。 */
+function field(before, value, names) {
+  const m = /\[\s*name\s*([~^|]?)=\s*$/i.exec(before);
+  return !!m && (/[\^|]/.test(m[1]) ? value && [...names].some((x) => x.startsWith(value)) : names.has(value));
+}
+
 /** 選択子を直す。top は一番外の段（& が根を指す）、own はページの中の @scope の中（:scope はその根のまま）。 */
 function fixPrelude(tokens, ctx, top = false, own = false) {
   let s = "";
@@ -148,6 +156,7 @@ function fixPrelude(tokens, ctx, top = false, own = false) {
     else if (!own && /^(root|scope)$/i.test(k) && prev === ":" && tokens[i - 2] !== ":") s = s.slice(0, -1) + SECTION;
     else if (!own && /^(html|body)$/i.test(k) && !/[.\]:-]$/.test(prev)) s += SECTION;
     else if (top && !own && k === "&") s += SECTION;
+    else if (ctx.fields && /^["']|^[-\w\u0080-\uffff]/.test(k) && field(s, unquote(k), ctx.fields)) s += JSON.stringify(ctx.prefix + unquote(k));      // [name="…"]
     else s += k;
   }
   // 「html body .x」は同じ印が 2 つ続くと何にも当たらないので 1 つにまとめる

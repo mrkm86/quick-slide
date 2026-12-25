@@ -1,6 +1,7 @@
 """組み立てと出力。"""
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -131,6 +132,53 @@ def t_pages_do_not_mix():
     check('id="one--g"' in t and 'id="two--g"' in t and "@keyframes two--k" in t, "id か動きの名前が分かれていない")
 
 
+def t_open_brackets():
+    """括弧・引用符の閉じ忘れは、その指定の中で閉じる。後ろの規則にも、後ろのページにも漏れない"""
+    red = "<section><style>section{background:rgb(1,2,3)} p{color:var(--bg)}</style><p>後ろのページの文</p></section>"
+    bad = [".b{width:calc(100% - 20px;}", '.b::after{content:"x', ".b{background:url(a b;}", ".b:is(.c{top:0}", ".b{top:0)]}", ".b{content:'x\\", '.b{background:url(a ")";}']
+    root = deck({k: v for i, css in enumerate(bad) for k, v in ((f"a{i}", f"<section><style>{css}</style><p class='b'>前のページの文</p></section>"), (f"b{i}", red))})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=None)
+    from PIL import Image
+    for i, css in enumerate(bad):
+        with Image.open(out / "slides" / f"slide-{i * 2 + 2:02d}.png") as im:
+            check(im.convert("RGB").getpixel((900, 700)) == (1, 2, 3), f"{css} が後ろのページの指定を消した")
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        f'import {{scopeCss}} from {json.dumps((WEB / "cssfix.mjs").as_uri())};'
+                        """console.log(scopeCss('.b{width:calc(100% - 20px;} .c{color:red}',"X",{ids:new Map(),prefix:"a--"}).css, scopeCss('.d{content:"x\\n} .e{color:red}',"X",{ids:new Map(),prefix:"a--"}).css)"""],
+                       capture_output=True, text=True, encoding="utf-8")
+    check("20px;);}" in r.stdout.replace(" ", "") and ".c{color:red;}" in r.stdout and 'content:"x"' in r.stdout and ".e{color:red;}" in r.stdout, r.stdout + r.stderr)
+
+
+def t_page_parts():
+    """<section> の外の <style> は書いた順。選択の部品の印はページごと。SVG の動きは PDF でも最後の形。影の DOM は取り除いて誤り"""
+    pick = "<section><style>input[name='s']:checked{outline:1px solid} a[name=t]{top:0} [name^=choi]{top:1px}</style><input name='choice'><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
+    root = deck({"order": "<style>section{background:rgb(9,9,9)}</style><style>section{background:rgb(1,2,3)}</style><section><p>順番の文</p></section>",
+                 "r1": pick, "r2": pick,
+                 "smil": '<section><svg width="1600" height="700"><rect width="1600" height="700" fill="rgb(200,0,0)" opacity="0"><animate attributeName="opacity" from="0" to="1" dur="20s" fill="freeze"/></rect></svg></section>',
+                 "shadow": '<section><h2>影</h2><div><template shadowrootmode="open"><p>隠れた字</p></template></div></section>'})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png,pdf", ok=None)
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    check(t.index("rgb(9,9,9)") < t.index("rgb(1,2,3)"), "後ろの style が前に来た")
+    check('name="r1--s"' in t and 'name="r2--s"' in t and '[name="r2--s"]:checked' in t and "a[name=t]" in t and '[name^="r2--choi"]' in t, "選択の名前がページで分かれていない")
+    check("隠れた字" not in t and "script" in rules(inspect(root, rc=2), "shadow"), "影の DOM を通した")
+    raw = (out / "deck.pdf").read_bytes()
+    import zlib
+    page = b"".join(zlib.decompress(s) for s in _streams(raw))
+    check(re.search(rb"\.78\d* 0 0 rg", page) is not None, "SVG の動きで現れる図が PDF に無い")
+
+
+def _streams(raw):
+    import zlib
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.S):
+        try:
+            zlib.decompress(m[1])
+        except zlib.error:
+            continue
+        yield m[1]
+
+
 def t_names_are_per_page():
     """字体・変数・動きの名前はページごとに分ける（style 属性からも引ける）。一番外の section の id も引ける"""
     root = deck({"one": '<section id="me"><style>@font-face{font-family:"My Face";src:url(../assets/f.ttf)} @property --deg{syntax:"<angle>";inherits:false;initial-value:0deg} @keyframes k{to{--deg:9deg}}'
@@ -201,6 +249,66 @@ def t_deck_errors():
     cli("check", root / "none", ok=2)
     cli("build", root, "--out", root, ok=2)
     cli("build", root, "--format", "docx", ok=2)
+
+
+def t_outputs_keep_others():
+    """書き出しは、ほかの人のファイル・ページの正本・同じ名前の別の資料の出力を消さない。ページを減らせば、3 けたの番号の絵も残さない"""
+    from slidecore import outputs as OUT
+    page = "<section><h2>会議は {} 時間減る</h2><p>理由</p></section>"
+    root = deck({"a": page.format(1)})
+    out = tmp() / "o"
+    (out / "slides").mkdir(parents=True)
+    (out / "slides" / "mine.png").write_bytes(b"x")
+    rc, o, e = cli("build", root, "--out", out, "--format", "pptx")
+    check(rc == 0 and [p.name for p in (out / "slides").iterdir()] == ["mine.png"], f"{rc} {e}")
+    (root / "draft").mkdir()
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    (root / raw["pages"][0]["file"]).rename(root / "draft" / "deck.html")
+    raw["pages"][0]["file"] = "draft/deck.html"
+    (root / "deck.json").write_text(json.dumps(raw), encoding="utf-8")
+    rc, _, e = cli("build", root, "--out", root / "draft")
+    check(rc == 2 and "draft/deck.html" in e and "会議は" in (root / "draft" / "deck.html").read_text(encoding="utf-8"), e)
+    two, made = [], tmp()
+    for n in (1, 2):
+        at = tmp() / "report"
+        shutil.copytree(deck({"a": page.format(n)}), at)
+        rc, o, e = cli("build", at, env={"QUICK_SLIDE_HOME": str(made)})
+        check(rc == 0, e)
+        two.append(at)
+    htmls = sorted(made.rglob("deck.html"))
+    check(len(htmls) == 2 and {t for t in ("会議は 1 ", "会議は 2 ") for h in htmls if t in h.read_text(encoding="utf-8")} == {"会議は 1 ", "会議は 2 "}, str(htmls))
+    cli("build", two[1], env={"QUICK_SLIDE_HOME": str(made)})
+    check(len(list(made.rglob("deck.html"))) == 2, "書き出すたびに増える")
+    for n in (7, 99, 100, 120):
+        (out / "slides" / f"slide-{n:02d}.png").write_bytes(b"x")
+    OUT.prune_pages(out / "slides", 99)
+    check(sorted(p.name for p in (out / "slides").iterdir()) == ["mine.png", "slide-07.png", "slide-99.png"], "古い絵")
+
+
+def t_review_keeps_pages():
+    """review も、ページの正本がある所には書き出さない"""
+    root = deck({"a": "<section><h2>正本の見出しがある</h2></section>"})
+    (root / "out").mkdir()
+    (root / "pages" / "a.html").rename(root / "out" / "deck.html")
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    raw["pages"][0]["file"] = "out/deck.html"
+    (root / "deck.json").write_text(json.dumps(raw), encoding="utf-8")
+    was = (root / "out" / "deck.html").read_bytes()
+    cli("review", root, "--here", ok=2)
+    check((root / "out" / "deck.html").read_bytes() == was, "正本を消した")
+
+
+def t_review_keeps_others():
+    """--out を省いた review も、同じ名前の別の資料の出力を消さない"""
+    base = tmp()
+    roots = []
+    for side in ("x", "y"):
+        root = deck({"a": f"<section><h2>{side} の見出しが決まる</h2></section>"})
+        (base / side).mkdir()
+        roots.append(root.rename(base / side / "report"))
+    said = [cli("review", r, ok=0)[1] for r in roots]
+    f = [Path(next(t for t in s.splitlines() if Path(t).is_absolute())) for s in said]
+    check(f[0] != f[1] and all(side in (d / "deck.html").read_text(encoding="utf-8") for side, d in zip(("x の見出し", "y の見出し"), f)), str(f))
 
 
 def t_rc4_without_browser():

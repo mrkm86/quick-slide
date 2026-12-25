@@ -18,7 +18,8 @@ FLOW = """<section data-chapter="流れ" data-term="窓口" data-times="400,400,
 <div class="b" id="c" data-step="2" data-ring="4">経理</div><p class="old" data-until="1">途中で消える文</p><p id="to" data-fly="3" data-from="#a">申請書</p>
 <p style="position:absolute;left:0;top:560px"><span data-strike="4">紙で出す</span></p>
 <i data-wire="1" data-from="#a" data-to="#b"></i><i data-wire="2" data-from="#b" data-to="#c"></i></div></section>"""
-NUM = """<section><h2>件数は半分になった</h2><p id="a" style="font-size:var(--t-giant)"><span data-count="1">1,234.5</span>件</p><p data-step="2">前の年と比べた</p><label><input type="checkbox"> 確かめた</label></section>"""
+NUM = """<section><h2>件数は半分になった</h2><p id="a" style="font-size:var(--t-giant)"><span data-count="1">1,234.5</span>件</p><p data-step="2">前の年と比べた</p><label><input type="checkbox"> 確かめた</label>
+<svg width="200" height="60"><defs><linearGradient id="g"><stop stop-color="rgb(200,0,0)"/></linearGradient></defs><rect width="200" height="60" fill="url(#g)"/></svg></section>"""
 
 
 def probe(name, *args):
@@ -45,6 +46,9 @@ def t_motion_player():
     check(got["notes"] == "二" and {"前へ", "次へ", "一覧", "自動再生", "話す台本", "音", "全画面"} <= set(got["buttons"]), str(got["buttons"]))
     check({"step", "fly"} <= set(got["sounds"]), str(got["sounds"]))
     check(got["auto"][0] >= 2 and got["auto"][1], f"自動再生が進まない: {got['auto']}")
+    check(got["held"][0] and got["held"][1] > got["held"][2], f"検査のあと、自動再生が進まない: {got['held']}")
+    check(got["pressed"] == ["#1.1", "#1.2"], f"ボタンを押したあと、矢印で送れない: {got['pressed']}")
+    check(got["thumb"], "一覧の縮めた絵で、グラデーションが消えた")
     check(got["touch"] == [True, True], "触れる部品を押したら次へ進んだ")
     check(got["print"] == {"guide": False, "wires": 2, "wait": 1}, str(got["print"]))
     check(got["live"] == {"rules": [[], []], "at": [1, "1"]}, str(got["live"]))
@@ -154,6 +158,8 @@ def t_motion_new_video():
     check(".mp4" in run("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
     quiet = run("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
     check("   14.2  終わり" in quiet, f"語りの字数が、自動再生の長さに効かない: {quiet}")
+    run("build", src, "--here", "--no-fill", "--format", "png")
+    check("終わり" in run("video", src, "--times"), "--here の出力を、資料のフォルダから見つけられない")
     if shutil.which("ffmpeg"):
         (out / "mine.mp4").write_bytes(b"x")
         check("--overwrite" in run("video", out / "deck.html", "--out", out / "mine.mp4", ok=2) and (out / "mine.mp4").read_bytes() == b"x", "別のファイルを黙って置き換えた")

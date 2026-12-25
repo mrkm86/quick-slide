@@ -36,7 +36,7 @@ legacy/                             次の依頼でサーバを乗せ替える�
 | `motion` | `pages/*.html`＋時間の属性 | そのまま。段の番号から各要素の状態を決める 1 つの関数（下の 3）が、最後の段の形を PDF・画像にする |
 
 - 組み立て・帯（フッタ・ページ番号・ロゴ・透かし）・検査・PDF・画像・PPTX は、3 つとも同じ道を通る。
-- 描き方の部品は、それぞれのスキルに置き、芯は `mode` の名前で隣のスキルを読む（`skills/image-slide/scripts/image_page.py`・`skills/motion-slide/engine/`）。芯が描き方の中身を知らずに済み、要らない描き方は読み込まない。
+- 描き方の部品は、それぞれのスキルに置き、芯は `mode` の名前で隣のスキルを読む（`skills/image-slide/scripts/image_page.py`・`skills/motion-slide/player/`）。芯が描き方の中身を知らずに済み、要らない描き方は読み込まない。
 
 ### 3. モーションの時間は属性で書く
 
@@ -99,9 +99,9 @@ A を採る。**プレーヤーの機能**（一覧・自動再生・音・台�
 | したいこと | 入口 |
 |---|---|
 | 1 ページだけ描く | `build <資料> --page <id>`（ほかのページは前の結果のまま） |
-| 1 ページの 1 つの層だけ直す | `revise --page <id> --slot <枠> --note`（絵）／`set --page <id> …`（題・語り・時間など deck.json の項目） |
+| 1 ページの 1 つの層だけ直す | `revise --page <id> --slot <枠> --note`（絵）／`edit --page <id> …`（ほかの層と、題・語りなど。[0041](0041-edits-by-name.md)） |
 | 検査の結果を JSON で | `check --json`（標準出力に 1 つの JSON） |
-| 進み具合 | `--progress`（標準エラーに 1 行 1 つの JSON） |
+| 進み具合 | `--progress`（標準エラーに `進み: …` の 1 行の文。0041 で JSON から替えた） |
 
 ### 7. 設定とキャッシュの名前
 

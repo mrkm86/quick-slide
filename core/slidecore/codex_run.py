@@ -27,12 +27,14 @@ ThreadPoolExecutor で max_parallel 本まで同時に回す（中身は子プ�
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -252,6 +254,9 @@ def _remove(d: "str | pathlib.Path", tries: int = 50) -> None:
         if not d.exists():
             return
         time.sleep(0.1)
+    with contextlib.suppress(OSError):
+        (d / "auth.json").write_bytes(b"")              # 消せなくても、中身は残さない
+    print(f"警告: 一時フォルダを消せなかった。Codex の認証の写しが残っていれば危ないので、手で消す: {d}", file=sys.stderr, flush=True)
 
 
 def _private_home(snapshot: bytes) -> pathlib.Path:

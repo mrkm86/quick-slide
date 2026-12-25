@@ -631,7 +631,8 @@ def main(argv=None) -> int:
     if by_folder(argv):
         from slidecore import cli
         return cli.run("image-slide", argv)
-    ap = argparse.ArgumentParser(description="image-slide — 画像生成で1枚丸ごと描く資料（html-slide と同じ台本）")
+    ap = argparse.ArgumentParser(description="image-slide — 画像生成で1枚丸ごと描く資料。ここに出るのは、台本の JSON（--script）から作る前からの口。"
+                                             "資料のフォルダ（deck.json）は new・check・fill・build・revise・edit・undo などで扱う（一覧は build --help か、quick-slide の slide.py --help）。前の台本の読み替えは convert")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):

@@ -165,6 +165,8 @@
       P.go(P.page, P.stop);
     }
     over.hidden = !on;
+    document.documentElement.classList.toggle("qs-listing", on);      // 縮めた写しのグラデーションや切り抜きは、もとのページの定義を引く。しまうと消えるので、後ろに置いておく
+    stage.inert = on;
     if (on) { var b = over.querySelector(".now button"); if (b) b.focus(); } else over.replaceChildren();
   }
   function jump(p, k) { overview(false); P.go(p, k); }
@@ -181,7 +183,7 @@
   }
   function arm() {
     clearTimeout(timer);
-    if (!playing) return;
+    if (!playing || document.documentElement.classList.contains("qs-checking")) return;
     if (bgm && !bgm.paused && Math.abs(bgm.currentTime - clock()) > 1.2) bgm.currentTime = clock();
     timer = setTimeout(function () { if (!P.next()) play(false, true); }, info[P.page].times[P.stop]);
   }
@@ -218,6 +220,12 @@
     if (document.documentElement.classList.contains("qs-checking")) return;
     chrome(); ring(e.detail); arm();
     if (parent && now() !== sent) { change(); if (sent === total - 1) post({ type: "end", total: total }); }
+  });
+  var held = false;                                       // 検査のあいだは、曲も止める（終わったら、時刻表の位置から鳴らす）
+  document.addEventListener("qs:checking", function (e) {
+    if (e.detail) { held = playing && !!bgm && !bgm.paused; if (held) bgm.pause(); }
+    else if (held && playing) { held = false; bgm.currentTime = clock(); var r = bgm.play(); if (r && r.catch) r.catch(function () { /* 鳴らせなくても進める */ }); }
+    arm();
   });
   addEventListener("keydown", function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(input|textarea|select)$/.test(e.target.localName || "")) return;

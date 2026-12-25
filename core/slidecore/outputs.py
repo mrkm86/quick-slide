@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 from . import oscompat as OS
 
@@ -108,6 +109,6 @@ def write_thumbs(pngs: list[pathlib.Path], labels: list[str], out_dir: pathlib.P
 
 def prune_pages(slides_dir: pathlib.Path, count: int) -> None:
     """前の回のページの画像のうち、今のページ数を超えるもの（slide-NN.png）を消す。ページを減らしたときに古い絵が残らないように。"""
-    for p in slides_dir.glob("slide-[0-9][0-9].png"):
-        if int(p.stem.split("-")[1]) > count:
+    for p in slides_dir.glob("slide-[0-9]*.png"):
+        if re.fullmatch(r"slide-\d{2,}", p.stem) and int(p.stem.split("-")[1]) > count:
             p.unlink()

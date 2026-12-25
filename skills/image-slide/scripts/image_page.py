@@ -55,7 +55,7 @@ def spec_of(page, raw) -> dict:
         if raw.get("layout"):
             spec["_layout"] = raw["layout"]
     typ = spec.get("type")
-    if typ not in S.TYPES:
+    if not isinstance(typ, str) or typ not in S.TYPES:
         raise ValueError(f"draw の type「{typ}」は無い（使えるのは {'・'.join(S.TYPES)}）")
     keys, _, required = S.TYPES[typ]
     wrong = sorted(k for k in set(spec) - keys - S.COMMON_KEYS if not k.startswith("_"))

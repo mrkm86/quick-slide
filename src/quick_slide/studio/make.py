@@ -161,8 +161,8 @@ def errors(p: dict) -> list[str]:
     return [f"{f['target']}: {f['detail']}" + (f"（直し方: {f['fix']}）" if f.get("fix") else "") for f in p["findings"] if f["level"] == "error"]
 
 
-def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None, layer: str = "whole") -> tuple[dict, bool]:
-    """誤りのあるページを 1 回だけ書き手に戻す。(検査, 何か直したか)。layer のほかを変えた直しと、数字を足した直しは使わない。"""
+def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None, layer: str = "whole", onto: str = "") -> tuple[dict, bool]:
+    """誤りのあるページを 1 回だけ書き手に戻す。(検査, 何か直したか)。layer のほかを変えた直しと、数字を足した直しは使わない。onto は、直しをまとめる先の控え。"""
     deck = deckio.load(root)
     bad = [p for p in rep["pages"] if errors(p) and deck.pages[p["no"] - 1].mode != "image" and (only is None or p["id"] in only)]
     if not bad:
@@ -180,7 +180,7 @@ def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None
     done = 0
     for o in ops:
         try:
-            edit.apply(root, o)
+            edit.apply_all(root, [o], seen={p.id: edit.mark(p.html) for p in deck.pages}, onto=onto)
             done += 1
         except deckio.DeckError:
             continue                                         # 読めない直しは使わない。誤りは残って、文で出る

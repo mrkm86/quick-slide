@@ -20,7 +20,7 @@ export function composeInPage({ page, map, gen }) {
     findings.push({ level: "info", rule: "page-root", target: "section", detail: "ページの一番外側に <section> が無いので、包んで描いた", fix: "ページの中身は <section> 1 つに入れる" });
   } else {
     if (extra.length) bad("page-root", say(extra[0]), `<section> の外に要素が ${extra.length} 個ある（描いていない）`, "ページの中身は <section> 1 つの中に入れる。2 ページにするならファイルを分ける");
-    for (const s of doc.querySelectorAll("head > style, body > style")) section.prepend(s);
+    section.prepend(...doc.querySelectorAll("head > style, body > style"));                // 書いた順のまま
     for (const e of [...doc.querySelectorAll("head > *, body > *")]) if (e !== section && ["script", "link", "meta"].includes(e.localName)) section.append(e);
   }
 
@@ -46,7 +46,10 @@ export function composeInPage({ page, map, gen }) {
   const DROP = { script: "スクリプト", iframe: "埋め込みの枠", frame: "埋め込みの枠", frameset: "埋め込みの枠", object: "埋め込み", embed: "埋め込み", applet: "埋め込み", portal: "埋め込み", base: "base 要素", meta: "meta 要素", link: "外部の読み込み（link）", noscript: "noscript" };
   const purge = (root) => {
     for (const el of [...root.querySelectorAll("*")]) {
-      if (el.localName === "template") { purge(el.content); }
+      if (el.localName === "template") {
+        if ([...el.attributes].some((a) => /^shadowroot/i.test(a.name))) { bad("script", name(el), "影の DOM（shadowrootmode）は使えない（検査が中を見られない。取り除いて描いた）", "中身を <section> の中に、そのまま書く"); el.remove(); continue; }
+        purge(el.content);
+      }
       if (DROP[el.localName]) {
         const src = el.getAttribute("src") || el.getAttribute("href") || el.getAttribute("content") || "";
         bad(el.localName === "link" ? "external-ref" : "script", name(el), `${DROP[el.localName]}は使えない${src ? `: ${src.slice(0, 100)}` : ""}（取り除いて描いた）`,
@@ -72,7 +75,8 @@ export function composeInPage({ page, map, gen }) {
   if (section.id) ids.set(section.id, `p-${page.id}`);        // 一番外の id は舞台用の id になる
   const names = { frames: new Set(), fonts: new Set(), props: new Set() };
   section.querySelectorAll("style").forEach((s) => collectNames(s.textContent, names));
-  const ctx = { ids, names, prefix, onUrl: null, onDecl: null };
+  const fields = new Set([...section.querySelectorAll("input[name],details[name]")].map((e) => e.getAttribute("name")).filter(Boolean));
+  const ctx = { ids, names, prefix, fields, onUrl: null, onDecl: null };
   const fixId = (v) => v.split(/\s+/).map((x) => ids.get(x) || x).join(" ");
 
   // --- テイストの変数から来ていない値（警告の材料） ---
@@ -91,6 +95,7 @@ export function composeInPage({ page, map, gen }) {
   const slotNames = new Set();
   for (const el of all) {
     if (el.id) el.id = ids.get(el.id);
+    if (fields.has(el.getAttribute("name"))) el.setAttribute("name", prefix + el.getAttribute("name"));      // 同じ名前の選択は、資料の中で 1 つしか印が付かない
     for (const k of ["for", "headers", "list", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details"]) if (el.hasAttribute(k)) el.setAttribute(k, fixId(el.getAttribute(k)));
     ctx.onUrl = (r) => onRef(r, el, "CSS の画像");
     ctx.onDecl = (w, p, v) => onDecl(say(el), p, v);

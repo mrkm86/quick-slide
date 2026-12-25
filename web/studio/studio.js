@@ -74,7 +74,7 @@ function items(p) {
     const label = `${name[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`, id = `item-${i.layer}-${i.no}`;
     const box = el("textarea", { id, rows: i.lines.split("\n").length });
     box.value = i.lines;
-    return el("form", { "aria-label": label, onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, to: box.value }, label: `${p.no} ページ目の${label}を書き換える` }); } },
+    return el("form", { "aria-label": label, onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to: box.value }, label: `${p.no} ページ目の${label}を書き換える` }); } },
       el("label", { for: id }, label), box, el("button", { type: "submit" }, `${name[i.layer]} ${i.no} 番を書き換える`));
   });
   if (p.mode === "image") {

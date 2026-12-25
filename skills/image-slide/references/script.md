@@ -22,14 +22,14 @@
 
 ## 作る流れ
 
-1. **台本を書く。** 書き方は html-slide の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) と同じ（型・キー・`talk`・画像の枠）。ストーリー（何をどの順で言うか・枚数）は台本を書く側が決める（html-slide の ADR 0004）。見本は [`examples/sample-pitch.json`](../examples/sample-pitch.json)（架空の題材・5枚）
+1. **台本を書く。** 書き方は前の版の html-slide の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) と同じ（型・キー・`talk`・画像の枠）。ストーリー（何をどの順で言うか・枚数）は台本を書く側が決める（html-slide の ADR 0004）。見本は [`examples/sample-pitch.json`](../examples/sample-pitch.json)（架空の題材・5枚）
    - 絵で描くので、**文字の長さ・talk とクリックの数では止まらない**。それでも見出しは短く（絵の中の文字は直せない）
    - **スタイル**は `--style visual`（既定・ビジュアル寄り。プレゼン・ピッチ向け。**本文のページも全面に描き**、フッタ・ページ番号・ロゴは絵の上に重ねる・ADR 0009。フッタとページ番号を載せる所で文字が読めなければ描き直し、直らなければ文字の後ろに地を敷く・ADR 0019）か `--style standard`（説明・報告・社内資料向け）か `--style infographic`（**台本の全ページを1枚に凝縮**したポスター。カスタムレイアウトは1枚目の `_layout` が効く）。カスタムスタイルは YAML で `--style <ファイル>`。一言足すなら `--style-note`
    - **構図は指定しない**（Codex が中身から決める・ADR 0005）
    - **見せ方が決まっている資料**（週報・月報など）は、カスタムスタイル（`--style`）とカスタムレイアウト（`--layout` とページの `_layout`）を持ち込む。雛形は `../templates/custom-style.example.yaml`・`../templates/custom-layout.example.yaml`（ADR 0006・0007）
    - そのページだけの描き方の注文は `_visual`（例: `"右上に、輪になって話す人のイラスト"`）
    - そのページに出すキャラは `_characters`（例: `[{"name": "Hana", "image": "<パス>", "pose": "考える"}]`）。絵は呼ぶ側が用意してパスを書く。番号と名前を結んで描かせ、透過は白に合成して渡す（ADR 0011）
-   - `_` で始まるキーは html-slide が読み飛ばすので、同じ台本のまま両方のエンジンに渡せる
+   - `_` で始まるキーは前の版の html-slide が読み飛ばすので、同じ台本のまま両方のエンジンに渡せる
 2. `python3 …/image_slide.py check --script <台本.json> [--prompts <フォルダ>]` — rc=2 なら `NG:` を読んで直す
 3. `python3 …/image_slide.py deck --script <台本.json> [--out <フォルダ>] [--theme default|forest|warm|<YAML>] [--logo <png> [--logo-white <png>] [--logo-position bottom-right|bottom-left|top-right]] [--watermark <文字>] [--ref <png>]… [--style <文>] [--parallel N] [--format pptx,pdf,png,thumbs]`
    - **Codex に ChatGPT でログイン済みであること**（`codex login` を1度だけ）。認証は実行の最初に1度だけ確かめる

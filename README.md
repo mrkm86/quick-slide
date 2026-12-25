@@ -83,7 +83,14 @@ Claude Code で使ってください。Cowork での利用は、実行環境か�
 | Codex CLI と ChatGPT のログイン | `npm install -g @openai/codex`、続いて `codex login` |
 | 台本を書く CLI | Codex または Claude Code のどちらかにログイン。自動設定では、会話元の CLI がなければもう一方を使う |
 | Python のパッケージ・描画用ブラウザ | セットアップスキルが導入。モーション用の Playwright も診断 |
-| プレゼン用の字体 | Windows は OS の游ゴシック。macOS は PowerPoint 付属の游ゴシック、または字体設定 |
+| 前の画面の PPTX の字体 | Windows は OS の游ゴシック。macOS は PowerPoint 付属の游ゴシック、または字体設定 |
+
+次の 2 つは任意です。無くても資料は作れます。
+
+| あると良いもの | 何のため |
+|---|---|
+| Noto Sans JP の TTF（`~/.quick-slide/fonts/noto-sans-jp/`）と、Python の `fonttools`・`brotli` | `deck.html` に字体を埋め込み、どの機械でも同じ見た目にする。無ければ、開いた機械の字体で出る |
+| `ffmpeg` | 動きのある資料を動画（mp4）にする |
 
 絵を描くのは **ChatGPT のサブスクにログインした Codex CLI** です。
 Claude から使う場合も、絵には Codex のログインが必要です。API キーは不要です。
@@ -110,7 +117,7 @@ Codex のサンドボックスからサーバを起動できない場合は、�
 
 ### 台本を1ページずつ詰める（レビューモード）
 
-台本のページに `_memo`（狙い・数字の出どころ）、`_ok`（OK なら畳む）、`_wish`（いまのエンジンでは出せない見せ方の希望）を書くと、
+前の画面で作る台本（JSON）の話です。台本のページに `_memo`（狙い・数字の出どころ）、`_ok`（OK なら畳む）、`_wish`（いまのエンジンでは出せない見せ方の希望）を書くと、
 全ページを並べて見る画面（`review.html`）にメモ・希望・検査結果が出ます。`_wish` は全ページ分を一覧（Markdown）に書き出せます。
 スライドの見た目は書き出す PDF と同じです。使い方は [html-slide の説明書](legacy/html-slide/SKILL.md)。
 希望を書くのは記録のためで、書いただけでエンジンが変わるわけではありません。

@@ -116,6 +116,12 @@ def t_inspect_words():
     check(all(x in md for x in ("- 配る前に読む写しがある", "- 一つめの話", "- Hello world again", "- 行を 分ける", "- 後から出る話", "画面の段 2", "0. はじめの語り", "1. 次の語り")), md)
 
 
+def t_slow_change():
+    """ゆっくり変わる指定（transition）のある字を、薄い字と取り違えない"""
+    root = deck({"a": "<section><style>p,p::after{transition:all .5s}</style><h2>普通の見出しがここにある</h2><p>普通の色の本文です。</p><p>二つ目の段落です。</p></section>"})
+    check(not rules(inspect(root), "a"), "ゆっくり変わる指定を誤りにした")
+
+
 def t_touching_labels():
     """図の中で、同じ大きさの別々の字が横にくっついていれば警告（続けて読める）。離れていれば黙る。大きさの違う数と単位は見ない"""
     svg = '<section><h2>題が決まる</h2><svg width="1600" height="300" viewBox="0 0 1600 300">{}</svg></section>'
