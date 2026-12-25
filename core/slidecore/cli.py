@@ -8,6 +8,10 @@
     images   絵の枠の一覧（背景・部品・1 枚絵、描いてあるか）
     fill     まだ無い絵を Codex で描く（build も先にこれをする）
     revise   絵を 1 枚だけ直す（部品だけを直しても、背景はそのまま）
+    layers   ページごとの、名前と番号で呼べるもの（文字・図・絵・地・動き）
+    edit     1 か所だけ直す（文字の言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
+    undo     いちばん新しい直しを 1 つ戻す（edit・revise）
+    phrases  言い方の辞書（「見出しを短く」→ どの層をどうするか）を引く・足す
     catalog  組み見本の一覧（合う中身・合わない中身と、並べた画像）
     tastes   テイストの一覧
 
@@ -19,6 +23,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import shutil
 import sys
@@ -29,11 +34,16 @@ from . import cache as K  # noqa: E402
 from . import brands as BR  # noqa: E402
 from . import checks as C  # noqa: E402
 from . import deckio as D  # noqa: E402
+from . import edit as E  # noqa: E402
 from . import gallery as G  # noqa: E402
 from . import imagegen as I  # noqa: E402
+from . import layers as L  # noqa: E402
 from . import outputs as OUT  # noqa: E402
+from . import partial as PA  # noqa: E402
+from . import phrases as PH  # noqa: E402
 from . import places as PL  # noqa: E402
 from . import pptx_pages as PP  # noqa: E402
+from . import progress as PR  # noqa: E402
 from . import modes as M  # noqa: E402
 from . import render as R  # noqa: E402
 from . import review as V  # noqa: E402
@@ -79,6 +89,9 @@ def cmd_check(a) -> int:
     rep = C.collect(deck, R.run(job), notes, taste.notes)
     C.write(rep, out)
     C.say(rep, sys.stderr)
+    if a.json:                  # stdout は結果の JSON だけ
+        print(json.dumps(rep, ensure_ascii=False))
+        return 2 if rep["errors"] else 0
     print(f"check: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}）")
     print(out / "inspect.md")
     return 2 if rep["errors"] else 0
@@ -97,8 +110,9 @@ def clean(out: Path) -> None:
 
 
 def cmd_build(a) -> int:
+    part = bool(a.page or a.changed)
     try:
-        fmts = OUT.formats_of(a.format)
+        fmts = OUT.formats_of(a.format or ("png,thumbs" if part else None))
     except ValueError as e:
         err(f"NG: {e}")
         return 2
@@ -108,32 +122,58 @@ def cmd_build(a) -> int:
     if lack:
         err(f"NG: {lack}")
         return 4
+    wanted = [D.pick(deck, x).no - 1 for x in a.page or []]
+    PR.say("絵の枠を見ている")
     slots = I.find(deck, taste)
     fill_rc = 0
     if not a.no_fill:
-        fill_rc, _ = I.fill(deck, slots, a.parallel, a.retries)
+        mine = slots
+        if a.page and not a.changed:        # 頼まれたページと、一緒に描き直すページの分だけ（全部を描き直すなら全部）
+            only, _, _ = PA.plan(out, PA.stamps(deck, taste, R.job_of(deck, taste, gen=I.gen_map(slots))[0], out), wanted)
+            mine = slots if only is None else [s for s in slots if s["page"] in {deck.pages[i].id for i in only}]
+        fill_rc, _ = I.fill(deck, mine, a.parallel, a.retries)
         if fill_rc == 4:               # 前の出力には触らない
             return 4
-    return make(deck, taste, out, fmts, slots, fill_rc)
+        for s in slots:                # 同じ注文の絵は、ほかのページの分も一緒に描けている
+            s["exists"] = s["exists"] or bool(s["path"] and Path(s["path"]).is_file())
+    return make(deck, taste, out, fmts, slots, fill_rc, wanted=wanted if part else None)
 
 
-def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False) -> int:
-    """検査して、頼まれた形で書き出す。"""
+def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
+    """検査して、頼まれた形で書き出す。wanted があれば、そこと変わったページだけを描き、残りは前の回のものを使う。"""
     out.mkdir(parents=True, exist_ok=True)
-    clean(out)
     started = time.monotonic()
-    images = review or any(f in fmts for f in ("png", "thumbs", "pptx"))
+    images = review or wanted is not None or any(f in fmts for f in ("png", "thumbs", "pptx"))
     shots = out / "slides"
-    if images:
-        shots.mkdir(exist_ok=True)
     want = {"html": str(out / "deck.html")}
     if images:
         want["shots"] = str(shots)
     if "pdf" in fmts:
         want["pdf"] = str(out / "deck.pdf")
     job, notes = R.job_of(deck, taste, out=want, gen=I.gen_map(slots))
+    stamps, only, before, old = PA.stamps(deck, taste, job, out), None, {}, {}
+    if wanted is not None:
+        only, before, old = PA.plan(out, stamps, wanted)
+        if only is None:
+            print("前の出力をそのまま使えないので、全部のページを描く", file=sys.stderr)
+    job["only"] = only
+    if only is None:
+        clean(out)
+    else:                                              # 前の回の画像は使う。作り直さない出力は、古いまま残さない
+        for n in ("deck.pdf", "deck.pptx", "review.html"):
+            (out / n).unlink(missing_ok=True)
+        for i in only:
+            for p in (shots / "steps").glob(f"slide-{i + 1:02d}-*.png"):
+                p.unlink()
+    if images:
+        shots.mkdir(exist_ok=True)
     result = R.run(job)
+    if only is not None:
+        result["fonts"] = {**((old.get("fonts") or {}).get("used") or {}), **(result.get("fonts") or {})}
     rep = C.collect(deck, result, notes, taste.notes)
+    if only is not None:
+        rep = PA.merge(rep, before, only)
+    PR.say("一覧を作っている")
     made, failed = {"html": "deck.html"}, []
     pngs = [shots / f"slide-{p.no:02d}.png" for p in deck.pages]
     if "pdf" in fmts:
@@ -148,7 +188,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
             except Exception as e:  # noqa: BLE001 - 1 つの出力の失敗で、ほかの出力を捨てない
                 failed.append(name)
                 err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
-    if images and not review and not {"png", "thumbs"} & set(fmts):
+    if images and not review and wanted is None and not {"png", "thumbs"} & set(fmts):
         shutil.rmtree(shots, ignore_errors=True)      # PPTX だけのとき、途中の絵は残さない
     if review:
         made["review"] = V.write(deck, rep, out, slots).name
@@ -156,9 +196,12 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
     info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
-            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r.get("steps", []), "talk": p.talks} for p, r in zip(deck.pages, result["pages"])], "seconds": round(time.monotonic() - started, 1)}
+            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
+    PR.say(f"できた。誤り {rep['errors']} 件・警告 {rep['warnings']} 件")
+    if only is not None:
+        print("描いたページ: " + ("・".join(str(i + 1) for i in only) or "なし（変わっていない）"))
     print(f"{'review' if review else 'build'}: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
     for k, v in made.items():
         print(f"  {k}: {v}")
@@ -225,7 +268,8 @@ def cmd_images(a) -> int:
 def cmd_fill(a) -> int:
     deck, taste = load(a)
     slots = I.find(deck, taste)
-    rc, n = I.fill(deck, slots, a.parallel, a.retries, a.restyle)
+    mine = {D.pick(deck, x).id for x in a.page or []}
+    rc, n = I.fill(deck, [s for s in slots if not mine or s["page"] in mine], a.parallel, a.retries, a.restyle)
     print(f"fill: {n} 枚描いた")
     return rc
 
@@ -234,10 +278,106 @@ def cmd_revise(a) -> int:
     deck, taste = load(a)
     slots = I.find(deck, taste)
     s = I.pick(deck, slots, a.page, a.slot)
+    kept = None
+    if Path(s["path"]).is_file():
+        kept = E.keep(deck.root, [Path(s["path"]), Path(s["path"]).with_suffix(".json")], f"{s['no']} ページ目の絵を直した")
     rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
     if rc == 0:
         print(s["path"])
+    elif kept:
+        shutil.rmtree(kept, ignore_errors=True)          # 直せなかったので、戻すものが無い
     return rc
+
+
+def cmd_layers(a) -> int:
+    deck = D.load(a.deck)
+    rows = [r for r in E.listing(deck) if not a.page or r["id"] == D.pick(deck, a.page).id]
+    if a.json:
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    name = {"html": "図解", "image": "1 枚の絵", "motion": "動き"}
+    for r in rows:
+        print(f"{r['no']} ページ目 {r['id']}（{name[r['mode']]}・{'・'.join(L.LAYERS[k] for k in r['layers'])}）: {r['title']}")
+        for i in r["items"]:
+            print(f"  {L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
+        for w in r["words"]:
+            print(f"  絵の中の文字: {w}")
+    return 0
+
+
+def ops_of(a) -> list[dict]:
+    """edit の引数 → 直しの並び。"""
+    if a.op:
+        try:
+            raw = json.loads(sys.stdin.read() if a.op == "-" else a.op)
+        except ValueError as e:
+            raise D.DeckError(f"--op の JSON が読めない: {e}")
+        ops = raw if isinstance(raw, list) else [raw]
+        if not ops or not all(isinstance(o, dict) for o in ops):
+            raise D.DeckError("--op は {do: …} か、その並びで書く")
+        return ops
+    ops, page = [], a.page
+    for k, v in (("taste", a.taste), ("brand", a.brand)):
+        if v is not None:
+            f = Path(v).expanduser()
+            if not v.strip().startswith("#") and f.exists():               # ファイルで渡したら、資料から見た書き方に直す
+                root = D.deck_file(a.deck).parent
+                v = f.resolve().relative_to(root).as_posix() if f.resolve().is_relative_to(root) else str(f.resolve())
+            ops.append({"do": "set", "key": k, "value": v})
+    if page is None and (a.item or a.to or a.html or a.mode or a.move_to or a.remove or a.scene):
+        raise D.DeckError("どのページかを --page で渡す")
+    if a.item or a.to:
+        ops.append({"do": "words", "page": page, "item": a.item or 1, "to": a.to, "layer": a.layer or "text"})
+    if a.html:
+        if not a.layer:
+            raise D.DeckError("--html には、どの層を直したかを --layer で添える（ページ全体なら whole）")
+        f = Path(a.html).expanduser()
+        if not f.is_file():
+            raise D.DeckError(f"--html のファイルが無い: {a.html}")
+        look = a.layer == "look"
+        ops.append({"do": "page", "page": page, "layer": "text" if look else a.layer, "look": look, "html": f.read_text(encoding="utf-8")})
+    if a.mode:
+        ops.append({"do": "mode", "page": page, "value": a.mode, "draw": {k: v for k, v in (("scene", a.scene), ("words", a.word)) if v}})
+    elif a.scene or a.word:
+        ops.append({"do": "page-set", "page": page, "key": "draw", "value": {k: v for k, v in (("scene", a.scene), ("words", a.word)) if v}})
+    if a.move_to:
+        ops.append({"do": "move", "page": page, "to": a.move_to})
+    if a.remove:
+        ops.append({"do": "remove", "page": page})
+    if not ops:
+        raise D.DeckError("何を直すかが無い（--item と --to・--layer と --html・--taste・--brand・--mode・--move-to・--remove・--op のどれか）")
+    return ops
+
+
+def cmd_edit(a) -> int:
+    for op in ops_of(a):
+        got = E.apply(a.deck, op)
+        print(got["say"])
+    print("見るには: build --changed --no-fill（変わったページだけを描く。--here で作った資料なら --here も）。戻すには: undo", file=sys.stderr)
+    return 0
+
+
+def cmd_undo(a) -> int:
+    print(f"戻した: {E.undo(a.deck)}")
+    return 0
+
+
+def cmd_phrases(a) -> int:
+    deck = D.load(a.deck) if a.deck else None
+    if a.add:
+        item = {"title": a.add, "say": a.when or [a.add], "do": a.do or ("redraw" if a.layer == "picture" and not a.how else "rewrite"), "layer": a.layer, "how": a.how, "key": a.key, "value": a.value}
+        print(PH.add(item, deck.root if deck else None))
+        return 0
+    if a.say:
+        got = PH.match(a.say, deck, a.now)
+        print(json.dumps({"pages": got["pages"], "item": got["item"] and {k: v for k, v in got["item"].items() if k not in ("say", "file")}, "others": got["others"], "op": PH.as_op(a.say, deck, a.now) if deck else None}, ensure_ascii=False))
+        return 0
+    items, notes = PH.load(deck.root if deck else None)
+    for it in items:
+        print(PH.describe(it))
+    for n in notes:
+        err(f"警告: {n}")
+    return 0
 
 
 STARTER = {"cover": """<section data-role="cover">
@@ -307,10 +447,11 @@ def c_where(a) -> int:
     core = Path(__file__).resolve().parents[1]
     skills = core.parent / "skills"
     rows = [("書き方（html のページ）", skills / "html-slide" / "references" / "authoring.md"),
-            ("見本の資料", skills / "html-slide" / "examples")]
+            ("書き方（時間の属性・話す台本）", skills / "motion-slide" / "references" / "authoring.md"), ("書き方（1 枚の絵）", skills / "image-slide" / "SKILL.md"),
+            ("見本の資料（図解・1 枚絵・動き・混ぜた 1 冊）", core.parent / "samples" / "decks")]
     rows += [(what, core / "references" / name) for what, name in (
         ("検査の規則と直し方", "checks.md"), ("ブランド・テイスト・字体・ロゴ", "tastes.md"), ("挿絵", "images.md"),
-        ("組み見本の読み方と足し方", "dictionary.md"), ("道具が無い場で使う", "without-tools.md"))]
+        ("組み見本の読み方と足し方", "dictionary.md"), ("言葉で受けた直し", "edits.md"), ("道具が無い場で使う", "without-tools.md"))]
     rows += [("検品の基準", core / "INSPECTION.md"), ("受けた指摘", core / "FEEDBACK.md"), ("テイスト", core / "tastes"),
              ("組み見本", core / "dictionary"), ("設定の雛形", core / "config.example.yaml")]
     for what, path in rows:
@@ -327,6 +468,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--retries", type=int, default=1, help="描けなかったときのやり直しの回数（既定 1）")
 
     def deck_args(p, out=True):
+        p.add_argument("--progress", action="store_true", help="進み具合を 1 行の文で stderr に出す（「進み: 5 ページ中 3 ページ目を確かめている」）")
+        p.add_argument("--here", action="store_true", help="書き込みを資料のフォルダの中だけにする（出力は out/、描いた絵は .slide/pictures/）")
         p.add_argument("deck", help="資料のフォルダ（deck.json のある所）")
         p.add_argument("--taste", help="テイストの名前か、持ち込みのフォルダ（deck.json より優先）")
         p.add_argument("--brand", help="ブランドの色（\"#1c4fd6\"・\"#1c4fd6,#f5a623\"）か、ブランドの YAML（deck.json より優先）")
@@ -344,10 +487,13 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_new)
     p = sub.add_parser("check", help="検査だけ")
     deck_args(p)
+    p.add_argument("--json", action="store_true", help="結果の JSON だけを stdout に出す")
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("build", help="検査 → 出力")
     deck_args(p)
     p.add_argument("--format", help="pptx,pdf,png,thumbs から選ぶ（省けば全部。deck.html はいつも出す）")
+    p.add_argument("--page", action="append", help="このページ（id か番号。何度でも）と、前の回から変わったページだけを描く。ほかは前の回のものを使う（省いたときの形は png,thumbs）")
+    p.add_argument("--changed", action="store_true", help="前の回から変わったページだけを描く")
     p.add_argument("--no-fill", action="store_true", help="Codex で描かない。まだ無い絵は仮の面にする（rc=1）")
     drawing(p)
     p.set_defaults(func=cmd_build)
@@ -362,6 +508,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_images)
     p = sub.add_parser("fill", help="まだ無い絵を Codex で描く")
     deck_args(p, out=False)
+    p.add_argument("--page", action="append", metavar="番号かid", help="このページの絵だけを描く（並べて書ける）")
     p.add_argument("--restyle", action="store_true", help="別のテイストのときに描いた絵も、今のテイストの画風で描き直す")
     drawing(p)
     p.set_defaults(func=cmd_fill)
@@ -374,6 +521,42 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--remake", action="store_true", help="いまの絵を土台にせず描き直す")
     p.add_argument("--retries", type=int, default=1, help="描けなかったときのやり直しの回数（既定 1）")
     p.set_defaults(func=cmd_revise)
+    p = sub.add_parser("layers", help="ページごとの、名前と番号で呼べるもの")
+    p.add_argument("deck")
+    p.add_argument("--page", help="ページの id か番号（省けば全部）")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_layers)
+    p = sub.add_parser("edit", help="1 か所だけ直す（前の形を控える）")
+    p.add_argument("deck")
+    p.add_argument("--page", help="ページの id か番号（--mode なら all も）")
+    p.add_argument("--item", type=int, help="文字の番号（layers で見る。省けば 1）")
+    p.add_argument("--to", help="新しい文字")
+    p.add_argument("--layer", choices=[*L.LAYERS, "look", "whole"], help="直す層。text 文字の言い回し・look 文字の見た目・figure 図・picture 絵の置き方・ground 地・motion 動き・whole ページ全体")
+    p.add_argument("--html", help="書き直したページの HTML のファイル。--layer のほかが変わっていれば書き込まない")
+    p.add_argument("--taste")
+    p.add_argument("--brand")
+    p.add_argument("--mode", choices=M.MODES, help="描き方。image にするときは --scene も")
+    p.add_argument("--scene", help="1 枚の絵に描く場面")
+    p.add_argument("--word", action="append", help="1 枚の絵に描く文字（何度でも。1 つ目が主役。省けば見出し）")
+    p.add_argument("--move-to", type=int, help="この番号へ動かす")
+    p.add_argument("--remove", action="store_true", help="並びから外す（ファイルは残す）")
+    p.add_argument("--op", help="直しの JSON（1 つか並び。- なら stdin。core/slidecore/edit.py の先頭に一覧）")
+    p.set_defaults(func=cmd_edit)
+    p = sub.add_parser("undo", help="いちばん新しい直しを 1 つ戻す")
+    p.add_argument("deck")
+    p.set_defaults(func=cmd_undo)
+    p = sub.add_parser("phrases", help="言い方の辞書")
+    p.add_argument("deck", nargs="?", help="資料のフォルダ（ページの指し方も読む。--add なら、この資料だけに足す）")
+    p.add_argument("--say", help="この言い方を引く（JSON で返す）")
+    p.add_argument("--now", help="いま見ているページ（「このページ」の指すもの）")
+    p.add_argument("--add", help="言い方を足す（例の文）")
+    p.add_argument("--when", action="append", help="--add: 当たる言葉（何度でも。* は間に何か挟まってよい。省けば例の文）")
+    p.add_argument("--do", choices=PH.DO)
+    p.add_argument("--layer", choices=PH.LAYERS)
+    p.add_argument("--how", help="--add: どう直すか")
+    p.add_argument("--key")
+    p.add_argument("--value")
+    p.set_defaults(func=cmd_phrases)
     for name, func, what in (("catalog", cmd_catalog, "組み見本の一覧"), ("tastes", cmd_tastes, "テイストの一覧")):
         p = sub.add_parser(name, help=what)
         if name == "catalog":
@@ -387,7 +570,13 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
+    PR.on = getattr(a, "progress", False)
     try:
+        if getattr(a, "here", False):
+            out, pictures = PL.here(D.deck_file(a.deck).parent)
+            os.environ["SLIDE_CACHE"] = str(pictures)
+            if getattr(a, "out", None) is None:
+                a.out = str(out)
         return a.func(a)
     except D.DeckError as e:
         err(f"NG: {e}")

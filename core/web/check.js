@@ -199,6 +199,13 @@ function measure(L, last = true) {
     if (!o || n > o.n) pairs.set(k, { a, b, n, x, y });
   }
   function blockFirst(r) { return runs.find((q) => q.block === r.block); }
+  // 図の中で、同じ大きさの別々の字が横にくっついている（重なってはいないが、1 つの語に読める）
+  for (let i = 0; i < mark.length; i++) for (let j = i + 1; j < mark.length; j++) {
+    const [a, b] = mark[i].box[0] <= mark[j].box[0] ? [mark[i], mark[j]] : [mark[j], mark[i]], gap = b.box[0] - a.box[0] - a.box[2];
+    if (!a.svg || !b.svg || a.block === b.block || a.fs / b.fs > 1.05 || b.fs / a.fs > 1.05 || gap > a.fs * 0.2 || okOverlap(a) || okOverlap(b)) continue;
+    if (Math.min(a.box[1] + a.box[3], b.box[1] + b.box[3]) - Math.max(a.box[1], b.box[1]) < Math.min(a.box[3], b.box[3]) * 0.6 || pairs.has([a, b].map((r) => runs.indexOf(blockFirst(r))).join(":")) || pairs.has([b, a].map((r) => runs.indexOf(blockFirst(r))).join(":"))) continue;
+    add("warn", "text-overlap", [a.el, b.el], `「${b.text.slice(0, 18)}」と横にくっついていて、続けて読める（間は ${Math.max(0, Math.round(gap))}px）`, `横に ${Math.ceil(a.fs * 0.5 - gap)}px 離すか、どちらかを短くする`, a.box, { gap: Math.round(gap) });
+  }
   for (const { a, b, x, y } of pairs.values()) {
     const foot = a.chrome || b.chrome, me = a.chrome ? b : a, other = a.chrome ? a : b;
     add("error", "text-overlap", [me.el, other.el], `${foot ? "フッタ・ページ番号" : `「${other.text.slice(0, 18)}」`}と横 ${Math.ceil(x)}px・縦 ${Math.ceil(y)}px 重なっている`,

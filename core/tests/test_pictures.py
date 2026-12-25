@@ -41,10 +41,10 @@ class Studio:
             "id_token": "x", "access_token": f"{enc({'alg': 'none'})}.{enc({'exp': int(time.time()) + 5 * 86400})}.sig", "refresh_token": "r", "account_id": "a"}}), encoding="utf-8")
         self.calls = []
 
-    def __call__(self, *args, mode="ok", ok=0):
+    def __call__(self, *args, mode="ok", ok=0, env=None):
         shutil.rmtree(self.log, ignore_errors=True)
         rc, o, e = cli(*args, ok=ok, env={"HTML_SLIDE_CODEX": runnable(HERE / "fake_codex.py"), "FAKE_CODEX_LOG": str(self.log), "FAKE_CODEX_MODE": mode,
-                                          "CODEX_HOME": str(self.home), "OPENAI_API_KEY": "sk-test-should-not-pass"})
+                                          "CODEX_HOME": str(self.home), "OPENAI_API_KEY": "sk-test-should-not-pass", **(env or {})})
         self.calls = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(self.log.glob("*.json"))] if self.log.exists() else []
         return o + e
 

@@ -21,9 +21,11 @@ from pathlib import Path
 
 from . import cache as K
 from . import codex_run as X
+from . import deckio as D
 from . import modes as M
 from . import oscompat as OS
 from . import places as PL
+from . import progress as PR
 from . import render as R
 from . import tastes as T
 from .deckio import DeckError
@@ -247,6 +249,9 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         log(f"  {i}. {j['slot']['page']} の {j['slot']['slot']}: {j['slot']['prompt'][:40]}")
     runner = X.Runner(parallel or int(cfg.get("max_parallel") or PARALLEL), 1 + max(0, retries), log=lambda m: log(re.sub(r"(\d+)枚目", r"\1.", m)))
 
+    drawn = []
+    PR.say(f"絵を {len(jobs)} 枚描いている（1 枚に 1〜2 分）")
+
     def work(j, attempt, last):
         dest, refs, text = Path(j["dest"]), list(j["refs"]), j["text"]
         if j["lead"] and Path(j["lead"]).is_file() and len(refs) < MAX_REFS:
@@ -267,6 +272,8 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         meta = {**{k: j["slot"][k] for k in ("key", "page", "slot", "role", "scene", "clear", "prompt", "shape", "style")}, "text": text}
         dest.with_suffix(".json").write_text(json.dumps({**meta, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": got["seconds"], "attempts": attempt, **j.get("extra", {})},
                                                         ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        drawn.append(j)
+        PR.say(f"絵を {len(jobs)} 枚中 {len(drawn)} 枚描いた")
         return got
 
     # 場面の 1 枚目（背景）を先に描く。残りは、それを画風の見本に添えて描く
@@ -344,9 +351,7 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
 
 def pick(deck, slots: list[dict], page: str, slot: str | None) -> dict:
     """--page（id か番号）と --slot で枠を 1 つ選ぶ。"""
-    pid = next((p.id for p in deck.pages if p.id == page or str(p.no) == page), None)
-    if pid is None:
-        raise DeckError(f"ページ「{page}」が無い（{' / '.join(p.id for p in deck.pages)}）")
+    pid = D.pick(deck, page).id
     mine = [s for s in slots if s["page"] == pid and (slot is None or s["slot"] == slot)]
     if not mine:
         raise DeckError(f"ページ {pid} に絵の枠{f'「{slot}」' if slot else ''}が無い")

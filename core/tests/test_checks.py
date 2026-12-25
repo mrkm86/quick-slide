@@ -114,3 +114,12 @@ def t_inspect_words():
     cli("check", root, "--out", out, ok=0)
     md = (out / "inspect.md").read_text(encoding="utf-8")
     check(all(x in md for x in ("- 配る前に読む写しがある", "- 一つめの話", "- Hello world again", "- 行を 分ける", "- 後から出る話", "画面の段 2", "0. はじめの語り", "1. 次の語り")), md)
+
+
+def t_touching_labels():
+    """図の中で、同じ大きさの別々の字が横にくっついていれば警告（続けて読める）。離れていれば黙る。大きさの違う数と単位は見ない"""
+    svg = '<section><h2>題が決まる</h2><svg width="1600" height="300" viewBox="0 0 1600 300">{}</svg></section>'
+    text = '<text x="{}" y="150" style="font-size:var(--t-head)">{}</text>'
+    rep = inspect(deck({"near": svg.format(text.format(0, "五月の終わり") + text.format(328, "六月")), "far": svg.format(text.format(0, "五月") + text.format(400, "六月")),
+                        "unit": svg.format('<text x="0" y="150" style="font-size:var(--t-figure)">42</text><text x="112" y="150" style="font-size:var(--t-body)">分</text>')}))
+    check([("text-overlap" in rules(rep, k, "warn")) for k in ("near", "far", "unit")] == [True, False, False], str([p["findings"] for p in rep["pages"]]))

@@ -97,6 +97,14 @@ def _talk(v) -> list:
     raise ValueError("talk は文字か、文字の配列（段ごと）で書く")
 
 
+def pick(deck: Deck, page) -> Page:
+    """id か番号（1 から）のページ。"""
+    got = next((p for p in deck.pages if p.id == str(page) or str(p.no) == str(page)), None)
+    if got is None:
+        raise DeckError(f"ページ「{page}」が無い（1〜{len(deck.pages)} か、{' / '.join(p.id for p in deck.pages)}）")
+    return got
+
+
 def load(path) -> Deck:
     file = deck_file(path)
     root = file.parent

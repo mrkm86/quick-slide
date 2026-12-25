@@ -6,7 +6,7 @@ description: Quick Slide の初回導入・キッティング・セットアッ�
 # Quick Slide のセットアップ
 
 目的は、利用者が見本を開いて使い始められる状態にすること。
-同じプラグインの `skills/quick-slide/SKILL.md` の Windows・導入・Codex の注意事項を読んで進める。
+同じプラグインの `skills/quick-slide/references/app.md` の Windows・導入・Codex の注意事項を読んで進める。
 `${PLUGIN_ROOT}` はこのファイルの2つ上。作業フォルダではなく、インストールされたこのスキルの場所から決める。
 
 1. Python 3.12 以上を確認する。Windows は `py -3`。見つからない場合は quick-slide の手順に従う。

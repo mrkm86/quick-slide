@@ -29,9 +29,10 @@
 | `skills/image-slide/` | 描き方: 画像生成で 1 枚ずつ描く資料 |
 | `skills/motion-slide/` | 描き方: html-slide のページに時間の指定を足し、順を追って見せる資料。発表の部品（一覧・自動再生・台本・音）と動画の書き出し |
 | `legacy/html-slide/`・`legacy/motion-slide/` | 前の版のエンジン（編集できて動く PPTX・場面が動く HTML 1 枚）。サーバがまだ呼ぶので残してある。新しい機能は足さない |
-| `skills/quick-slide/` | 会話の入口（原稿を整えて投入し、スライドの画面の URL を返す） |
+| `skills/quick-slide/` | 会話の入口。3 つの描き方を選んで混ぜ、言葉での直しを「どのページの・どの層を・どうする」に読み替える（`docs/adr/0041-edits-by-name.md`）。前の画面に入れる手順は `references/app.md` |
 | `skills/illust/` | 挿絵を SVG で描いて確かめ、PNG にする（エンジンからは呼ばない。サーバが呼ぶ） |
-| `samples/` | 同梱の見本（モードごとに 1 冊。最初の起動で入る）。台本の正本は `samples/<見本>/script.json`、`built/` は `samples/build.py` が書く（手で直さない。`docs/adr/0007-bundled-samples.md`） |
+| `samples/decks/` | 資料のフォルダの見本 4 冊（図解・1 枚絵・動き・混ぜた 1 冊）。試験と一覧の画像もここを読む |
+| `samples/` | 前の画面に入る見本（モードごとに 1 冊。最初の起動で入る）。台本の正本は `samples/<見本>/script.json`、`built/` は `samples/build.py` が書く（手で直さない。`docs/adr/0007-bundled-samples.md`） |
 | `src/quick_slide/`・`web/app/` | 常駐サーバ（台本係・描き係のワーカーを含む）と画面（段の進め方は `docs/DESIGN.md` §7、控えは `docs/P1-NOTES.md`〜`docs/P5-NOTES.md`） |
 | `CHANGELOG.md`・`tools/release.py` | 版ごとの変更（そのまま GitHub のリリースの本文になる）と、版を上げる手伝い。手順は `docs/RELEASING.md` |
 

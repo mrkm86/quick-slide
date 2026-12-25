@@ -31,6 +31,8 @@ def root(skill: str, cfg: dict) -> pathlib.Path:
 def area_path(base: pathlib.Path, owner: pathlib.Path) -> pathlib.Path:
     """持ち主のフォルダの区画（作らない）。名前は「フォルダ名-絶対パスのハッシュ」。名前は人が見分けるためだけ。"""
     owner = pathlib.Path(owner).expanduser().resolve()
+    if base.expanduser().resolve().is_relative_to(owner):        # 資料の中に置くとき（--here）は、資料ごと動かしても引けるように、場所から名前を作らない
+        return base
     name = re.sub(r"[^\w.-]", "_", owner.name)[:40] or "root"
     return base / f"{name}-{hashlib.sha256(str(owner).encode()).hexdigest()[:12]}"
 

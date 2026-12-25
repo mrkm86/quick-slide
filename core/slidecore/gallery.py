@@ -14,7 +14,7 @@ from . import tastes as T
 
 CORE = Path(__file__).resolve().parent.parent
 RECIPES = CORE / "dictionary"
-EXAMPLE = CORE.parent / "skills" / "html-slide" / "examples" / "meeting"
+EXAMPLE = CORE.parent / "samples" / "decks" / "meeting"
 # 見本の先頭のコメントの項目名。title〜applications は動画の演出辞書（items[]）と同じ名前にして、互いの見本を読めるようにする。
 # final〜on_page は止まった紙面のための項目で、辞書の側にはまだ無い（ADR 0009）
 KEYS = ("title", "choose", "avoid", "composition", "applications", "final", "max_parts", "order", "on_page", "replace")
@@ -58,7 +58,7 @@ def outside(cfg: dict) -> tuple[list[dict], list[str]]:
                 raw = json.loads(f.read_text(encoding="utf-8"))
                 items = raw.get("items") if isinstance(raw, dict) else None
                 for i, it in enumerate(items if isinstance(items, list) else []):
-                    if isinstance(it, dict) and isinstance(it.get("title"), str):
+                    if isinstance(it, dict) and isinstance(it.get("title"), str) and "say" not in it:       # say のあるものは言い方の辞書（phrases.py が読む）
                         text = {k: "・".join(map(str, v)) if isinstance(v := it.get(k) or "", list) else str(v) for k in KEYS + OPTIONAL}
                         out.append({"name": str(it.get("id") or i + 1), "file": str(f), "from": root.stem, **text})
             except (OSError, ValueError) as e:
