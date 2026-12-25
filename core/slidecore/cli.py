@@ -353,7 +353,7 @@ def cmd_edit(a) -> int:
     for op in ops_of(a):
         got = E.apply(a.deck, op)
         print(got["say"])
-    print("見るには: build --changed（変わったページだけを描く）。戻すには: undo", file=sys.stderr)
+    print("見るには: build --changed --no-fill（変わったページだけを描く。--here で作った資料なら --here も）。戻すには: undo", file=sys.stderr)
     return 0
 
 
