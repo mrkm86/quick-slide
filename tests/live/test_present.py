@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
-from helpers import fake_tools, intake_payload, start_server, wait_until_idle  # noqa: E402
+from helpers import fake_tools, intake_payload, start_server, wait_until_idle, writer_stderr  # noqa: E402
 
 from quick_slide.settings import Settings, WorkerSettings  # noqa: E402
 
@@ -55,7 +55,7 @@ class PresentLiveBase(unittest.TestCase):
         self.assertEqual(r.status, 201, r.body)
         deck = r.json()["deck_id"]
         run = wait_until_idle(self.fx, deck, seconds=120)
-        self.assertEqual(run["state"], "done", run["message"])
+        self.assertEqual(run["state"], "done", f"{run['message']}\n{writer_stderr(self.fx) if run['state'] != 'done' else ''}")
         return deck
 
     def open(self, deck: str, query: str = ""):
