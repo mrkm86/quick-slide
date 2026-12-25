@@ -330,7 +330,7 @@ def cmd_layers(a) -> int:
     if a.json:
         print(json.dumps(rows, ensure_ascii=False))
         return 0
-    name = {"html": "図解", "image": "1 枚の絵", "motion": "動き"}
+    name = M.NAMES
     for r in rows:
         print(f"{r['no']} ページ目 {r['id']}（{name[r['mode']]}・{'・'.join(L.LAYERS[k] for k in r['layers'])}）: {r['title']}")
         for i in r["items"]:
@@ -459,11 +459,13 @@ def list_out(a) -> Path:
 
 def cmd_catalog(a) -> int:
     more, notes = G.outside(PL.load_config(SKILL))
-    for r in G.recipes() + more:
+    mine = [r for r in G.entries() if not a.mode or r["ways"].get(a.mode)]
+    for r in mine + ([] if a.mode else more):
         print(G.describe(r))
+    print(f"\n同梱 {len(mine)} 件（" + "・".join(f"{M.NAMES[m]}で描けるもの {sum(bool(r['ways'].get(m)) for r in mine)}" for m in M.MODES) + "）")
     for n in notes:
         err(f"警告: {n}")
-    if not a.text:
+    if not a.text and not a.mode:
         print(G.catalog(a.taste, list_out(a), brand_of(a), more))
     return 0
 
@@ -596,6 +598,7 @@ def parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=what)
         if name == "catalog":
             p.add_argument("--taste", help="どのテイストで描くか（既定は quiet）")
+            p.add_argument("--mode", choices=M.MODES, help="この描き方の実現があるものだけを、文字で並べる")
         p.add_argument("--brand", help="ブランドの色（\"#1c4fd6\"・\"#1c4fd6,#f5a623\"）か、ブランドの YAML（deck.json より優先）")
         p.add_argument("--text", action="store_true", help="文字の一覧だけ（画像を作らない）")
         p.add_argument("--out", help="画像を置くフォルダ")

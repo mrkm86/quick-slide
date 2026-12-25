@@ -67,6 +67,12 @@ def spec_of(page, raw) -> dict:
     return spec
 
 
+def types() -> list[dict]:
+    """型ごとの見せ方の知識。芯の 1 件の、1 枚の絵での実現（of が芯の id。無いものは、まだ芯に無い見せ方）。組み方の文は、描く指示に入れる言葉そのもの。"""
+    items = json.loads((HERE.parent / "dictionary" / "types.json").read_text(encoding="utf-8"))["items"]
+    return [{**it, "composition": P.TYPE_NOTES[it["id"]]} for it in items]
+
+
 def words_of(spec: dict) -> list[str]:
     """絵の中に描く文字（検品と代替テキストに使う）。"""
     out: list[str] = []

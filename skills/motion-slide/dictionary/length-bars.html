@@ -1,0 +1,30 @@
+<!--
+芯の組み見本 core/dictionary/length-bars.html に、時間の属性だけを足したもの（選ぶ・避ける・組み方・替える所は、芯の見本の先頭を読む）
+motion_orders: 1 本目の帯と目盛りを先に見せる → 比べる相手の 2 本目 → 主役の帯。主役の数字は 0 から数え上げる
+pause: 主役の前で一拍おく
+-->
+<section>
+  <style>
+    .body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; margin-top: var(--space-3); }
+    .row p { display: flex; align-items: baseline; gap: var(--space-3); line-height: 1.15; margin-bottom: var(--space-1); }
+    .row b { font-variant-numeric: lining-nums; font-family: var(--font-num); font-weight: var(--weight-num); font-size: var(--t-figure); white-space: nowrap; }
+    .row span { font-size: var(--t-lead); }
+    /* 帯は同じ縮尺（14.0km＝100%） */
+    .bar { height: 68px; background: var(--sub); }
+    .hit b { color: var(--key-text); font-size: calc(var(--t-figure) * 1.7); font-weight: 700; }
+    .hit .bar { background: var(--key); box-shadow: inset 0 0 0 var(--line) var(--key-edge); }
+    .axis { position: relative; height: 56px; border-top: var(--hair) solid var(--rule-color); }
+    .axis small { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
+    .axis small:first-child { transform: none; }
+    .axis small:last-child { transform: translateX(-100%); }
+  </style>
+  <h2>川沿いを自転車で行けば、通勤の距離は電車の経路の4割</h2>
+  <div class="body">
+    <div class="row"><p><b>14.0km</b><span>電車と徒歩（駅を回る）</span></p><div class="bar" style="width:100%"></div></div>
+    <div class="row" data-step="1" data-enter="left"><p><b>9.8km</b><span>自転車で幹線道路</span></p><div class="bar" style="width:70%"></div></div>
+    <div class="row hit" data-step="2" data-enter="left"><p><b data-count="2">5.6km</b><span>自転車で川沿いの道</span></p><div class="bar" style="width:40%"></div></div>
+  </div>
+  <div class="axis">
+    <small style="left:0">0</small><small style="left:40%">5.6</small><small style="left:70%">9.8</small><small style="left:100%">14.0km（片道・架空の数値）</small>
+  </div>
+</section>
