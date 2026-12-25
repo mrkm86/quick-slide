@@ -29,6 +29,15 @@ if (process.argv[3] === "check") {
     const at = () => [...QSPlayer.pages[1].querySelectorAll("p,span")].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); }).join(" ");
     QSPlayer.go(1, 1); const a = at(); QSPlayer.go(1, 0); QSPlayer.next(); QSPlayer.go(1, 0); QSPlayer.go(1, 1); return [a, at()];
   });
+  const q = await open("?print");                          // 印刷の並びでも、途中の段の指摘を押すと、そのページがその段の形になる
+  out.paper = await q.evaluate(async () => {
+    await QSCheck.show();
+    const row = [...document.querySelectorAll("aside.qs-check button.row")].find((r) => /2 段目で/.test(r.textContent)) || document.querySelector("aside.qs-check button.row");
+    row.click();
+    const p = [...document.querySelectorAll(".qs-page")].find((e) => QSMotion.at(e) !== QSMotion.stops(e).length - 1), now = p && QSMotion.at(p), n = p && p.querySelectorAll(".qs-check-marks i").length;
+    QSCheck.hide();
+    return [now, n, [...document.querySelectorAll(".qs-page")].every((e) => QSMotion.at(e) === QSMotion.stops(e).length - 1)];
+  });
   console.log(JSON.stringify(out)); await b.close(); process.exit(0);
 }
 // 段の見た目は、来た道に依らない: 前から歩く・後ろから戻る・飛ぶ

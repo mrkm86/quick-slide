@@ -1,11 +1,11 @@
 """自動再生を動画（mp4）にする。`motion_slide.py video` の中身。
 
-    python3 motion_slide.py video <build した deck.html（か資料のフォルダ）> [--out <mp4>] [--fps 30] [--from 3.1] [--seconds N] [--no-sound] [--times]
+    python3 motion_slide.py video <build した deck.html（か資料のフォルダ）> [--out <mp4>] [--fps 30] [--from 3.1] [--seconds N] [--no-sound] [--overwrite] [--times]
 
 - 長さは、`--from` の段から終わりまで（`<section>` の data-times。無ければ語りの字数）＋ 1.5 秒
 - `--from 3.1` は 3 枚目の 1 段目（最初の画面が 0。画面の #3.1 と同じ数え方）
 - 効果音は deck.json の player.sound、曲は player.bgm に従う。どちらも `--no-sound` で外せる
-- 出力先に同じ名前の動画があれば、置き換える
+- `--out` の先に同じ名前のファイルがあれば止まる（`--overwrite` で置き換える）。`--out` を省いたときの video.mp4 は、毎回作り直す
 - `--times` は、撮らずに時刻表だけを出す（曲の山を段に合わせるとき）
 終了コード: 0=成功 / 1=撮れなかった / 2=引数の誤り / 4=ffmpeg・Chrome が無い
 """
@@ -50,6 +50,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="motion_slide.py video", description="自動再生を動画（mp4）にする")
     ap.add_argument("deck", help="build した deck.html か、資料のフォルダ")
     ap.add_argument("--out")
+    ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--crf", type=int, default=18)
     ap.add_argument("--from", dest="start", default="1.0")
@@ -73,6 +74,9 @@ def main(argv: list[str]) -> int:
     out = Path(a.out).expanduser().resolve() if a.out else src.with_name("video.mp4")
     if out.suffix.lower() != ".mp4":
         err(f"NG: --out は .mp4 で終わる名前にする: {out.name}")
+        return 2
+    if a.out and out.exists() and not a.overwrite and not a.times:
+        err(f"NG: 同じ名前のファイルがある: {out.name}（置き換えるなら --overwrite）")
         return 2
     node, _ = B.node(B.core_cfg())
     with tempfile.TemporaryDirectory(prefix="slide-video-") as tmp:

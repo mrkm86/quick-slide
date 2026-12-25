@@ -44,7 +44,8 @@ function measure(L, last = true) {
   const page = document.querySelector(".qs-page.qs-on");
   const section = page.querySelector(":scope > section");
   const findings = [];
-  const add = (level, rule, el, detail, fix, rect, px) => findings.push({ level, rule, target: label(el), ref: el ? ref(el) : 0, detail, fix, rect: rect ? rect.map((v) => Math.round(v)) : null, px: px || null });
+  /** el は要素か、[要素, 重なった相手]。 */
+  const add = (level, rule, el, detail, fix, rect, px) => findings.push({ level, rule, target: label([el].flat()[0]), ref: [el].flat().map((e) => (e ? ref(e) : 0)).join("-"), detail, fix, rect: rect ? rect.map((v) => Math.round(v)) : null, px: px || null });
   const cs = new Map();
   const st = (el) => { let s = cs.get(el); if (!s) cs.set(el, (s = getComputedStyle(el))); return s; };
   const isSvg = (el) => el instanceof SVGElement && !(el instanceof SVGSVGElement && !el.ownerSVGElement);
@@ -200,7 +201,7 @@ function measure(L, last = true) {
   function blockFirst(r) { return runs.find((q) => q.block === r.block); }
   for (const { a, b, x, y } of pairs.values()) {
     const foot = a.chrome || b.chrome, me = a.chrome ? b : a, other = a.chrome ? a : b;
-    add("error", "text-overlap", me.el, `${foot ? "フッタ・ページ番号" : `「${other.text.slice(0, 18)}」`}と横 ${Math.ceil(x)}px・縦 ${Math.ceil(y)}px 重なっている`,
+    add("error", "text-overlap", [me.el, other.el], `${foot ? "フッタ・ページ番号" : `「${other.text.slice(0, 18)}」`}と横 ${Math.ceil(x)}px・縦 ${Math.ceil(y)}px 重なっている`,
       foot ? `上へ ${Math.ceil(y) + 8}px 上げる（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome="none"）` : `縦に ${Math.ceil(y) + 8}px か、横に ${Math.ceil(x) + 8}px 離す（わざと重ねるなら data-overlap-ok）`, me.box, { x: Math.ceil(x), y: Math.ceil(y) });
   }
 
@@ -258,7 +259,7 @@ function measure(L, last = true) {
         if (score > 0 && (!worst || score > worst.score)) worst = { score, c, kind: on ? "線" : "塗りの縁" };
       }
       q.el.style.strokeWidth = old;
-      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: worst.kind, what: label(q.el), box: run.box });
+      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: worst.kind, what: label(q.el), ref: ref(q.el), box: run.box });
     }
     for (const b of boxes) {
       if (b.el.contains(run.el) || run.el.contains(b.el) || b.el.closest("[data-overlap-ok]") || (b.inline && blockOf(b.el) === run.block)) continue;
@@ -272,7 +273,7 @@ function measure(L, last = true) {
         const d = Math.max((b.bg || b.side.Left) && spanY ? cross(x, l, r) : 0, (b.bg || b.side.Right) && spanY ? cross(x + w, l, r) : 0, (b.bg || b.side.Top) && spanX ? cross(y, t, bt) : 0, (b.bg || b.side.Bottom) && spanX ? cross(y + h, t, bt) : 0);
         if (d > 2.5 && (!worst || d > worst.d)) worst = { d, c };
       }
-      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: b.img ? "絵の縁" : b.bg ? "箱の縁" : "罫", what: label(b.el), box: run.box });
+      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: b.img ? "絵の縁" : b.bg ? "箱の縁" : "罫", what: label(b.el), ref: ref(b.el), box: run.box });
     }
   }
 
@@ -322,7 +323,7 @@ function measure(L, last = true) {
         if (!plate) on++;
       }
       if (on < 2 || on / n < 0.04) continue;
-      add(empty ? "warn" : "error", "part-overlap", run.el, `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
+      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
         `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
     wide.back();
@@ -495,12 +496,12 @@ function judge(m, px) {
   for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, ref: m.runs[c.run].ref, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
   if (px.flood > 0.6) out.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
   const by = new Map();
-  for (const c of px.crossings) { const k = `${c.run}|${c.what}`; if (!by.has(k)) by.set(k, c); }
+  for (const c of px.crossings) { const k = `${c.run}|${c.ref}`; if (!by.has(k)) by.set(k, c); }
   const perRun = new Map();
   for (const c of by.values()) perRun.set(c.run, [...(perRun.get(c.run) || []), c]);
   for (const [run, cs] of perRun) {
     const c = cs[0], q = c.char, foot = m.runs[run].chrome;
-    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, ref: m.runs[run].ref, detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
+    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, ref: [m.runs[run].ref, ...cs.map((x) => x.ref).sort()].join("-"), detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
       fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
   }
   return [...out, ...m.findings];
@@ -666,6 +667,7 @@ function text(rep) {
 
 let panel = null, marks = null, watch = null;
 function hide() {
+  if (panel && document.documentElement.classList.contains("qs-print")) document.querySelectorAll(".qs-page").forEach((p) => window.QSMotion?.apply(p));      // 指摘を見るために替えた段を戻す
   panel?.remove(); marks?.forEach((m) => m.remove()); watch?.disconnect();
   panel = marks = watch = null;
   document.documentElement.classList.remove("qs-check-on");
@@ -697,7 +699,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
     for (const f of p.findings) {
       const b = make("button", `row ${f.level}`, `${f.target ? `${f.target}: ` : ""}${f.detail}`);
       if (f.fix) b.append(make("small", "", `→ ${f.fix}`));
-      b.addEventListener("click", () => { if (document.documentElement.classList.contains("qs-print")) all[i].scrollIntoView(); else { const s = stopOf(i, f); location.hash = `#${i + 1}${s ? `.${s}` : ""}`; } });
+      b.addEventListener("click", () => { const s = stopOf(i, f); if (document.documentElement.classList.contains("qs-print")) { window.QSMotion?.apply(all[i], s); marks[i].replaceChildren(...boxes(i)); all[i].scrollIntoView(); } else { location.hash = `#${i + 1}${s ? `.${s}` : ""}`; } });
       panel.append(b);
     }
   });

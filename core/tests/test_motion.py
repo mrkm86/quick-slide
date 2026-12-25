@@ -83,16 +83,19 @@ def t_motion_every_stop():
     late = '<section><h2>題が決まる</h2><div style="position:relative;width:900px;height:200px"><div data-step="1" style="position:absolute;inset:0;background:#123"></div><p style="position:relative;color:#fff;padding:40px">先に出ている白い文</p></div></section>'
     twin = '<section><h2>題が決まる</h2><p id="src">元</p><p>' + "長い文の中で" * 12 + '<span data-fly="1" data-from="#src">飛んでくる長めの語句</span>' + "続きの文" * 12 + '</p><p class="s" data-until="1" style="font-size:9px">同じ字の文</p><p class="s" data-step="2" style="font-size:9px">同じ字の文</p></section>'
     out = tmp()
-    cli("build", deck({"late": late, "twin": twin}), "--out", out, "--format", "png", ok=2)
+    pair = '<section><h2>題が決まる</h2><div style="position:relative;height:200px"><p style="position:absolute;left:0;top:0">固定の文</p><p data-until="1" style="position:absolute;left:0;top:0">1</p><p data-step="2" style="position:absolute;left:0;top:0">2</p></div></section>'
+    cli("build", deck({"late": late, "twin": twin, "pair": pair}), "--out", out, "--format", "png", ok=2)
     rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
-    late_f, twin_f = [[(f["rule"], f.get("stop")) for f in p["findings"] if f["level"] == "error"] for p in rep["pages"]]
+    late_f, twin_f, pair_f = [[(f["rule"], f.get("stop")) for f in p["findings"] if f["level"] == "error"] for p in rep["pages"]]
     check(late_f and all(s == 0 for _, s in late_f), str(late_f))
     check(sorted((r, s is None) for r, s in twin_f if r == "small-text") == [("small-text", False), ("small-text", True)], str(twin_f))
+    check(len({s for r, s in pair_f if r == "text-overlap"}) == 2, f"重なる相手の違う誤りが消えた: {pair_f}")
     r = subprocess.run(["node", str(Path(__file__).with_name("motion_probe.mjs")), str(out / "deck.html"), "check"], capture_output=True, text=True, encoding="utf-8", timeout=120)
     check(r.returncode == 0, r.stderr)
     got = json.loads(r.stdout)
-    check(got["went"]["said"][0][1] == "#1" and all(n > 0 for *_, n in got["went"]["said"]) and {h for _, h, _ in got["went"]["said"]} == {"#1", "#2", "#2.2"}, str(got["went"]))
+    check(got["went"]["said"][0][1] == "#1" and all(n > 0 for *_, n in got["went"]["said"]) and {h for _, h, _ in got["went"]["said"]} == {"#1", "#2", "#2.2", "#3", "#3.1"}, str(got["went"]))
     check(not any(x[2] for p in got["went"]["found"] for x in p) and "ref" not in json.dumps([p["findings"] for p in rep["pages"]]), "照合用の番号が結果に残った")
+    check(got["paper"][0] is not None and got["paper"][1] > 0 and got["paper"][2], str(got["paper"]))
     check(got["fly"][0] == got["fly"][1], str(got["fly"]))
 
 
@@ -151,6 +154,9 @@ def t_motion_new_video():
     check(".mp4" in run("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
     quiet = run("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
     check("   14.2  終わり" in quiet, f"語りの字数が、自動再生の長さに効かない: {quiet}")
+    if shutil.which("ffmpeg"):
+        (out / "mine.mp4").write_bytes(b"x")
+        check("--overwrite" in run("video", out / "deck.html", "--out", out / "mine.mp4", ok=2) and (out / "mine.mp4").read_bytes() == b"x", "別のファイルを黙って置き換えた")
     check("外" in run("video", out / "deck.html", "--from", "9.1", ok=2 if shutil.which("ffmpeg") else 4) or not shutil.which("ffmpeg"), "資料の外を通した")
     if shutil.which("ffmpeg") and shutil.which("ffprobe"):
         run("video", out / "deck.html", "--fps", "10", "--from", "2.2", "--seconds", "2", "--out", out / "v.mp4")
