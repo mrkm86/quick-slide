@@ -9,7 +9,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 
 > **着手前に読む**: [`references/authoring.md`](references/authoring.md)（時間の書き方と、段の割り方）・html-slide の [`authoring.md`](../html-slide/references/authoring.md)（ページの組み方。同じ決まりが全部効く）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
 > **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`dictionary.md`](../../core/references/dictionary.md)（組み見本）
-> **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
+> **出荷検品**: 芯の [`INSPECTION.md`](../../core/INSPECTION.md) と、[`INSPECTION.md`](INSPECTION.md)（動きのページの章）。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 
 ## 入口
 
@@ -58,10 +58,7 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 2. **先に、止めた 1 枚を作る。** 時間を書かずに html-slide のページとして組み、`build … --no-fill` で誤りを 0 にする。出し切った形が良くない資料は、動かしても良くならない
 3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。見せたい 1 つだけを動かす
 4. **もう一度 `build`。** 段のあるページは、検査が段ごとに見る。`2 段目で: …` と出たら、その段の画像 `slides/steps/slide-03-2.png` を見る
-5. **段ごとの画像を自分の目で見る。** 声を思い浮かべて、段の順に追う。見る所は 3 つ
-   - その段で、目がどこへ行くか。変わった所が 1 つに決まるか
-   - 最初の画面が空すぎないか（問いか、地図になる物が 1 つはある）
-   - 最後の段が、配れる 1 枚になっているか
+5. **段ごとの画像を自分の目で見る。** 声を思い浮かべて、段の順に追う。見る所は [`INSPECTION.md`](INSPECTION.md) の M-1〜M-5（段の割り方・最初の画面・最後の段・間・語り）
 6. `deck.html` を開いて、自動再生（P）で最後まで流す。間が足りない段は `data-times` を直す
 
 ## 直すとき

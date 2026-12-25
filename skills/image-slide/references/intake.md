@@ -12,7 +12,7 @@
 | `page_numbers` | 下端の帯の中央にスライド番号のフィールドとして置く（帯のある型だけ・既定 false。html-slide と同じ） |
 | `mode` | 読むが使わない（絵にはクリックが無い） |
 | `outline`・`slides[].role` | 読み飛ばす（ストーリーテンプレートはやめた・html-slide の ADR 0004） |
-| `slides[].type` | 型の描き方の言葉（`scripts/prompt.py` の `PATTERNS`）を選ぶ |
+| `slides[].type` | 型の描き方の言葉（`scripts/prompt.py` の `TYPE_NOTES`）を選ぶ |
 | `slides[].talk` | ノート。全部を改行でつなぐ（クリックが無いので、数は照合しない） |
 | `slides[].transition`・`steps`・`fx`・`id` | 読むが使わない |
 | `slides[]` のそのほかのキー | 「描く文字」として、そのまま描く指示に入れる |

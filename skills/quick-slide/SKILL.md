@@ -10,7 +10,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 > **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）
 > **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
 > **別の用事**: PPTX の取り込み・デザインテンプレート・前の画面・導入と更新・Windows と Codex での注意 → [`references/app.md`](references/app.md)
-> **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)
+> **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
 入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の `video` と画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
 

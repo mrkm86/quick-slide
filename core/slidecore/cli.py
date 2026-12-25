@@ -486,7 +486,7 @@ def c_where(a) -> int:
     rows += [(what, core / "references" / name) for what, name in (
         ("検査の規則と直し方", "checks.md"), ("ブランド・テイスト・字体・ロゴ", "tastes.md"), ("挿絵", "images.md"),
         ("組み見本の読み方と足し方", "dictionary.md"), ("言葉で受けた直し", "edits.md"), ("道具が無い場で使う", "without-tools.md"))]
-    rows += [("検品の基準", core / "INSPECTION.md"), ("受けた指摘", core / "FEEDBACK.md"), ("テイスト", core / "tastes"),
+    rows += [("検品の基準（共通）", core / "INSPECTION.md"), ("検品の基準（1 枚の絵）", skills / "image-slide" / "INSPECTION.md"), ("検品の基準（動き）", skills / "motion-slide" / "INSPECTION.md"), ("受けた指摘", core / "FEEDBACK.md"), ("テイスト", core / "tastes"),
              ("組み見本", core / "dictionary"), ("設定の雛形", core / "config.example.yaml")]
     for what, path in rows:
         print(f"{what}: {path}")
