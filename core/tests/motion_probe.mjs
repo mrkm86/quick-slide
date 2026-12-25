@@ -20,6 +20,15 @@ const open = async (q = "") => {
 };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let p = await open();
+if (process.argv[3] === "review") {                         // review の、段ごとの画面
+  const at = () => p.evaluate(() => { const s = document.querySelector(".stage"); return [s.querySelector("img").src.split("/").pop().split("?")[0], s.classList.contains("at-step")]; });
+  await p.evaluate(() => document.querySelectorAll("button[data-step-src]")[2].click());
+  out.shown = [...await at(), await p.evaluate(() => document.querySelectorAll("button[data-step-src]")[2].getAttribute("aria-pressed"))];
+  await p.evaluate(() => document.querySelectorAll("button[data-step-src]")[3].click());
+  out.back = await at();
+  out.wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  console.log(JSON.stringify(out)); await b.close(); process.exit(0);
+}
 if (process.argv[3] === "tempo") {                          // 動きの長さと、自動再生の段の長さ
   out.moves = await p.evaluate(() => {
     const got = {}, page = QSPlayer.pages[0];

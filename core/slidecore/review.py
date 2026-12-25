@@ -1,6 +1,6 @@
 """レビューの画面: 全ページを縦に並べ、ページごとにメモと検査の結果を出す review.html（ADR 0007）。
 
-ページは build と同じ画像で見せ、誤りと警告の場所を枠で重ねる。review.html は同じフォルダの slides/ を読むので、フォルダごと動かす。
+ページは build と同じ画像で見せ、誤りと警告の場所を枠で重ねる。段のあるページは、段ごとの画面も順に並べる。review.html は同じフォルダの slides/ を読むので、フォルダごと動かす。
 正本はページの HTML。ここでは直さない。--watch は資料が変わるたびに作り直す（ブラウザは再読み込み）。
 """
 from __future__ import annotations
@@ -62,6 +62,25 @@ def _pictures(slots: list[dict]) -> str:
     return f'<h3>絵</h3><ul class="pics">{rows}</ul>'
 
 
+def _steps(p, r: dict, tag: str) -> str:
+    """段のあるページの、段ごとの画面。最初の画面から順に、その段の語りと、その段だけの誤りを添える。
+
+    画像の番号は「何番目に出る段か」、検査の stop は書いた段の番号（data-step の数。飛んでいてよい）。
+    """
+    if not r.get("steps"):
+        return ""
+    stops, talks = [0, *r["steps"]], p.talks
+    cells = []
+    for k, stop in enumerate(stops):
+        name = "最初の画面" if k == 0 else f"{k} 段目" + (f"（data-step {stop}）" if stop != k else "")
+        said = talks[k] if len(talks) > 1 and k < len(talks) else ""
+        bad = sum(f["level"] == "error" and f.get("stop", stops[-1]) == stop for f in r["findings"])
+        src = f"slides/steps/slide-{p.no:02d}-{k}.png?{tag}"
+        cells.append(f'<li><button type="button" data-step-src="{src}"{" data-last" if k == len(stops) - 1 else ""} aria-label="{p.no}枚目の{name}を大きく見る"><img src="{src}" width="1920" height="1080" loading="lazy" alt=""></button>'
+                     f'<b>{esc(name)}</b>{f"""<span class="badge err">誤り {bad}</span>""" if bad else ""}{f"<p>{esc(said)}</p>" if said else ""}</li>')
+    return f'<h3>段ごとの画面（{len(stops)}）</h3><ol class="steps">{"".join(cells)}</ol>'
+
+
 def html(deck, rep: dict, stamp: str, slots: list[dict] | None = None) -> str:
     toc, body = [], []
     tag = hashlib.sha256(stamp.encode()).hexdigest()[:8]          # 作り直したら画像を読み直させる
@@ -76,7 +95,7 @@ def html(deck, rep: dict, stamp: str, slots: list[dict] | None = None) -> str:
         ok, opened = (" is-ok", "") if p.ok else ("", " open")
         body.append(f'<details class="page{ok}" id="p{p.no}"{opened}>\n<summary><span class="no">{p.no}</span> <span class="label">{title}</span> '
                     f'<span class="id">{esc(p.id)}　{file}</span> {b}</summary>\n<div class="body"><div class="stage"><img src="slides/slide-{p.no:02d}.png?{tag}" '
-                    f'width="1920" height="1080" alt="{title}">{_marks(r["findings"])}</div>\n<div class="side">{side}<h3>検査結果</h3>{_table(r["findings"])}</div></div>\n</details>')
+                    f'width="1920" height="1080" alt="{title}">{_marks(r["findings"])}</div>\n<div class="side">{side}<h3>検査結果</h3>{_table(r["findings"])}</div>{_steps(p, r, tag)}</div>\n</details>')
     summary = f"{len(deck.pages)} ページ・OK {sum(p.ok for p in deck.pages)}・誤り {rep['errors']}・警告 {rep['warnings']}"
     parts = {"TITLE": esc(deck.title), "SUMMARY": esc(summary), "STAMP": esc(stamp), "TOC": "".join(toc),
              "DOCCHECKS": f'<section class="docchecks"><h2>全体</h2>{_table(rep["doc"])}</section>' if rep["doc"] else "", "PAGES": "\n".join(body)}
