@@ -17,7 +17,7 @@ NEW = re.compile(r"(?:資料|スライド|プレゼン|提案書|報告書)(?:�
 ORDER = re.compile(r"入れ替え|入れかえ|並べ替え|並べかえ|順番を|の(?:前|後ろ?|あと)に(?:移|動)|(?:1つ|1枚|1ページ)に(?:まとめ|して)")
 ASK_ONLY = re.compile(r"案を|候補|どれがいい|選びたい|いくつか")
 WHOLE = re.compile(r"作り直|書き直|組み直|やり直|レイアウト|別の見せ方")
-FACT = re.compile(r"\s*(?:倍|割|%|％|円|ドル|億|万|千|年|か月|ヶ月|カ月|月|日|時|分(?![けか担])|秒|件|社|位|人|名)")
+FACT = re.compile(r"\s*(?:倍|割|点|%|％|円|ドル|億|万|千|年|か月|ヶ月|カ月|月|日|時|分(?![けか担])|秒|件|社|位|人|名)")
 REMOVE = re.compile(r"消|外し|削|いらない|要らない|なくして|まとめて")
 
 
@@ -79,8 +79,14 @@ def _allowed(op: dict, how: dict, mode: str) -> bool:
     return do == "page-set" and layer == "motion" and op.get("key") == "talk"
 
 
+def in_ask(text: str) -> set[str]:
+    """頼みごとに書いてある数。枚数・ページの番号・案の番号は、資料に書く事実ではないので数えない。"""
+    t = re.sub(r"\d+\s*(?:ページ|枚|頁|番)", "", _flat(text))
+    return {m.replace(",", "") for m in re.findall(r"\d[\d,]*(?:\.\d+)?", t + " " + re.sub(r"[\d０-９]+\s*(?:ページ|枚|頁|番)", "", text))}
+
+
 def known_numbers(deck, text: str) -> set[str]:
-    out = {m.replace(",", "") for m in re.findall(r"\d[\d,]*(?:\.\d+)?", _flat(text) + " " + text)}
+    out = in_ask(text)
     for p in deck.pages:
         out |= layers.numbers(p.html) | {m.replace(",", "") for m in re.findall(r"\d[\d,]*(?:\.\d+)?", " ".join([p.title, *p.talks, *p.drawn]))}
     return out

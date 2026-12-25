@@ -227,7 +227,7 @@ def changed(before: str, after: str) -> set[str]:
 ALLOW = {"text": {"text"}, "look": {"css", "frame"}, "figure": {"figure", "frame", "css"}, "picture": {"picture", "frame", "css"},
          "ground": {"ground", "css"}, "motion": {"motion"}}
 NAMES = {**LAYERS, "frame": "骨組み", "css": "見た目の指定"}
-HIDE = re.compile(r"display:none|visibility:(?:hidden|collapse)|opacity:0(?:\.0*)?(?![\d.])|font-size:0(?![\d.])|color:transparent|content-visibility:hidden|text-indent:-\d{3}")
+HIDE = re.compile(r"display:none|visibility:(?:hidden|collapse)|opacity:0(?:\.0*)?(?![\d.])|font-size:0(?![\d.])|color:transparent|content-visibility:hidden|text-indent:-\d{3}|scale(?:[xy3]d?)?\(0(?![\d.])|scale:0(?![\d.])|opacity\(0(?![\d.])|clip-path:|clip:rect|(?:^|[;{])(?:max-)?(?:width|height):0(?![\d.])|z-index:-")
 
 
 def _rules(p: Page) -> Counter:
@@ -236,10 +236,15 @@ def _rules(p: Page) -> Counter:
     return Counter((sel.strip(), re.sub(r"\s+", "", body).lower()) for sels, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css) for sel in re.split(r",(?![^(]*\))", sels) if sel.strip())
 
 
-def _hits(sel: str, el: tuple) -> bool:
-    """選び方のいちばん右が、その要素に当たりうるか（左側と :状態 は見ない。迷えば当たるほうに倒す）。"""
-    last = re.sub(r"::?[\w-]+(?:\([^)]*\))?|\[[^\]]*\]", "", re.split(r"[\s>+~]+", re.sub(r"\([^)]*\)", "", sel).strip())[-1])
-    tag, at = el
+def _hits(sel: str, path: tuple) -> bool:
+    """選び方が、path のいちばん内の要素に当たりうるか（祖先は順番までは見ない。隣（+・~）と :状態 と [属性] は見ない。迷えば当たるほうに倒す）。"""
+    parts = re.split(r"(\s*[>+~]\s*|\s+)", re.sub(r"\([^)]*\)", "", sel).strip())
+    up = [x for x, how in zip(parts[:-1:2], parts[1::2]) if how.strip() not in ("+", "~") and x not in (":scope", ":root")]
+    return _one(parts[-1], path[-1]) and all(any(_one(x, el) for el in path[:-1]) for x in up)
+
+
+def _one(last: str, el: tuple) -> bool:
+    last, (tag, at) = re.sub(r"::?[\w-]+|\[[^\]]*\]", "", last), el
     name = re.match(r"[a-zA-Z][\w-]*", last)
     return (not name or name[0].lower() == tag) and set(re.findall(r"\.([\w-]+)", last)) <= set(at.get("class", "").split()) and all(i == at.get("id") for i in re.findall(r"#([\w-]+)", last))
 
@@ -256,10 +261,10 @@ def spilled(before: str, after: str, layer: str) -> list[str]:
     texts = [i for i in b.items if i.layer == "text"]
     old = {i.text for i in a.items if any(map(_hidden, i.path))}
     out = []
-    if any(any(HIDE.search(body) and any(_hits(sel, el) for el in i.path) for sel, body in new) or (i.text not in old and any(map(_hidden, i.path))) for i in texts):
+    if any(any(HIDE.search(body) and any(_hits(sel, i.path[:n]) for n in range(1, len(i.path) + 1)) for sel, body in new) or (i.text not in old and any(map(_hidden, i.path))) for i in texts):
         out.append("文字が見えるかどうか")
-    heads = [[i.path[-1] for i in p.items if i.tag in ("h1", "h2")] for p in (a, b)]
-    if layer != "look" and (heads[0] != heads[1] or any(_hits(sel, el) for sel, _ in moved for el in heads[1])):
+    heads = [[i.path for i in p.items if i.tag in ("h1", "h2")] for p in (a, b)]
+    if layer != "look" and ([h[-1] for h in heads[0]] != [h[-1] for h in heads[1]] or any(_hits(sel, h) for sel, _ in moved for h in heads[1])):
         out.append("見出しの見た目")
     return out
 

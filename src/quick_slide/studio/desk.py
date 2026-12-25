@@ -162,8 +162,9 @@ class Desk:
             return
         with self.cond:
             self.todo += 1
+            root = self.root
         try:
-            self.jobs.put_nowait((name, more))
+            self.jobs.put_nowait((name, more, root))
         except queue.Full:
             with self.cond:
                 self.todo -= 1
@@ -171,9 +172,11 @@ class Desk:
         self.bump()
 
     def open(self, key: str) -> None:
-        if self.todo:                                         # 待っている頼みごとは、いま開いている資料へのもの
-            raise Busy(f"いまは「{self.busy or '頼みごと'}」の途中なので、終わってから開く")
-        self._open(self.find(key))
+        root = self.find(key)
+        with self.cond:
+            if self.todo:                                     # 待っている頼みごとは、いま開いている資料へのもの
+                raise Busy(f"いまは「{self.busy or '頼みごと'}」の途中なので、終わってから開く")
+            self._open(root)
         self.bump()
 
     def _open(self, root: Path) -> None:
@@ -190,13 +193,15 @@ class Desk:
     def _work(self) -> None:
         while not self.halt.is_set():
             try:
-                name, more = self.jobs.get(timeout=0.5)
+                name, more, root = self.jobs.get(timeout=0.5)
             except queue.Empty:
                 continue
             asked = more.get("text") or more.pop("label", "") or name
             self.stop.clear()
             self.busy = asked[:80]
             try:
+                if name != "new" and root != self.root:       # 待っている間に、新しい資料が開いた
+                    raise deckio.DeckError(f"頼まれたときに開いていた資料（{self.key(root) if root else '無し'}）と、いまの資料が違うので、当てなかった。資料を開き直して、もう一度頼む")
                 said = getattr(self, "do_" + name)(**more)
                 self.answer(asked, said or "できた")
             except (deckio.DeckError, WriterFailed, EngineFailed) as e:

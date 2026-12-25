@@ -61,7 +61,7 @@ class Engine:
         rows = sources(root)
         if self.drew[:2] == (root, stamp(root)):
             return self.drew[2] == rows
-        return stamp(root) >= newest(rows)                 # ほかの人が描いた回
+        return report(root)["began"] >= newest(rows)       # ほかの人が描いた回（描き始めたあとに変わった分は、読んでいないかもしれない）
 
 
 def out_of(root: Path) -> Path:
@@ -78,8 +78,8 @@ def report(root: Path) -> dict:
         rep = json.loads((out_of(root) / "inspect.json").read_text(encoding="utf-8"))
         info = json.loads((out_of(root) / "deck-info.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"pages": [], "errors": 0, "warnings": 0, "drawn": [], "scenes": [], "outputs": {}}
-    return {**rep, "drawn": info.get("drawn", []), "scenes": info.get("scenes", []), "outputs": info.get("outputs", {}), "failed": info.get("failed", [])}
+        return {"pages": [], "errors": 0, "warnings": 0, "drawn": [], "scenes": [], "outputs": {}, "began": 0}
+    return {**rep, "drawn": info.get("drawn", []), "scenes": info.get("scenes", []), "outputs": info.get("outputs", {}), "failed": info.get("failed", []), "began": info.get("began", 0)}
 
 
 def sources(root: Path) -> tuple:

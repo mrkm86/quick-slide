@@ -272,10 +272,10 @@ def t_painter():
 def t_spill():
     """図・絵・地の直しに紛れて、文字を消す指定・見出しの見た目を変える指定が入っていれば断る。図の箱の寸法を変えるのは通す"""
     src = '<section><style>.bar{width:300px}.t{font-size:var(--t-body)}</style><h2 class="t">題</h2><div class="bar">10 分</div><p class="t">注記</p></section>'
-    ok = [src.replace("300px", "500px"), src.replace(".bar{", ".bar{margin-left:40px;"), src.replace("</style>", ".bar:hover{opacity:.9}</style>")]
+    ok = [src.replace("300px", "500px"), src.replace(".bar{", ".bar{margin-left:40px;"), src.replace("</style>", ".bar:hover{opacity:.9}</style>"), src.replace("</style>", ".bar h2{color:red}.bar > p{display:none}</style>"), src.replace("</style>", ".bar{transform:scale(0.8);line-height:0.9}</style>")]
     for new in ok:
         check(L.broken(src, new, "figure") == [], new)
-    for css in ("h2{display:none}", "section h2.t{visibility:hidden}", ".t{opacity:0}", "*{font-size:0}", "@media screen{p{display: none}}", "section{opacity:0}"):
+    for css in ("h2{display:none}", "section h2.t{visibility:hidden}", ".t{opacity:0}", "*{font-size:0}", "@media screen{p{display: none}}", "section{opacity:0}", "p{transform: scale(0)}", ".t{height:0;overflow:hidden}"):
         for layer in ("figure", "look", "ground"):
             check("文字が見えるかどうか" in L.broken(src, src.replace("</style>", css + "</style>"), layer), f"{layer}: {css}")
     check(L.broken(src, src.replace('<p class="t">', '<p class="t" hidden>'), "look") == ["文字が見えるかどうか"], "hidden")

@@ -52,7 +52,7 @@ def plan(ask, text: str, material: str) -> dict:
     for _ in range(2):
         got = ask(P.outline(text, material, taste_names(), back))
         try:
-            return _plan(got, _numbers(text) | _numbers(material) | _numbers(S._flat(text)))
+            return _plan(got, S.in_ask(text) | _numbers(material))
         except (ValueError, TypeError, KeyError, AttributeError) as e:
             back = f"- {e}"
     raise deckio.DeckError(f"資料の筋を決められなかった（{back[2:160]}）。頼み方を変えて、もう一度")
@@ -116,7 +116,7 @@ def make(work: Path, ask, build: Callable[[Path], dict], tell: Callable[..., Non
     pl = plan(ask, text, material)
     todo = [i for i, p in enumerate(pl["pages"], 1) if p["mode"] != "image"]
     tell(f"全部で {len(pl['pages'])} ページ。いま {len(todo)} ページを書いている", plan=[p["title"] for p in pl["pages"]])
-    known = _numbers(text) | _numbers(material) | _numbers(S._flat(text)) | _numbers(" ".join(_said(pl)))
+    known = S.in_ask(text) | _numbers(material) | _numbers(" ".join(_said(pl)))
     notes, done, htmls = [f"素材に {'・'.join(names)} を読んだ"] if names else [], [], {}
 
     def one(no: int) -> None:

@@ -120,6 +120,10 @@ class EditByWordsTests(StudioCase):
         for t in ("3 つの班", "2 番の案", "1. 決める", "① 5", "3", "12 か所", "2 ページ目", "1 冊を分けて読む", "1 人ずつ", "3 分け"):
             self.assertEqual(S.new_numbers([t], known), [], t)
 
+    def test_page_count_is_not_a_fact(self) -> None:
+        self.assertEqual(S.in_ask("12 ページで、売上 40 億円の資料を作って"), {"40"})
+        self.assertEqual(S.new_numbers(["前年の 5 倍"], S.in_ask("５ページの資料を作って")), ["5"])
+
     def test_open_waits_for_the_queue(self) -> None:
         """待っている頼みごとがあるうちは、別の資料を開かせない（別の資料に当ててしまう）。"""
         make(self.work)
@@ -137,6 +141,18 @@ class EditByWordsTests(StudioCase):
             time.sleep(0.05)
         d.open("other")
         self.assertNotIn("taste", json.loads((self.work / "other" / "deck.json").read_text(encoding="utf-8")))
+
+    def test_waiting_edit_stays_with_its_deck(self) -> None:
+        """新しい資料を作っている間に頼んだ直しを、できあがった別の資料に当てない。"""
+        make(self.work)
+        d = self.desk(bookish())
+        n = len(d.told)
+        d.ask("new", text="読書会を続けるための資料")
+        d.ask("op", op={"do": "set", "key": "taste", "value": "pitch"}, label="調子")
+        s = self.idle(d, n + 2)
+        self.assertEqual([t["ok"] for t in s["told"][-2:]], [True, False], s["told"])
+        self.assertIn("いまの資料が違う", s["told"][-1]["said"])
+        self.assertEqual(s["deck"]["taste"], "paper")
 
     def test_lost_output_is_said(self) -> None:
         make(self.work)
