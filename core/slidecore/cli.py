@@ -34,11 +34,13 @@ from . import imagegen as I  # noqa: E402
 from . import outputs as OUT  # noqa: E402
 from . import places as PL  # noqa: E402
 from . import pptx_pages as PP  # noqa: E402
+from . import modes as M  # noqa: E402
 from . import render as R  # noqa: E402
 from . import review as V  # noqa: E402
 from . import tastes as T  # noqa: E402
 
 SKILL = "slide"
+HOME_MODE = "html"          # `new` の雛形の描き方（run が、呼んだスキルに合わせる）
 MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png", "review.html")
 
 
@@ -260,11 +262,14 @@ def cmd_new(a) -> int:
             err("注: ブランドのファイルが資料のフォルダの外にあるので、deck.json にはこの機械での場所を書いた。人に渡す資料なら、ファイルを資料のフォルダに写して deck.json の brand を書き換える")
     (root / "pages").mkdir(parents=True, exist_ok=True)
     (root / "assets").mkdir(exist_ok=True)
+    kind = a.mode or HOME_MODE
     page = root / "pages" / "01-cover.html"
-    if not page.exists():
+    if kind != "image" and not page.exists():
         page.write_text(re.sub(r"(<h1[^>]*>).*?(</h1>)", lambda m: m[1] + html.escape(a.title) + m[2], STARTER["cover"], flags=re.S) if a.title else STARTER["cover"], encoding="utf-8")
-    raw = {"title": a.title or "資料の題", "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
-           "pages": [{"id": "cover", "file": "pages/01-cover.html", "title": a.title or "資料の題", "talk": ""}]}
+    title = a.title or "資料の題"
+    first = {"id": "cover", "title": title, **({"draw": {"words": [title], "scene": "何を、どんな様子で描くか（人・物・場所・時間・見る角度）"}} if kind == "image" else {"file": "pages/01-cover.html"}), "talk": ""}
+    raw = {"title": title, **({"mode": kind} if kind != "html" else {}), "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
+           "pages": [first]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"雛形を作った: {root}（テイスト {taste.name}）")
     print(taste.dir / "taste.md")
@@ -330,6 +335,7 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("new", help="雛形を作る")
     p.add_argument("dir")
     p.add_argument("--title")
+    p.add_argument("--mode", choices=M.MODES, help=f"最初のページと、資料の既定の描き方（省けばこのスキルの {HOME_MODE}）")
     p.add_argument("--taste")
     p.add_argument("--brand", help="ブランドの色か、ブランドの YAML（deck.json に書き込む）")
     p.set_defaults(func=cmd_new)
@@ -389,7 +395,9 @@ def main(argv=None) -> int:
 
 
 def run(skill: str, argv=None) -> int:
-    """それぞれのスキルの scripts/*.py から呼ぶ。skill が変えるのは、`new` の雛形だけ。"""
+    """それぞれのスキルの scripts/*.py から呼ぶ。skill が変えるのは、`new` の雛形の描き方だけ（読むときの既定は、どこから呼んでも html）。"""
+    global HOME_MODE
+    HOME_MODE = {"image-slide": "image", "motion-slide": "motion"}.get(skill, "html")
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
     return main(argv)

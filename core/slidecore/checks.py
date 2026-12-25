@@ -16,11 +16,11 @@ RULES = {
     "stage-overflow": "舞台の外", "safe-margin": "安全な余白の外", "text-clipped": "切れた文字", "box-overflow": "箱からのあふれ",
     "text-overlap": "文字どうしの重なり", "figure-overlap": "文字と図の重なり", "part-overlap": "文字と絵の部品の重なり", "hidden-text": "見えない文字", "small-text": "小さい字",
     "low-contrast": "コントラスト不足", "missing-asset": "読めない画像", "missing-font": "読めない字体", "external-ref": "外への参照",
-    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方",
+    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方", "draw": "1 枚絵の注文", "drawn-text": "絵の中の文字",
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
     "same-boxes": "同じ箱の横並び", "nested-boxes": "箱の中の箱", "icon-cards": "アイコンの箱のくり返し", "side-line-box": "片側だけの色の線",
     "numbering": "順番の無い番号", "emoji": "絵文字", "too-much-text": "文字が多い", "title-not-claim": "主張になっていない見出し",
-    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ", "talk-steps": "語りの段の数",
+    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ", "talk-steps": "語りの段の数", "motion": "時間の指定",
     "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 
@@ -39,7 +39,9 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
             screens = len(r.get("steps", [])) + 1
             if p.staged and len(p.talks) != screens and (p.talks or screens > 1):
                 fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {screens} 段（最初の画面＋data-step の {screens - 1} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
-        pages.append({"no": p.no, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})
+            if p.drawn:
+                fs.append({"level": "info", "rule": "drawn-text", "target": "", "detail": "文字は絵の中に描いてあるので、検査では読めない。描かせた文字: " + " ／ ".join(p.drawn), "fix": "画像を見て、一字一句見比べる"})
+        pages.append({"no": p.no, "mode": p.mode, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": p.drawn or r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})
     doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
         generic = {"serif", "sans-serif", "monospace", "system-ui"}

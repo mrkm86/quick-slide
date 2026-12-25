@@ -3,7 +3,9 @@
 deck.json:
     title（必須）・taste（同梱の名前かフォルダ。既定 quiet）・footer・page_numbers（既定 true）・watermark・
     logo・logo_white・logo_position（bottom-right 既定・bottom-left・top-right）・brand（色・ロゴ・字体。"#rrggbb"・YAML のパス・{primary, accent, …}。brands.py）・
-    pages（[{id, file, title, talk, _memo, _ok, _wish, _characters}]）
+    mode（描き方の既定。html 既定・image・motion）・draw（1 枚絵のページの {style, note, look}）・
+    pages（[{id, file, title, talk, mode, draw, _memo, _ok, _wish, _characters}]）
+- mode を省けば、どのスキルの入口から呼んでも html（同じ資料は同じ結果になる）。使わない方の file・draw は書いたまま残してよい（描き方を戻せる）
 - パスは deck.json のあるフォルダから。資料のフォルダの外は、ロゴ・テイスト・キャラの絵だけ指せる（ページの中の参照は中だけ）
 - 知らないキーは誤り（書き間違いに気づけるように）。`_` で始まるキーは見ない
 - 1 ページの誤りで止めない。そのページは誤りの札にして、残りを描く。資料全体の誤りは DeckError（rc=2）
@@ -16,11 +18,13 @@ from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 
+from . import modes as M
+
 DEFAULT_TASTE = "quiet"
 LOGO_POSITIONS = {"bottom-right": ["bottom-right", "bottom-left"], "bottom-left": ["bottom-left", "bottom-right"],
                   "top-right": ["top-right", "bottom-right"]}
-DECK_KEYS = {"title", "taste", "footer", "page_numbers", "watermark", "logo", "logo_white", "logo_position", "brand", "pages"}
-PAGE_KEYS = {"id", "file", "title", "talk"}
+DECK_KEYS = {"title", "taste", "footer", "page_numbers", "watermark", "logo", "logo_white", "logo_position", "brand", "mode", "draw", "pages"}
+PAGE_KEYS = {"id", "file", "title", "talk", "mode", "draw"}
 ID = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?")
 
 
@@ -44,6 +48,9 @@ class Page:
     characters: object = None
     findings: list = field(default_factory=list)
     broken: bool = False
+    mode: str = M.DEFAULT
+    drawn: list = field(default_factory=list)      # 1 枚絵の中に描かせた文字
+    draw: object = None                            # 1 枚絵のページの注文（中身は image_page が読む）
 
 
 @dataclass
@@ -113,16 +120,22 @@ def load(path) -> Deck:
     brand = raw.get("brand")
     if brand is not None and not isinstance(brand, (dict, str)):
         raise DeckError("brand は色（#rrggbb）・YAML のパス・{primary, accent, …} のどれかで書く")
+    mode = raw.get("mode", M.DEFAULT)
+    if mode not in M.MODES:
+        raise DeckError(f"mode は {' / '.join(M.MODES)} のどれか（{mode!r}）")
+    draw = raw.get("draw")
+    if draw is not None and (not isinstance(draw, dict) or set(draw) - {"style", "note", "look"} or not all(isinstance(v, str) for v in draw.values())):
+        raise DeckError("deck.json の draw は {style, note, look} を文字で書く（1 枚絵のページの作風）")
     specs = raw.get("pages")
     if not isinstance(specs, list) or not specs:
         raise DeckError("deck.json の pages は [{id, file, title}] の配列で書く（1 ページ以上）")
     pages, seen = [], set()
     for no, s in enumerate(specs, 1):
-        pages.append(_page(root, no, s, seen))
+        pages.append(_page(root, no, s, seen, mode))
     return Deck(root, raw, title, pages)
 
 
-def _page(root: Path, no: int, s, seen: set) -> Page:
+def _page(root: Path, no: int, s, seen: set, mode: str = M.DEFAULT) -> Page:
     p = Page(no, f"page-{no:02d}", "", None, "")
     errs = p.findings
     if not isinstance(s, dict):
@@ -166,7 +179,18 @@ def _page(root: Path, no: int, s, seen: set) -> Page:
         errs.append(bad("deck", f"{no}枚目", "_ok は true か false で書く", "使わないならキーごと外す"))
     p.characters = s.get("_characters")
     why = ""
+    p.mode, p.draw = s.get("mode", mode), s.get("draw")
+    if p.mode not in M.MODES:
+        errs.append(bad("deck", f"{no}枚目", f"mode「{p.mode}」は無い", f"{' / '.join(M.MODES)} のどれかにする"))
+        p.mode = M.DEFAULT
     name = s.get("file")
+    if p.mode == "image":
+        try:
+            p.html, p.drawn = M.image().section(p, p.draw)
+        except ValueError as e:
+            errs.append(bad("draw", f"{no}枚目", str(e), "draw に {words: [描く文字], scene: 描く場面} を書く"))
+            p.broken, p.html = True, _placeholder(no, str(e))
+        return p
     if not isinstance(name, str) or not name.strip():
         why = "file（ページの HTML）が書いていない"
     else:
