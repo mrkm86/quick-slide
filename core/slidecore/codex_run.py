@@ -327,8 +327,8 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
         # 子プロセスの出力は、まず隔離ホーム（0700）の中に受ける。公開のログへは、どの終わり方でも伏せてから写す（下の finally）
         priv_out, priv_err = home / "codex.jsonl", home / "codex.stderr.txt"
         prompt_file = home / "instruction.txt"
-        prompt_file.write_text(WRAPPER.format(shape=shape) + ("\n" + WRAPPER_REFS if refs else "") + "\n\nDesign instruction:\n" + text,
-                               encoding="utf-8")
+        # バイトで書く（write_text は、Windows で改行を CRLF に変える）
+        prompt_file.write_bytes((WRAPPER.format(shape=shape) + ("\n" + WRAPPER_REFS if refs else "") + "\n\nDesign instruction:\n" + text).encode("utf-8"))
         cmd = [cli, "exec", "--skip-git-repo-check", "-s", "read-only", "-C", str(work), "--json",
                "-c", "model_reasoning_effort=low"]
         for r in _flat_refs(refs, work):

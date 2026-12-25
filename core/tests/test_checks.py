@@ -45,7 +45,8 @@ FINE = {
     "bar-label": '<section><svg width="900" height="400"><rect x="0" y="0" width="600" height="100" fill="var(--key)"/><text x="40" y="62" fill="var(--on-key)">棒の中に収まるラベル</text></svg></section>',
     "label-plate": '<section><svg width="900" height="400"><line x1="0" y1="100" x2="900" y2="100" stroke="var(--key)" stroke-width="3"/><rect x="180" y="60" width="420" height="80" fill="var(--bg)"/><text x="200" y="110">線の上でも板があるラベル</text></svg></section>',
     "near-line": '<section><svg width="900" height="400"><polyline points="0,200 300,120 900,160" fill="none" stroke="var(--key)" stroke-width="4"/><text x="300" y="90" text-anchor="middle">線のすぐ上のラベル</text></svg></section>',
-    "giant": '<section><div style="font-size:var(--t-giant);line-height:.9;font-family:var(--font-num)">11.5</div><p>特大の数字のすぐ下に、詰めて置いた説明の文</p></section>',
+    # 12.0: Windows の代わりの字体（Georgia）は 3〜5・7・9 が下へ伸び、本当に下の文と重なる
+    "giant": '<section><div style="font-size:var(--t-giant);line-height:.9;font-family:var(--font-num)">12.0</div><p>特大の数字のすぐ下に、詰めて置いた説明の文</p></section>',
     "photo-head": '<section data-chrome="none"><img src="assets/photo.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"><h2 style="position:relative;color:var(--bg)">全面の絵の上に置いた見出し</h2></section>',
     "clip-path": '<section><div style="position:absolute;right:0;top:0;width:900px;height:1080px;background:var(--surface);clip-path:polygon(40% 0,100% 0,100% 100%,0 100%)"></div><h2 style="position:relative;width:800px">斜めに切った面を敷いた見出し</h2></section>',
     "blend": '<section><div style="position:absolute;left:300px;top:300px;width:400px;height:400px;border-radius:50%;background:var(--key);mix-blend-mode:multiply"></div><div style="position:absolute;left:560px;top:300px;width:400px;height:400px;border-radius:50%;background:var(--accent);mix-blend-mode:multiply"></div><h2>重なった所の色が混ざる図</h2></section>',

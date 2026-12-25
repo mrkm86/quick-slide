@@ -16,6 +16,7 @@ const browser = await puppeteer.launch({ executablePath: process.env.HTML_SLIDE_
 try {
   const p = await browser.newPage();
   await p.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+  await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);      // 撮る機械が「動きを減らす」設定でも、動画には動きを入れる
   await p.evaluateOnNewDocument(fs.readFileSync(path.join(HERE, "vclock.js"), "utf8"));
   await p.goto(url.pathToFileURL(job.html).href, { waitUntil: "load" });
   await p.evaluate(async () => { await document.fonts.ready; __vt.advance(1000); });

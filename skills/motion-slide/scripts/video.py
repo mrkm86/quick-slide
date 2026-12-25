@@ -69,14 +69,14 @@ def main(argv: list[str]) -> int:
     except D.DeckError as e:
         err(f"NG: {e}")
         return 2
-    lack = R.lacking() or ("" if a.times or shutil.which("ffmpeg") else "ffmpeg が無い")
-    if lack:
-        err(f"NG: {lack}")
-        return 4
     out = Path(a.out).expanduser().resolve() if a.out else src.with_name("video.mp4")
     if out.suffix.lower() != ".mp4":
         err(f"NG: --out は .mp4 で終わる名前にする: {out.name}")
         return 2
+    lack = R.lacking() or ("" if a.times or shutil.which("ffmpeg") else "ffmpeg が無い")
+    if lack:
+        err(f"NG: {lack}")
+        return 4
     if a.out and out.exists() and not a.overwrite and not a.times:
         err(f"NG: 同じ名前のファイルがある: {out.name}（置き換えるなら --overwrite）")
         return 2
