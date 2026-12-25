@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-import re
+import subprocess
 import sys
 import threading
 import unittest
@@ -285,6 +285,15 @@ class DoorTests(StudioCase):
         got = json.loads(self.hit(url, "GET", f"/api/state?since={v}")[2])
         t.join()
         self.assertGreater(got["v"], v)
+
+
+class AloneTests(unittest.TestCase):
+    def test_no_old_server(self) -> None:
+        """画面は、前のサーバ・DB・前の版のエンジンを読まない（消せる状態を保つ）。"""
+        code = "import sys; import quick_slide.studio.main, quick_slide.studio.server; print('\\n'.join(m for m in sys.modules if m.startswith('quick_slide.')))"
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
+        self.assertEqual({m for m in got if not m.startswith("quick_slide.studio")},
+                         {f"quick_slide.{m}" for m in ("childenv", "clidirs", "oscompat", "worker", "worker.proc", "writer", "writer.backends")})
 
 
 class CommandWriterTests(StudioCase):

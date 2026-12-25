@@ -4,6 +4,18 @@
 
 描くのは Codex（ChatGPT のサブスク枠）。`fill` か `build` がまだ無い絵だけを描く。1 枚 1〜2 分。
 
+## 描く手を選ぶ
+
+環境変数 `SLIDE_PAINTER` か、設定の `painter` で替える。
+
+| 手 | 動き |
+|---|---|
+| `codex`（既定） | 手元の Codex を呼んで描く |
+| `hand` | 描かない。注文を資料の `.slide/orders/<ページ>-<枠>.md` に書く。**その場で絵を描ける道具で描き、注文に書いてある `assets/gen/<ページ>-<枠>.png` に置いて、`build` し直す** |
+| コマンド | 標準入力に `{"text", "shape", "refs", "out"}` の JSON を受け、`out` に PNG を書く実行ファイル |
+
+**Codex の会話の中では、何も言わなければ `hand`**（Codex の中から別の Codex を起こさない）。
+
 ## 1 枚で描く
 
 ```html

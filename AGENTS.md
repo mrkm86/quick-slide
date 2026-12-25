@@ -33,7 +33,8 @@
 | `skills/illust/` | 挿絵を SVG で描いて確かめ、PNG にする（エンジンからは呼ばない。サーバが呼ぶ） |
 | `samples/decks/` | 資料のフォルダの見本 4 冊（図解・1 枚絵・動き・混ぜた 1 冊）。試験と一覧の画像もここを読む |
 | `samples/` | 前の画面に入る見本（モードごとに 1 冊。最初の起動で入る）。台本の正本は `samples/<見本>/script.json`、`built/` は `samples/build.py` が書く（手で直さない。`docs/adr/0007-bundled-samples.md`） |
-| `src/quick_slide/`・`web/app/` | 常駐サーバ（台本係・描き係のワーカーを含む）と画面（段の進め方は `docs/DESIGN.md` §7、控えは `docs/P1-NOTES.md`〜`docs/P5-NOTES.md`） |
+| `src/quick_slide/studio/`・`web/studio/` | 言葉で直す画面（`slide.py screen <作業フォルダ>`）。資料のフォルダをそのまま映す。DB も前のサーバも使わない（`docs/adr/0042-screen-by-words.md`） |
+| `src/quick_slide/`（上のほか）・`web/app/` | 前の画面の常駐サーバ（台本係・描き係のワーカーを含む）と画面（段の進め方は `docs/DESIGN.md` §7、控えは `docs/P1-NOTES.md`〜`docs/P5-NOTES.md`） |
 | `CHANGELOG.md`・`tools/release.py` | 版ごとの変更（そのまま GitHub のリリースの本文になる）と、版を上げる手伝い。手順は `docs/RELEASING.md` |
 
 エンジンは状態を持たず、ほかのスキルを呼ばない（素材はファイルで受ける）。
