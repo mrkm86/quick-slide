@@ -262,7 +262,8 @@ export function measureInPage(L) {
       const c = cv.getContext("2d", { willReadFrequently: true }), k = Math.min(cv.width / el.naturalWidth, cv.height / el.naturalHeight), f = st(el).objectFit;
       const w = f === "fill" ? cv.width : f === "cover" ? el.naturalWidth * Math.max(cv.width / el.naturalWidth, cv.height / el.naturalHeight) : el.naturalWidth * k;
       const h = f === "fill" ? cv.height : (w * el.naturalHeight) / el.naturalWidth;
-      c.drawImage(el, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+      const [ox, oy] = st(el).objectPosition.split(" ").map((v, i) => { const free = i ? cv.height - h : cv.width - w; return /%$/.test(v) ? (free * parseFloat(v)) / 100 : /^-?[\d.]+px$/.test(v) ? (parseFloat(v) * cv.width) / r.width : free / 2; });
+      c.drawImage(el, ox, oy, w, h);
       px = c.getImageData(0, 0, cv.width, cv.height);
     }
     const flip = /^matrix\(-/.test(st(el).transform);
@@ -273,7 +274,9 @@ export function measureInPage(L) {
         const x = c[0] + c[2] * fx, y = c[1] + c[3] * fy; n++;
         if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
         if (px) { let u = (x - r.left) / r.width; if (flip) u = 1 - u; const i = (Math.floor(((y - r.top) / r.height) * px.height) * px.width + Math.min(px.width - 1, Math.floor(u * px.width))) * 4; if (px.data[i + 3] < 128) continue; }
-        const stack = document.elementsFromPoint(x, y), at = stack.indexOf(el), plate = stack.slice(0, at < 0 ? 0 : at).some((e) => e instanceof HTMLElement && section.contains(e) && alpha(st(e).backgroundColor) > 0.85);
+        const stack = document.elementsFromPoint(x, y), at = stack.indexOf(el), me = stack.indexOf(run.el);
+        if (at >= 0 && me > at) continue;          // 部品のほうが手前（隠れた文字は hidden-text で見る）
+        const plate = stack.slice(0, at < 0 ? 0 : at).some((e) => e instanceof HTMLElement && section.contains(e) && alpha(st(e).backgroundColor) > 0.85);
         if (!plate) on++;
       }
       if (on < 2 || on / n < 0.04) continue;

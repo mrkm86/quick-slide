@@ -107,7 +107,6 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
     pages = {p.id: p for p in deck.pages}
     area = K.area_path(K.root(SKILL, PL.load_config(SKILL)), deck.root)
     look, col = _style(taste)
-    stamp = hashlib.sha256(json.dumps([look, col]).encode()).hexdigest()[:8]
     # キャラは、そのページの最初の部品（無ければ最初の生成の枠）に描く
     cast = {}
     for s in raw_slots:
@@ -119,6 +118,7 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
         p = pages[s["page"]]
         chars = chars_of[s["page"]] if cast.get(s["page"]) is s else []
         kind, shape = _shape(_ratio(s))
+        stamp = hashlib.sha256(json.dumps([s["look"] or look, col], ensure_ascii=False).encode()).hexdigest()[:8]
         # 部品は位置と大きさを CSS で動かすもの。枠の形が変わっても描き直さないように、形は書いたとき（data-aspect）だけ鍵に入れる
         refs = [hashlib.sha256(Path(c["path"]).read_bytes()).hexdigest()[:16] for c in chars]
         who = [[c["name"], c["pose"]] for c in chars]
@@ -126,7 +126,7 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
                                          "shape": s["aspect"] or ("" if s["role"] == "object" else kind), "cast": who, "refs": refs}, ensure_ascii=False).encode()).hexdigest()[:12]
         others = []
         for x in raw_slots if s["scene"] else []:
-            if x["scene"] == s["scene"] and x["prompt"] and x["prompt"] != s["prompt"] and x["prompt"] not in others:
+            if x["page"] == s["page"] and x["scene"] == s["scene"] and x["prompt"] and x["prompt"] != s["prompt"] and x["prompt"] not in others:
                 others.append(x["prompt"])
         text = [s["prompt"] or "（何を描くかが書いていない）"]
         if others:
@@ -143,6 +143,7 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
             text.append(_character_words(chars))
         placed = next((q for e in EXTS if (q := deck.root / "assets" / "gen" / f"{s['page']}-{s['slot']}{e}").is_file()), None)
         origin = "own" if s["own"] else "placed" if placed else "generated"
+        own = _own(deck.root, p.file, s["src"]) if s["own"] else None
         path = placed or area / f"gen-{key}.png"
         other = False
         if origin == "generated" and path.is_file():
@@ -150,9 +151,18 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
                 other = json.loads(path.with_suffix(".json").read_text(encoding="utf-8")).get("style") not in (None, stamp)
             except (OSError, ValueError):
                 pass
-        out.append({**s, "no": p.no, "origin": origin, "key": key, "path": None if s["own"] else str(path), "exists": s["own"] or path.is_file(),
-                    "shape": shape, "text": "\n".join(text), "characters": chars, "style": stamp, "other_style": other and not s["look"]})
+        out.append({**s, "no": p.no, "origin": origin, "key": key, "path": (str(own) if own else None) if s["own"] else str(path), "exists": s["own"] or path.is_file(),
+                    "shape": shape, "text": "\n".join(text), "characters": chars, "style": stamp, "other_style": other})
     return out
+
+
+def _own(root: Path, page: Path | None, src: str) -> Path | None:
+    """持ち込みの絵の場所（画風の見本に添えるため）。資料の中の画像だけ。"""
+    for base in (page.parent if page else root, root):
+        q = (base / src.split("?")[0].split("#")[0]).resolve()
+        if q.is_relative_to(root.resolve()) and q.suffix.lower() in EXTS and q.is_file():
+            return q
+    return None
 
 
 def cut_clear(path: Path, role: str) -> None:
@@ -182,7 +192,14 @@ def find(deck, taste: T.Taste) -> list[dict]:
         return []
     job, _ = R.job_of(deck, taste, slots_only=True)
     job["faces"] = []        # 枠の大きさを見るだけ
-    return slots_of(deck, taste, R.run(job)["slots"])
+    got = R.run(job)
+    slots = slots_of(deck, taste, got["slots"])
+    wrong = {p["id"] for p in got["pages"] if any(f["rule"] == "slot" for f in p["findings"])}      # 枠の書き方の誤りは、直るまで描かない
+    for s in slots:
+        s["wrong"] = s["page"] in wrong
+    if any(s["origin"] == "generated" and s["exists"] for s in slots):
+        K.area(SKILL, PL.load_config(SKILL), deck.root)       # 使った時刻を書く（キャッシュの掃除で、使っている資料の絵を消さない）
+    return slots
 
 
 def gen_map(slots: list[dict]) -> dict:
@@ -260,38 +277,42 @@ def _keep(dest: Path) -> Path | None:
 
 
 def leads(slots: list[dict]) -> dict:
-    """場面の名前 → 画風の見本にする絵（背景。無ければ最初の枠）。"""
+    """(ページ, 場面の名前) → 画風の見本にする絵。そのページの背景 → 資料の中の同じ場面の背景 → 最初の枠。"""
     out = {}
-    for s in slots:
-        if s["scene"] and s["path"] and (s["scene"] not in out or (s["role"] == "background" and out[s["scene"]]["role"] != "background")):
-            out[s["scene"]] = s
-    return {k: v["path"] for k, v in out.items()}
+    for page, scene in {(s["page"], s["scene"]) for s in slots if s["scene"]}:
+        same = [s for s in slots if s["scene"] == scene and s["path"]]
+        if same:
+            out[(page, scene)] = min(same, key=lambda s: (s["role"] != "background", s["page"] != page))["path"]
+    return out
 
 
 def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1, restyle: bool = False) -> tuple[int, int]:
     """まだ絵の無い生成の枠を描く。(rc, 描いた数)。同じ指示の枠は 1 枚だけ描いて使い回す。"""
     todo, seen, lead = [], set(), leads(slots)
     for s in slots:
-        if s["origin"] == "generated" and (not s["exists"] or (restyle and s["other_style"])) and s["key"] not in seen:
+        if s["origin"] == "generated" and not s["wrong"] and (not s["exists"] or (restyle and s["other_style"])) and s["key"] not in seen:
             if not s["prompt"]:
                 log(f"NG: {s['page']} の {s['slot']}: data-gen に何を描くかが書いていない")
                 return 2, 0
             seen.add(s["key"])
             todo.append({"slot": s, "text": s["text"], "refs": [Path(c["path"]) for c in s["characters"]], "dest": s["path"],
-                         "lead": lead.get(s["scene"]) if lead.get(s["scene"]) != s["path"] else None})
+                         "lead": next((x for x in [lead.get((s["page"], s["scene"]))] if x != s["path"]), None)})
     if slots:
         log(f"絵の枠 {len(slots)}（描く {len(todo)}）")
     old = sum(s["other_style"] for s in slots)
     if old and not restyle:
         log(f"情報: {old} 枚は、別のテイストのときに描いた絵のまま（画風もそろえて描き直すなら fill --restyle）")
+    wrong = sorted({s["page"] for s in slots if s["wrong"]})
+    if wrong:
+        log(f"NG: 絵の枠の書き方に誤りがあるページは描かない: {'・'.join(wrong)}（check で見る）")
     if not todo:
-        return 0, 0
+        return (2 if wrong else 0), 0
     for j in todo:
         _keep(Path(j["dest"]))
     rc, n = _draw(deck, todo, parallel, retries)
     for s in slots:
         s["exists"] = s["exists"] or bool(s["path"] and Path(s["path"]).is_file())
-    return rc, n
+    return rc or (2 if wrong else 0), n
 
 
 def pick(deck, slots: list[dict], page: str, slot: str | None) -> dict:
@@ -338,7 +359,7 @@ def revise(deck, slots: list[dict], s: dict, note: str, *, remake: bool, attach:
     text = "\n".join([s["text"], "", LEADS[how], *(["渡された画像の役割: " + "。".join(roles) + "。"] if roles else []),
                       f"指示:\n{note}" if note else "文章の指示は無い。参考画像がそのまま指示である。", "指示に無い内容を足さない。"])
     log(f"{s['page']} の {s['slot']} を{'作り直す' if remake else '微修正する'}" + (f"（前の絵: {hist}）" if hist else ""))
-    lead = leads(slots).get(s["scene"]) if remake else None       # 作り直しは、同じ場面の画風にそろえる（微修正は、いまの絵が土台）
+    lead = leads(slots).get((s["page"], s["scene"])) if remake else None       # 作り直しは、同じ場面の画風にそろえる（微修正は、いまの絵が土台）
     lead = None if lead == s["path"] else lead
     rec = {"revision": {"mode": how, "note": note, "attach": [p.name for p in extra], "previous": hist.name if hist else None}}
     rc, _ = _draw(deck, [{"slot": s, "text": text, "refs": refs, "dest": str(dest), "extra": rec, "lead": lead}], 1, retries)

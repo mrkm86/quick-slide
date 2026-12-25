@@ -103,8 +103,8 @@ def cmd_build(a) -> int:
     fill_rc = 0
     if not a.no_fill:
         fill_rc, _ = I.fill(deck, slots, a.parallel, a.retries)
-        if fill_rc in (2, 4):          # 直さないと描けない。前の出力には触らない
-            return fill_rc
+        if fill_rc == 4:               # 前の出力には触らない
+            return 4
     return make(deck, taste, out, fmts, slots, fill_rc)
 
 
@@ -157,7 +157,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
     empty = [s for s in slots if not s["exists"]]
     if empty and not review:
         err(f"まだ描いていない絵が {len(empty)} 枚ある（仮の面で出した）: " + "・".join(f"{s['page']}/{s['slot']}" for s in empty[:8]))
-    return rc_of(2 if rep["errors"] else 0, 1 if failed or fill_rc or (empty and not review) else 0)
+    return rc_of(2 if rep["errors"] else 0, fill_rc, 1 if failed or (empty and not review) else 0)
 
 
 def cmd_review(a) -> int:

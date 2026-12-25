@@ -39,8 +39,9 @@ def _marks(fs: list[dict]) -> str:
     for i, f in enumerate(fs):
         if f.get("rect"):
             x, y, w, h = f["rect"]
-            x, y = max(0, min(1900, x)), max(0, min(1060, y))
-            w, h = max(12, min(1920 - x, w)), max(12, min(1080 - y, h))
+            x0, y0, x1, y1 = max(0, x), max(0, y), min(1920, x + w), min(1080, y + h)       # 舞台に見えている所だけ
+            w, h = max(12, x1 - x0), max(12, y1 - y0)
+            x, y = min(x0, 1920 - w), min(y0, 1080 - h)
             out.append(f'<i class="mark lv-{f["level"]}" data-of="{i}" style="left:{x / 19.2:.2f}%;top:{y / 10.8:.2f}%;width:{w / 19.2:.2f}%;height:{h / 10.8:.2f}%"></i>')
     return "".join(out)
 

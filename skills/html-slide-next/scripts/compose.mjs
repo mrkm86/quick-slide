@@ -116,7 +116,7 @@ export function composeInPage({ page, map, gen }) {
       el.removeAttribute("data-gen-role");
     }
     // 絵の枠
-    if (el.localName === "img" && el.hasAttribute("data-gen")) {
+    if (el.localName === "img" && (el.hasAttribute("data-gen") || el.hasAttribute("data-gen-scene"))) {      // 場面に入れた持ち込みの絵は、ほかの部品の画風の見本になる
       auto++;
       const get = (k) => (el.getAttribute(k) || "").trim();
       const slot = get("data-slot") || `image${auto}`;
@@ -126,7 +126,7 @@ export function composeInPage({ page, map, gen }) {
       el.setAttribute("data-slot", slot);
       const own = !!get("src");
       const clear = role === "object" || el.hasAttribute("data-gen-clear");
-      slots.push({ page: page.id, slot, prompt: get("data-gen"), space: get("data-space"), look: get("data-look"), aspect: get("data-aspect"), role, scene: get("data-gen-scene"), clear, own });
+      slots.push({ page: page.id, slot, prompt: get("data-gen") || (own ? get("alt") : ""), src: own ? get("src") : "", space: get("data-space"), look: get("data-look"), aspect: get("data-aspect"), role, scene: get("data-gen-scene"), clear, own });
       if (!own) {
         const g = gen && gen[`${page.id}/${slot}`];
         if (g) el.setAttribute("src", g);
