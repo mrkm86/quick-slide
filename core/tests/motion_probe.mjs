@@ -78,6 +78,21 @@ if (out.player) {
   await p.evaluate(() => { QSPlayer.go(0, 0); QSStage.play(true); });
   await wait(1500);
   out.auto = await p.evaluate(() => [QSPlayer.stop, QSStage.playing]);
+  // 自動再生の途中で検査しても、終わったら続きから進む
+  out.held = await p.evaluate(async () => { QSStage.play(false); QSPlayer.go(0, 0); QSStage.play(true); await new Promise((ok) => setTimeout(ok, 380)); await QSCheck.run(); const at = QSPlayer.stop; await new Promise((ok) => setTimeout(ok, 1300)); return [QSStage.playing, QSPlayer.stop, at]; });
+  // ボタンを押して焦点が残っても、矢印で送れる
+  await p.evaluate(() => { QSStage.play(false); QSPlayer.go(0, 0); });
+  await p.mouse.move(300, 300); await p.mouse.move(320, 320);
+  await wait(400);
+  await (await p.evaluateHandle(() => [...document.querySelectorAll(".qs-dock button")].find((e) => e.textContent === "次へ"))).click();
+  out.pressed = [await p.evaluate(() => location.hash)];
+  await p.keyboard.press("ArrowRight");
+  out.pressed.push(await p.evaluate(() => location.hash));
+  // 一覧の縮めた絵にも、隠れているページのグラデーションが出る
+  await p.keyboard.press("o");
+  const card = (await p.$$(".qs-frame"))[1], shot = await card.screenshot({ encoding: "base64" });
+  out.thumb = await p.evaluate(async (d) => { const i = new Image(); i.src = "data:image/png;base64," + d; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); const q = g.getImageData(0, 0, c.width, c.height).data; for (let k = 0; k < q.length; k += 4) if (q[k] > 180 && q[k + 1] < 30 && q[k + 2] < 30) return true; return false; }, shot);
+  await p.keyboard.press("o");
 }
 // 触れる部品は、次へ送らない
 await p.evaluate(() => { QSPlayer.go(1, 0); if (window.QSStage) QSStage.play(false); });

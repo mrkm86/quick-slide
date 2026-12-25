@@ -132,6 +132,53 @@ def t_pages_do_not_mix():
     check('id="one--g"' in t and 'id="two--g"' in t and "@keyframes two--k" in t, "id か動きの名前が分かれていない")
 
 
+def t_open_brackets():
+    """括弧・引用符の閉じ忘れは、その指定の中で閉じる。後ろの規則にも、後ろのページにも漏れない"""
+    red = "<section><style>section{background:rgb(1,2,3)} p{color:var(--bg)}</style><p>後ろのページの文</p></section>"
+    bad = [".b{width:calc(100% - 20px;}", '.b::after{content:"x', ".b{background:url(a b;}", ".b:is(.c{top:0}", ".b{top:0)]}", ".b{content:'x\\", '.b{background:url(a ")";}']
+    root = deck({k: v for i, css in enumerate(bad) for k, v in ((f"a{i}", f"<section><style>{css}</style><p class='b'>前のページの文</p></section>"), (f"b{i}", red))})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=None)
+    from PIL import Image
+    for i, css in enumerate(bad):
+        with Image.open(out / "slides" / f"slide-{i * 2 + 2:02d}.png") as im:
+            check(im.convert("RGB").getpixel((900, 700)) == (1, 2, 3), f"{css} が後ろのページの指定を消した")
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        f'import {{scopeCss}} from {json.dumps((WEB / "cssfix.mjs").as_uri())};'
+                        """console.log(scopeCss('.b{width:calc(100% - 20px;} .c{color:red}',"X",{ids:new Map(),prefix:"a--"}).css, scopeCss('.d{content:"x\\n} .e{color:red}',"X",{ids:new Map(),prefix:"a--"}).css)"""],
+                       capture_output=True, text=True, encoding="utf-8")
+    check("20px;);}" in r.stdout.replace(" ", "") and ".c{color:red;}" in r.stdout and 'content:"x"' in r.stdout and ".e{color:red;}" in r.stdout, r.stdout + r.stderr)
+
+
+def t_page_parts():
+    """<section> の外の <style> は書いた順。選択の部品の印はページごと。SVG の動きは PDF でも最後の形。影の DOM は取り除いて誤り"""
+    pick = "<section><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
+    root = deck({"order": "<style>section{background:rgb(9,9,9)}</style><style>section{background:rgb(1,2,3)}</style><section><p>順番の文</p></section>",
+                 "r1": pick, "r2": pick,
+                 "smil": '<section><svg width="1600" height="700"><rect width="1600" height="700" fill="rgb(200,0,0)" opacity="0"><animate attributeName="opacity" from="0" to="1" dur="20s" fill="freeze"/></rect></svg></section>',
+                 "shadow": '<section><h2>影</h2><div><template shadowrootmode="open"><p>隠れた字</p></template></div></section>'})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png,pdf", ok=None)
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    check(t.index("rgb(9,9,9)") < t.index("rgb(1,2,3)"), "後ろの style が前に来た")
+    check('name="r1--s"' in t and 'name="r2--s"' in t, "選択の名前がページで分かれていない")
+    check("隠れた字" not in t and "script" in rules(inspect(root, rc=2), "shadow"), "影の DOM を通した")
+    raw = (out / "deck.pdf").read_bytes()
+    import zlib
+    page = b"".join(zlib.decompress(s) for s in _streams(raw))
+    check(re.search(rb"\.78\d* 0 0 rg", page) is not None, "SVG の動きで現れる図が PDF に無い")
+
+
+def _streams(raw):
+    import zlib
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.S):
+        try:
+            zlib.decompress(m[1])
+        except zlib.error:
+            continue
+        yield m[1]
+
+
 def t_names_are_per_page():
     """字体・変数・動きの名前はページごとに分ける（style 属性からも引ける）。一番外の section の id も引ける"""
     root = deck({"one": '<section id="me"><style>@font-face{font-family:"My Face";src:url(../assets/f.ttf)} @property --deg{syntax:"<angle>";inherits:false;initial-value:0deg} @keyframes k{to{--deg:9deg}}'

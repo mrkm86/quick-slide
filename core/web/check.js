@@ -404,7 +404,7 @@ function hideText() {
   }
   const css = document.createElement("style");
   css.id = "qs-hide";
-  css.textContent = "*{-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important}svg text,svg tspan,svg textPath{fill:transparent!important}[data-qs-cliptext]{background:none!important}[data-qs-outline]{stroke:transparent!important}";
+  css.textContent = "*,*::before,*::after{transition:none!important}*{-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important}svg text,svg tspan,svg textPath{fill:transparent!important}[data-qs-cliptext]{background:none!important}[data-qs-outline]{stroke:transparent!important}";
   document.head.append(css);
 }
 function restoreText() {
@@ -602,6 +602,7 @@ async function run() {
   busy = true;
   root.classList.remove("qs-print");
   root.classList.add("qs-checking");
+  document.dispatchEvent(new CustomEvent("qs:checking", { detail: true }));        // 自動再生は、測っているあいだ止まる
   const css = document.createElement("style");
   css.textContent = ".qs-checking #qs-stage{left:0!important;top:0!important;transform:none!important}.qs-checking .qs-check{display:none!important}";
   document.head.append(css);
@@ -660,6 +661,7 @@ async function run() {
     busy = false;
     HELD.forEach((k) => removeEventListener(k, hold, true));
     if (hash) dispatchEvent(new Event("hashchange"));
+    document.dispatchEvent(new CustomEvent("qs:checking", { detail: false }));
   }
   const rank = { error: 0, warn: 1, info: 2 }, n = (lv) => pages.reduce((s, p) => s + p.findings.filter((f) => f.level === lv).length, 0);
   pages.forEach((p) => { delete p.cells; p.findings.sort((a, b) => rank[a.level] - rank[b.level]); });

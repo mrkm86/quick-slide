@@ -121,9 +121,7 @@ ${safeCss(taste)}
 ${safeCss(baseCss)}
 ${job.player ? safeCss(job.player.css) : ""}
 </style>
-<style>
-${pages.map((p) => `/* ${p.id} */\n${safeCss(p.css)}`).join("\n")}
-</style>
+${pages.map((p) => `<style>\n/* ${p.id} */\n${safeCss(p.css)}\n</style>`).join("\n")}
 </head>
 <body>
 <main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}${job.player && !forRender ? ` data-player="${esc(JSON.stringify(job.player.config))}"` : ""}>
@@ -194,14 +192,16 @@ try {
       await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
     });
   };
-  const show = (i, stop = null) => view.evaluate(async (k, stop) => {      // stop を省けば、最後の段
-    document.querySelectorAll(".qs-page").forEach((p, n) => p.classList.toggle("qs-on", n === k));
-    QSMotion.apply(document.querySelector(".qs-page.qs-on"), stop);
-    // 動きは最終の形に固定する（終わりの無い動きは外す）
+  /** 動きは最終の形に固定する（終わりの無い動きは外す）。画像にも PDF にも同じものを使う。 */
+  const settle = () => view.evaluate(async () => {
     for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
     document.querySelectorAll("svg").forEach((s) => { try { s.setCurrentTime(1e4); s.pauseAnimations(); } catch { /* 動きの無い SVG */ } });
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-  }, i, stop);
+  });
+  const show = (i, stop = null) => view.evaluate(async (k, stop) => {      // stop を省けば、最後の段
+    document.querySelectorAll(".qs-page").forEach((p, n) => p.classList.toggle("qs-on", n === k));
+    QSMotion.apply(document.querySelector(".qs-page.qs-on"), stop);
+  }, i, stop).then(settle);
   const shoot = async () => `data:image/png;base64,${await view.screenshot({ type: "png", encoding: "base64" })}`;
 
   // 1 回目: 枠の無い地を見て、フッタ・ページ番号の色とロゴの置き場を決める
@@ -326,7 +326,7 @@ try {
       process.stdout.write("@pdf\n");
       await load(documentHtml(pages, taste, decisions, true), "?print");
       await view.evaluate(() => document.querySelectorAll(".qs-page").forEach((p) => QSMotion.apply(p)));      // 字体が入ったあとの場所で、線と丸を引く
-      await view.evaluate(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } } });
+      await settle();
       await view.pdf({ path: job.out.pdf, width: "13.333in", height: "7.5in", scale: 2 / 3, printBackground: true, timeout: 180_000 });
       result.outputs.pdf = job.out.pdf;
     }
