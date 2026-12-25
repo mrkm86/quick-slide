@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""image-slide の入口。html-slide と同じ台本から、1枚ずつ画像生成で丸ごと描いた資料を作る。
+"""image-slide の入口。口は 2 つある（ADR 0040）。
+
+資料のフォルダ（deck.json。3 つのスキルで同じ形）で渡すと、芯の入口（core/slidecore/cli.py）がそのまま動く:
+    new・build・check・review・images・fill・revise --page <id> …（`image_slide.py --help` ではなく、各入口の --help を見る）
+    convert <フォルダ> --script <台本>   前の形の台本を、資料のフォルダに読み替える
+
+台本の JSON（`--script`）で渡すと、前からある口が動く（引数・出力・終了コードは変えない）:
 
     check   台本を読み、1枚ずつの描く指示（プロンプト）を組む。Codex は呼ばない（--prompts で書き出す）
     auth    Codex の認証を確かめる（deck が最初に1度だけやるのと同じもの）
@@ -594,7 +600,37 @@ FORMAT_HELP = ("作る出力を pptx,pdf,png,thumbs からカンマで選ぶ（�
                "thumbs は全ページを並べた一覧（thumbs.png）。例: --format png（ページの画像はどの指定でも残る）。html-slide と同じ口")
 
 
+def cmd_convert(argv: list[str]) -> int:
+    import convert
+    ap = argparse.ArgumentParser(prog="image_slide.py convert", description="前の形の台本を、資料のフォルダ（deck.json）に読み替える")
+    ap.add_argument("dir")
+    ap.add_argument("--script", required=True)
+    ap.add_argument("--theme", help="前の形のテーマの名前か YAML（台本の theme より優先）。資料の brand.yaml に写す")
+    ap.add_argument("--layout", action="append")
+    a = ap.parse_args(argv)
+    try:
+        root, notes = convert.convert(a.script, a.dir, theme=a.theme, layouts=a.layout)
+    except S.ScriptError as e:
+        log(f"NG: {e}")
+        return e.rc
+    for n in notes:
+        log(f"注: {n}")
+    print(root / "deck.json")
+    return 0
+
+
+def by_folder(argv: list[str]) -> bool:
+    """資料のフォルダの口か。`--script` があるか、前の口だけの入口（deck・auth）なら、前の口。"""
+    return bool(argv) and argv[0] not in ("deck", "auth", "-h", "--help") and not any(x == "--script" or x.startswith("--script=") for x in argv)
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["convert"]:
+        return cmd_convert(argv[1:])
+    if by_folder(argv):
+        from slidecore import cli
+        return cli.run("image-slide", argv)
     ap = argparse.ArgumentParser(description="image-slide — 画像生成で1枚丸ごと描く資料（html-slide と同じ台本）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

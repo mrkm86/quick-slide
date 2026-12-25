@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import cache as K
 from . import codex_run as X
+from . import modes as M
 from . import oscompat as OS
 from . import places as PL
 from . import render as R
@@ -116,6 +117,9 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
     out = []
     for s in raw_slots:
         p = pages[s["page"]]
+        if p.mode == "image":
+            out.append(_whole(deck, p, s, taste, area))
+            continue
         chars = chars_of[s["page"]] if cast.get(s["page"]) is s else []
         kind, shape = _shape(_ratio(s))
         stamp = hashlib.sha256(json.dumps([s["look"] or look, col], ensure_ascii=False).encode()).hexdigest()[:8]
@@ -152,8 +156,29 @@ def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
             except (OSError, ValueError):
                 pass
         out.append({**s, "no": p.no, "origin": origin, "key": key, "path": (str(own) if own else None) if s["own"] else str(path), "exists": s["own"] or path.is_file(),
-                    "shape": shape, "text": "\n".join(text), "characters": chars, "style": stamp, "other_style": other})
+                    "shape": shape, "text": "\n".join(text), "refs": [Path(c["path"]) for c in chars], "finish": None, "style": stamp, "other_style": other})
     return out
+
+
+def _whole(deck, page, s: dict, taste: T.Taste, area: Path) -> dict:
+    """1 枚まるごと絵のページの枠（mode: image）。注文は image-slide が作り、置き場・鍵の引き方・描き直しはほかの枠と同じ。"""
+    mod = M.image()
+    try:
+        o = mod.order(deck, page, page.draw, taste)
+    except mod.S.ScriptError as e:
+        raise DeckError(f"{page.no}枚目: {e}")
+    if len(o["refs"]) > MAX_REFS:
+        raise DeckError(f"{page.no}枚目: 1 枚絵に添える画像は {MAX_REFS} 枚まで（いま {len(o['refs'])} 枚）")
+    placed = next((q for e in EXTS if (q := deck.root / "assets" / "gen" / f"{s['page']}-{s['slot']}{e}").is_file()), None)
+    path = placed or area / f"gen-{o['key']}.png"
+    other = False
+    if not placed and path.is_file():
+        try:
+            other = json.loads(path.with_suffix(".json").read_text(encoding="utf-8")).get("style") not in (None, o["style"])
+        except (OSError, ValueError):
+            pass
+    return {**s, "no": page.no, "origin": "placed" if placed else "generated", "path": str(path), "exists": path.is_file(), "shape": _shape(16 / 9)[1],
+            "key": o["key"], "text": o["text"], "refs": o["refs"], "finish": o["finish"], "style": o["style"], "other_style": other}
 
 
 def _own(root: Path, page: Path | None, src: str) -> Path | None:
@@ -210,7 +235,7 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
     """jobs（{slot, text, refs, dest, extra}）を並列に描く。(rc, 描けた数)。認証はここで 1 度だけ。"""
     cfg = PL.load_config(SKILL)
     try:
-        cli = X.find_cli(cfg)
+        cli = X.find_cli(cfg, ("SLIDE_CODEX", "HTML_SLIDE_CODEX"))
         auth = X.check_auth(cli, log=log)
     except X.CodexError as e:
         log(f"NG: {e.detail}")
@@ -236,6 +261,8 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
             except X.CodexError:
                 cand.unlink(missing_ok=True)
                 raise
+        if j["slot"]["finish"]:
+            j["slot"]["finish"](cand)
         OS.replace(cand, dest)
         meta = {**{k: j["slot"][k] for k in ("key", "page", "slot", "role", "scene", "clear", "prompt", "shape", "style")}, "text": text}
         dest.with_suffix(".json").write_text(json.dumps({**meta, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": got["seconds"], "attempts": attempt, **j.get("extra", {})},
@@ -295,7 +322,7 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
                 log(f"NG: {s['page']} の {s['slot']}: data-gen に何を描くかが書いていない")
                 return 2, 0
             seen.add(s["key"])
-            todo.append({"slot": s, "text": s["text"], "refs": [Path(c["path"]) for c in s["characters"]], "dest": s["path"],
+            todo.append({"slot": s, "text": s["text"], "refs": s["refs"], "dest": s["path"],
                          "lead": next((x for x in [lead.get((s["page"], s["scene"]))] if x != s["path"]), None)})
     if slots:
         log(f"絵の枠 {len(slots)}（描く {len(todo)}）")
@@ -343,7 +370,7 @@ def revise(deck, slots: list[dict], s: dict, note: str, *, remake: bool, attach:
         raise DeckError("直す中身が無い。--note か --attach を渡す")
     if how == "minor" and not dest.is_file():
         raise DeckError("まだ描いていないので、微修正の土台が無い。先に fill を流すか、--remake で描く")
-    refs = [Path(c["path"]) for c in s["characters"]]
+    refs = list(s["refs"])
     if len(refs) + (how == "minor") + len(extra) > MAX_REFS:
         raise DeckError(f"添える画像が多い（キャラ・土台・--attach を合わせて {MAX_REFS} 枚まで）")
     same = [f"{x['page']}/{x['slot']}" for x in slots if x["key"] == s["key"] and x is not s and x["origin"] == "generated"]
