@@ -27,6 +27,7 @@
 | `core/` | 3 つのスライドのスキルの**共通の芯**: `slidecore/`（Python。資料の読み込み・ブランドと色の導出・テイスト・絵の生成・検査・書き出し・置き場・OS の違い）、`web/`（ブラウザで動くもの。検査の本体 `check.js`）、テイスト・絵の辞書・共通の文書・検品の基準・受けた指摘（`docs/adr/0040-one-core-three-modes.md`） |
 | `skills/html-slide/` | 描き方: 1 ページ 1 ファイルの自由な HTML から PDF・画像・1 枚で完結する HTML |
 | `skills/image-slide/` | 描き方: 画像生成で 1 枚ずつ描く資料 |
+| `skills/motion-slide/` | 描き方: html-slide のページに時間の指定を足し、順を追って見せる資料。発表の部品（一覧・自動再生・台本・音）と動画の書き出し |
 | `legacy/html-slide/`・`legacy/motion-slide/` | 前の版のエンジン（編集できて動く PPTX・場面が動く HTML 1 枚）。サーバがまだ呼ぶので残してある。新しい機能は足さない |
 | `skills/quick-slide/` | 会話の入口（原稿を整えて投入し、スライドの画面の URL を返す） |
 | `skills/illust/` | 挿絵を SVG で描いて確かめ、PNG にする（エンジンからは呼ばない。サーバが呼ぶ） |
@@ -38,7 +39,7 @@
 
 ## 2. エンジンの正本はここ
 
-- `core/`・`skills/html-slide/`・`skills/image-slide/` が正本。スキルのフォルダは、ほかの環境からシンボリックリンクで使われていることがある
+- `core/`・`skills/html-slide/`・`skills/image-slide/`・`skills/motion-slide/` が正本。スキルのフォルダは、ほかの環境からシンボリックリンクで使われていることがある
 - そのため **このリポは普段 `main` を checkout したままにする。** 試しは `git worktree` で行う（ブランチを切り替えると、リンク越しに使っている側も変わる）
 - **同じ中身のプログラムを 2 か所に置かない。** 置き場・キャッシュ・Chrome の探し方・OS の違いなどは `core/slidecore/` の 1 本を読む（写しが出来たら `core/tests` が落ちる）
 - サーバがエンジンの場所を決めるのは `src/quick_slide/paths.py` の `engine_path` の 1 か所

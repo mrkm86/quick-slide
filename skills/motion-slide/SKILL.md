@@ -1,0 +1,76 @@
+---
+name: motion-slide
+description: 順を追って見せる発表の資料を作る。ページは html-slide と同じ自由な HTML で、要素に「何段目に出る・消える・強める・飛んでくる・線でつなぐ・丸で囲む・数え上げる」を属性で書き足す。クリックか自動再生で進み、一覧・話す台本・効果音・曲・全画面・動画（mp4）が付く。時間の指定を無視すれば出し切った 1 枚になるので、同じファイルから PDF・画像も出る。「動きのある資料」「順番に出したい」「クリックで進む発表」「モーションスライド」「スライドを動画に」で使う。※動かない資料は html-slide、1 枚丸ごと絵で描くのは image-slide、どれで作るか迷うとき・話しながら作るときは quick-slide。
+---
+
+# motion-slide — 順を追って見せる資料
+
+**html-slide のページに、時間を書き足したもの。** 1 回のクリックで変わるのは 1 つだけ。動きは、どこを見ればよいかを教えるために使う。
+
+> **着手前に読む**: [`references/authoring.md`](references/authoring.md)（時間の書き方と、段の割り方）・html-slide の [`authoring.md`](../html-slide/references/authoring.md)（ページの組み方。同じ決まりが全部効く）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
+> **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`dictionary.md`](../../core/references/dictionary.md)（組み見本）
+> **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
+
+## 入口
+
+すべて `python3 <このスキルのフォルダ>/scripts/motion_slide.py <入口> …`（Windows では `py -3`。引数は `--help`）。
+
+| したいこと | 入口 |
+|---|---|
+| 雛形を作る（`mode: motion` と `player` が入る） | `new <フォルダ> --title "…" [--taste …] [--brand "#1c4fd6"]` |
+| 検査だけ | `check <資料> --out <フォルダ>` |
+| 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx] [--no-fill]` |
+| 動画にする／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
+
+ほかの入口（`where`・`catalog`・`tastes`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
+
+## 資料のフォルダ
+
+html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つだけ。
+
+```json
+{
+  "title": "申請の流れを変える",
+  "mode": "motion",
+  "player": {"notes": true, "sound": true},
+  "pages": [
+    {"id": "flow", "file": "pages/01-flow.html", "title": "申請は3つの窓口を通っている",
+     "talk": ["いまの流れです。", "まず上長が見ます。", "次に経理が見ます。"]}
+  ]
+}
+```
+
+- `mode` は資料の既定。ページごとにも書ける（`"mode": "html"`・`"image"`・`"motion"`）。**動くのは 1 ページだけ、でもよい**
+- `talk` は段ごとの配列にする（最初の画面 → 1 段目 → …）。数が合わないと検査が知らせる
+- `player` は発表の部品の設定。どれも省ける
+
+| キー | 意味（既定） |
+|---|---|
+| `notes` | 話す台本を、配る 1 枚に入れて N キーで出す（`false`）。**渡した相手にも見える**ので、社外に渡す版では外す |
+| `sound` | 効果音を最初から鳴らす（`false`。画面の「音」でいつでも切り替わる） |
+| `guide` | 章・言葉・段の点・進みの線を、舞台の上下の端に出す（`true`） |
+| `autoplay`・`dur` | 開いたら自動再生（`false`）・長さの指定が無い段の長さ（4200 ミリ秒） |
+| `bgm`・`bgm_volume` | 自動再生のときに流す曲（資料のフォルダの中の mp3・m4a）と大きさ（0.55） |
+
+## 作る流れ
+
+1. **話の順を決める。** 主張の 1 文と、聞き手に見せる順（3〜5 段）をページごとに書く。段が 6 つを超えたら 2 枚に分ける
+2. **先に、止めた 1 枚を作る。** 時間を書かずに html-slide のページとして組み、`build … --no-fill` で誤りを 0 にする。出し切った形が良くない資料は、動かしても良くならない
+3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。見せたい 1 つだけを動かす
+4. **もう一度 `build`。** 消える・強める・線などのあるページは、検査が段ごとに見る。`2 段目で: …` と出たら、その段の画像 `slides/steps/slide-03-2.png` を見る
+5. **段ごとの画像を自分の目で見る。** 声を思い浮かべて、段の順に追う。見る所は 3 つ
+   - その段で、目がどこへ行くか。変わった所が 1 つに決まるか
+   - 最初の画面が空すぎないか（問いか、地図になる物が 1 つはある）
+   - 最後の段が、配れる 1 枚になっているか
+6. `deck.html` を開いて、自動再生（P）で最後まで流す。間が足りない段は `data-times` を直す
+
+## 直すとき
+
+- 「3 ページ目は順に出して」: そのページの要素に `data-step` を足し、`mode` を `motion` にする。中身の HTML は変えない
+- 「動きを無くして」: 時間の属性を消すか、`mode` を `html` にする。ページは同じ形で残る
+- 「もっとゆっくり」: `<section data-times="…">` の数を増やす
+
+## 出力
+
+html-slide と同じ（`deck.html`・`deck.pdf`・`slides/slide-NN.png`・`thumbs.png`・`deck.pptx`・`inspect.md`）。PDF・画像・PPTX は、最後の段の形。`slides/steps/` に、段ごとの画像。
+`deck.html` は、→ ← で進む・戻る／O 一覧／P 自動再生／N 話す台本／M 音／F 全画面。マウスを動かすと、同じ物が文字のボタンで出る。`#3.2` で 3 枚目の 2 段目を開く。

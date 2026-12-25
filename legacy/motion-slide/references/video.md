@@ -19,7 +19,7 @@ python3 -E …/record.py <index.html> --start 3.1 --seconds 45 --out s3.mp4     
 
 ## 仕組み
 
-`scripts/vclock.js` をページより先に差し込み、ページの時計を止める。
+`skills/motion-slide/scripts/vclock.js` をページより先に差し込み、ページの時計を止める。
 
 - `setTimeout` / `setInterval` / `requestAnimationFrame` / `performance.now` / `Date.now` を差し替える
 - CSS のトランジションとアニメーションは `document.getAnimations()` で捕まえて止め、`currentTime` を時計に合わせる

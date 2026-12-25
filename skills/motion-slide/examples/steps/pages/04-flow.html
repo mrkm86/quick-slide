@@ -1,0 +1,24 @@
+<section data-chapter="作り方" data-term="線と丸" data-times="3800,5200,5200">
+  <style>
+    .map { position: relative; flex: 1; min-height: 0; }
+    .job { position: absolute; top: 130px; width: 330px; }
+    .job b { display: block; font-size: var(--t-head); font-family: var(--font-head); }
+    .job span { font-size: var(--t-lead); color: var(--sub); }
+    .dot { width: 150px; height: 150px; border-radius: 50%; background: var(--key); color: var(--on-key); display: grid; place-items: center; font-size: var(--t-figure); font-family: var(--font-num); font-weight: var(--weight-num); margin-bottom: var(--space-2); }
+    #j1 { left: 0; } #j2 { left: 460px; } #j3 { left: 920px; } #j4 { left: 1380px; }
+    .around { position: absolute; left: 915px; top: 318px; width: 270px; height: 150px; }
+    .why { position: absolute; left: 920px; top: 590px; font-size: var(--t-head); line-height: 1.4; color: var(--accent-text); }
+  </style>
+  <h2>線でつなぐと、順番がひと目で追える</h2>
+  <div class="map" data-ordered>
+    <div class="job" id="j1"><div class="dot" id="d1">1</div><b>頼む</b><span>会話で伝える</span></div>
+    <div class="job" id="j2"><div class="dot" id="d2">2</div><b>組む</b><span>1 枚ずつ描く</span></div>
+    <div class="job" id="j3"><div class="dot" id="d3">3</div><b>見て直す</b><span>画像を目で見る</span></div>
+    <div class="job" id="j4"><div class="dot" id="d4">4</div><b>渡す</b><span>PDF か HTML 1 枚</span></div>
+    <i data-wire="1" data-from="#d1" data-to="#d2"></i>
+    <i data-wire="1" data-from="#d2" data-to="#d3" data-delay="400"></i>
+    <i data-wire="1" data-from="#d3" data-to="#d4" data-delay="800"></i>
+    <i class="around" data-ring="2"></i>
+    <p class="why" data-step="2">ここに、いちばん<br>時間を使う</p>
+  </div>
+</section>

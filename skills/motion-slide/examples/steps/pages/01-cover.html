@@ -1,0 +1,20 @@
+<section data-role="cover" data-times="3600,4200,5600">
+  <style>
+    :scope { justify-content: center; }
+    .walk { position: absolute; left: var(--pad-x); right: var(--pad-x); bottom: 250px; height: 60px; }
+    .lead { font-size: var(--t-lead); color: var(--sub); margin-top: var(--space-3); }
+    h1 { margin-bottom: 220px; }
+    .keys { position: absolute; left: var(--pad-x); bottom: 120px; display: flex; gap: var(--space-4); font-size: var(--t-body); }
+    kbd { font-family: var(--font-num); font-weight: var(--weight-num); color: var(--key-text); margin-right: 12px; }
+  </style>
+  <h1>クリックするたび、<br>話が一歩進む</h1>
+  <svg class="walk" viewBox="0 0 1680 60" role="img" aria-label="一歩ずつ右へ進む 4 つの点">
+    <line x1="0" y1="30" x2="1680" y2="30" stroke="var(--hair-color)" stroke-width="var(--line)"/>
+    <circle cx="24" cy="30" r="24" fill="var(--key)"/>
+    <g data-step="1" data-enter="fade"><line x1="48" y1="30" x2="790" y2="30" stroke="var(--key-edge)" stroke-width="var(--line-strong)"/><circle cx="820" cy="30" r="24" fill="var(--key)"/></g>
+    <g data-step="2" data-enter="fade"><line x1="844" y1="30" x2="1600" y2="30" stroke="var(--key-edge)" stroke-width="var(--line-strong)"/><circle cx="1640" cy="30" r="36" fill="var(--accent)"/></g>
+  </svg>
+  <div class="keys" data-step="2">
+    <span><kbd>→</kbd>進む</span><span><kbd>←</kbd>戻る</span><span><kbd>O</kbd>一覧</span><span><kbd>P</kbd>自動再生</span><span><kbd>N</kbd>話す台本</span><span><kbd>M</kbd>音</span>
+  </div>
+</section>

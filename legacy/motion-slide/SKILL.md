@@ -70,8 +70,8 @@ HTML 1枚を親ページの iframe（`sandbox="allow-scripts"` でよい）に�
 | `scripts/build.py` | 台本 → HTML 1枚（色は html-slide のテーマ・ロゴは config） |
 | `scripts/check.py` | 全拍の検査・拍ごとの画像・場面ごとの一覧・`inspect.md` |
 | `scripts/timeline.py` | 自動再生の時刻表（拍の切り替わりの秒） |
-| `scripts/record.py` `scripts/vclock.js` | 動画にする（ページの時計を止めて1コマずつ撮る・効果音と BGM を重ねる） |
-| `scripts/bgm/` | `midi.py`（音符を書く）・`render.swift` `render.sh`（macOS 内蔵音源で m4a に） |
+| `scripts/record.py` `skills/motion-slide/scripts/vclock.js` | 動画にする（ページの時計を止めて1コマずつ撮る・効果音と BGM を重ねる） |
+| `skills/motion-slide/scripts/bgm/` | `midi.py`（音符を書く）・`render.swift` `render.sh`（macOS 内蔵音源で m4a に） |
 | `config.example.yaml` | 機体ごとの既定（テーマ・ロゴ）。実体は `<QUICK_SLIDE_HOME>/engines/motion-slide/config.yaml`（環境変数 `MOTION_SLIDE_CONFIG` でも指せる）。出力の根っこ `out:` も書ける |
 
 ## 制約・落とし穴

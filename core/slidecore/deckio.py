@@ -4,6 +4,7 @@ deck.json:
     title（必須）・taste（同梱の名前かフォルダ。既定 quiet）・footer・page_numbers（既定 true）・watermark・
     logo・logo_white・logo_position（bottom-right 既定・bottom-left・top-right）・brand（色・ロゴ・字体。"#rrggbb"・YAML のパス・{primary, accent, …}。brands.py）・
     mode（描き方の既定。html 既定・image・motion）・draw（1 枚絵のページの {style, note, look}）・
+    player（発表の部品の {notes, sound, guide, autoplay, dur, bgm, bgm_volume}。motion のページがある資料に効く。modes.py）・
     pages（[{id, file, title, talk, mode, draw, _memo, _ok, _wish, _characters}]）
 - mode を省けば、どのスキルの入口から呼んでも html（同じ資料は同じ結果になる）。使わない方の file・draw は書いたまま残してよい（描き方を戻せる）
 - パスは deck.json のあるフォルダから。資料のフォルダの外は、ロゴ・テイスト・キャラの絵だけ指せる（ページの中の参照は中だけ）
@@ -23,7 +24,7 @@ from . import modes as M
 DEFAULT_TASTE = "quiet"
 LOGO_POSITIONS = {"bottom-right": ["bottom-right", "bottom-left"], "bottom-left": ["bottom-left", "bottom-right"],
                   "top-right": ["top-right", "bottom-right"]}
-DECK_KEYS = {"title", "taste", "footer", "page_numbers", "watermark", "logo", "logo_white", "logo_position", "brand", "mode", "draw", "pages"}
+DECK_KEYS = {"title", "taste", "footer", "page_numbers", "watermark", "logo", "logo_white", "logo_position", "brand", "mode", "draw", "player", "pages"}
 PAGE_KEYS = {"id", "file", "title", "talk", "mode", "draw"}
 ID = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?")
 
@@ -123,6 +124,13 @@ def load(path) -> Deck:
     mode = raw.get("mode", M.DEFAULT)
     if mode not in M.MODES:
         raise DeckError(f"mode は {' / '.join(M.MODES)} のどれか（{mode!r}）")
+    if raw.get("player") is not None:
+        why = M.player_errors(raw["player"])
+        if why:
+            raise DeckError(f"deck.json の {why}")
+        music = raw["player"].get("bgm")
+        if music and not ((f := (root / music).resolve()).is_relative_to(root.resolve()) and f.is_file()):
+            raise DeckError(f"deck.json の player の bgm が、資料のフォルダに無い: {music}")
     draw = raw.get("draw")
     if draw is not None and (not isinstance(draw, dict) or set(draw) - {"style", "note", "look"} or not all(isinstance(v, str) for v in draw.values())):
         raise DeckError("deck.json の draw は {style, note, look} を文字で書く（1 枚絵のページの作風）")

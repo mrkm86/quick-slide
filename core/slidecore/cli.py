@@ -91,6 +91,9 @@ def clean(out: Path) -> None:
     for p in out.glob("thumbs-[0-9][0-9].png"):
         p.unlink()
     OUT.prune_pages(out / "slides", 0)
+    if (out / "slides" / "steps").is_dir():
+        for p in (out / "slides" / "steps").glob("slide-[0-9]*-[0-9]*.png"):
+            p.unlink()
 
 
 def cmd_build(a) -> int:
@@ -269,7 +272,7 @@ def cmd_new(a) -> int:
     title = a.title or "資料の題"
     first = {"id": "cover", "title": title, **({"draw": {"words": [title], "scene": "何を、どんな様子で描くか（人・物・場所・時間・見る角度）"}} if kind == "image" else {"file": "pages/01-cover.html"}), "talk": ""}
     raw = {"title": title, **({"mode": kind} if kind != "html" else {}), "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
-           "pages": [first]}
+           **({"player": {"notes": True, "sound": True}} if kind == "motion" else {}), "pages": [first]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"雛形を作った: {root}（テイスト {taste.name}）")
     print(taste.dir / "taste.md")

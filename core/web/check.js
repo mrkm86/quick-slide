@@ -35,7 +35,8 @@ function fitWindow() {
 }
 
 // --- 測る ---------------------------------------------------------------------------------------
-function measure(L) {
+/** last=false は途中の段。文字の読みやすさ・重なり・はみ出しだけを見て、並びの警告は最後の段に任せる。 */
+function measure(L, last = true) {
   const page = document.querySelector(".qs-page.qs-on");
   const section = page.querySelector(":scope > section");
   const findings = [];
@@ -131,7 +132,7 @@ function measure(L) {
     for (let e = el; pure && e && e !== page; e = e.parentElement) { const q = st(e); if (q.opacity !== "1" || q.mixBlendMode !== "normal" || q.filter !== "none" || q.maskImage !== "none" && q.maskImage) pure = false; }
     if (svgText && s.fillOpacity !== "1") pure = false;
     runs.push({ el, block: blockOf(el), chars, box: [x0, y0, x1 - x0, y1 - y0], fs, bold: parseInt(s.fontWeight, 10) >= 600, svg: svgText, pure, fill, skew: m.skew,
-      note: !!el.closest("small,figcaption,sup,sub,rt,[data-note]"), chrome: chromeEl ? (el.closest(".qs-mark") ? "mark" : "foot") : null, text: n.data.replace(/\s+/g, " ").trim(),
+      note: !!el.closest("small,figcaption,sup,sub,rt,[data-note]"), chrome: chromeEl ? (el.closest(".qs-mark") ? "mark" : "foot") : null, text: n.data.replace(/\s+/g, " ").trim(), dim: !last && !!el.closest(".qs-dim"),
       clipText: false, family: s.fontFamily, weight: s.fontWeight });
   }
   for (const r of runs) for (let e = r.el; e && e !== page; e = e.parentElement) if (st(e).webkitBackgroundClip === "text" || st(e).backgroundClip === "text") { r.clipText = true; r.pure = false; }
@@ -325,6 +326,8 @@ function measure(L) {
 
   touch.remove();
 
+  if (last) for (const q of window.QSMotion?.problems(page) || []) add(q.level, "motion", q.el, q.detail.replace(`#${section.id.slice(2)}--`, "#"), q.fix, null);
+
   // --- 並びの警告（禁止ではない。書き手が直すかを決める） ---
   const painted = (e) => { const s = st(e); const sides = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== "none" && alpha(s[`border${k}Color`]) > 0.05); return alpha(s.backgroundColor) > 0.05 || sides.length === 4 || s.boxShadow !== "none" || (s.backgroundImage !== "none" && s.backgroundImage); };
   const htmlEls = [...section.querySelectorAll("*")].filter((e) => !isSvg(e) && !(e instanceof SVGSVGElement) && visible(e));
@@ -374,8 +377,8 @@ function measure(L) {
   return {
     findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
     said: blockTexts(),
-    steps: [...new Set([...section.querySelectorAll("[data-step]")].map((e) => parseInt(e.getAttribute("data-step"), 10)).filter((v) => v > 0))].sort((a, b) => a - b),
-    runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
+    steps: window.QSMotion ? QSMotion.stops(page).slice(1) : [],
+    runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, dim: r.dim, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
   };
 }
 
@@ -414,7 +417,7 @@ async function pixels({ a, b, runs, crossings, empties, limits, never }) {
   }
 
   runs.forEach((run, ri) => {
-    if (run.chrome === "mark") return;
+    if (run.chrome === "mark" || run.dim) return;          // 途中の段で薄くした字は、読ませないために薄い
     const got = [];
     let lost = 0, seen = 0;
     const solid = run.pure ? run.fill.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v)) : null;
@@ -499,6 +502,17 @@ function judge(m, px) {
   return [...out, ...m.findings];
 }
 
+/** 途中の段の指摘のうち、最後の段に無い誤りだけを、段の番号を付けて返す。early: [{stop, findings}] */
+function stages(last, early) {
+  const key = (f) => `${f.rule}|${f.target}`, known = new Set(last.map(key)), out = [];
+  for (const { stop, findings } of early) for (const f of findings) {
+    if (f.level !== "error" || known.has(key(f))) continue;
+    known.add(key(f));
+    out.push({ ...f, stop, detail: `${stop ? `${stop} 段目` : "最初の画面"}で: ${f.detail}` });
+  }
+  return out;
+}
+
 // --- 資料全体 ---------------------------------------------------------------------------------
 const FREE = new Set(["cover", "section", "quote", "closing", "agenda"]);
 /** 見出しが主張の文になっているか（機械で分かる範囲。迷うものは主張とみなす）。 */
@@ -563,7 +577,7 @@ async function run() {
   let own = {};
   try { own = JSON.parse(stage.getAttribute("data-limits") || "{}"); } catch { /* 書き方が違えば既定のまま */ }
   const L = { ...LIMITS, ...own }, never = stage.getAttribute("data-never") || null;
-  const on = all.map((p) => p.classList.contains("qs-on")), wait = [...document.querySelectorAll(".qs-wait")], notes = [];
+  const on = all.map((p) => p.classList.contains("qs-on")), was = all.map((p) => window.QSMotion?.at(p) ?? null), notes = [];
   // 終わったら元に戻すもの: 印刷用の並び・スクロール・SVG の動きの時刻。測っているあいだは、ページ送りを受け付けない
   const print = root.classList.contains("qs-print"), scroll = [scrollX, scrollY], moves = [...document.querySelectorAll("svg")].filter((s) => !s.ownerSVGElement).map((s) => [s, s.getCurrentTime(), s.animationsPaused()]);
   const who = (a) => [a.effect?.target, a.effect?.pseudoElement || "", a.animationName || a.transitionProperty || ""], played = document.getAnimations().map((a) => [who(a), a.currentTime, a.playState]);
@@ -582,27 +596,34 @@ async function run() {
     scrollTo(0, 0);
     await document.fonts.ready;
     await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
-    wait.forEach((e) => e.classList.remove("qs-wait"));
     for (const [i, p] of all.entries()) {
       all.forEach((q) => q.classList.toggle("qs-on", q === p));
       const row = { no: i + 1, id: p.getAttribute("data-id") || String(i + 1), title: p.getAttribute("aria-label") || "", findings: [] };
       pages.push(row);
       if (!p.querySelector(":scope > section")) { row.findings.push({ level: "error", rule: "page-root", target: "", detail: "ページのいちばん外に <section> が無い", fix: "中身を 1 つの <section> で包む", rect: null, px: null }); continue; }
-      for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
-      for (const [s] of moves) if (p.contains(s)) { s.setCurrentTime(1e4); s.pauseAnimations(); }
-      await frame();
-      const m = measure(L);
-      let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
-      try {
-        const a = snap();
-        hideText();
-        let b;
-        try { b = snap(); } finally { restoreText(); }
-        px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
-      } catch (e) {
-        notes.push(`${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`);
-      }
-      Object.assign(row, { findings: judge(m, px), cells: m.cells, role: m.role, title_ok: m.titleOk });
+      const look = async (stop, last) => {
+        window.QSMotion?.apply(p, stop);
+        for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+        for (const [s] of moves) if (p.contains(s)) { s.setCurrentTime(1e4); s.pauseAnimations(); }
+        await frame();
+        const m = measure(L, last);
+        let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
+        try {
+          const a = snap();
+          hideText();
+          let b;
+          try { b = snap(); } finally { restoreText(); }
+          px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
+        } catch (e) {
+          const said = `${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`;
+          if (!notes.includes(said)) notes.push(said);
+        }
+        return { m, found: judge(m, px) };
+      };
+      const early = [], stops = window.QSMotion?.timed(p) ? QSMotion.stops(p) : [];
+      for (let k = 0; k < stops.length - 1; k++) early.push({ stop: stops[k], findings: (await look(k, false)).found });
+      const { m, found } = await look(null, true);
+      Object.assign(row, { findings: [...found, ...stages(found, early)], cells: m.cells, role: m.role, title_ok: m.titleOk });
       p.querySelectorAll("[data-qs-run],[data-qs-cliptext],[data-qs-outline]").forEach((e) => ["data-qs-run", "data-qs-cliptext", "data-qs-outline"].forEach((k) => e.removeAttribute(k)));
     }
     whole(pages);
@@ -610,7 +631,7 @@ async function run() {
     all.forEach((p) => p.classList.remove("qs-on"));
     void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは作り直される。時刻と止め方は下で戻す
     all.forEach((p, i) => p.classList.toggle("qs-on", on[i]));
-    wait.forEach((e) => e.classList.add("qs-wait"));
+    all.forEach((p, i) => { if (was[i] !== null) QSMotion.apply(p, was[i]); });
     for (const [s, t, paused] of moves) { s.setCurrentTime(t); if (!paused) s.unpauseAnimations(); }
     css.remove();
     root.classList.remove("qs-checking");
@@ -693,7 +714,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   return rep;
 }
 
-window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, claims, whole, snap, run, text, show, hide };
+window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, stages, claims, whole, snap, run, text, show, hide };
 if (typeof document !== "undefined" && document.getElementById("qs-stage")) {
   addEventListener("keydown", (e) => { if (e.shiftKey && e.key === "C" && !e.ctrlKey && !e.metaKey && !e.altKey) { if (panel) hide(); else show(); } });
   if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show());

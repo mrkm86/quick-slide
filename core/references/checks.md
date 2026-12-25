@@ -7,6 +7,8 @@
 - **警告**（rc は変わらない）: 中身に合っていれば残してよい。読んで決める
 - **情報**: 知っておくこと
 
+消える・強める・薄くする・飛ぶ・線・丸の指定があるページは、段ごとに測る。途中の段だけの誤りは `2 段目で: …` と出る（その段の画像は `slides/steps/`）。`data-step` だけのページは、全部出た形を 1 回測る。
+
 字の下限・文字の量の目安などの値はテイストの `taste.json` が持つ（quiet は本文 24px・注記 18px、pitch は 28px・20px）。
 
 ## 誤り
@@ -26,6 +28,7 @@
 | `missing-asset`・`missing-font` | 画像・字体を読めない | ファイルの場所とつづりを直す |
 | `external-ref` | 外の URL や、資料のフォルダの外を指している | `assets/` に置く |
 | `script` | スクリプト・`on…` 属性・`iframe` | 外す。順に出す動きは `data-step` |
+| `motion` | 段の番号・相手の id・現れ方・`data-times` の書き方の誤り（消えない `data-until` は警告） | 書いてあるとおりに直す。[書き方](../../skills/motion-slide/references/authoring.md) |
 | `page-root`・`page-file`・`deck`・`slot`・`characters` | ファイルや `deck.json`、絵の枠の書き方の誤り | 書いてあるとおりに直す |
 
 ## 警告

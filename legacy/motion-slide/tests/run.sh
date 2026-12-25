@@ -65,7 +65,7 @@ run "data-thumb が拍の外なら rc=2"               rc2 $PY "$SK/scripts/buil
 run "台本と同じファイルへは書かない"              rc2 $PY "$SK/scripts/build.py" "$SK/templates/deck.html" --out "$SK/templates/deck.html"
 run "時刻表: 終わりは 3.6+4.2+4.2*3+5.2+4.2+5.6+6.0 = 41.4 秒" bash -c "$PY '$SK/scripts/timeline.py' '$SK/templates/deck.html' --json | grep -q '\"end\": 41.4'"
 run "時刻表: s3 の拍2 は 7.8+17.8+4.2 = 29.8 秒から"            bash -c "$PY '$SK/scripts/timeline.py' '$SK/templates/deck.html' --json | grep -q '\"s3:2\": 29.8'"
-run "MIDI: 音符から events.json と song.mid"     bash -c "cd '$TMP' && $PY -c \"import sys; sys.path.insert(0,'$SK/scripts/bgm'); from midi import Song; s=Song(84); s.program(0,0); s.note(1,0,60,80,.5); s.drum(2,49,100); print(s.save('$TMP/bgm'))\" && head -c 4 '$TMP/bgm/song.mid' | grep -q MThd && grep -q '\"k\": \"pc\"' '$TMP/bgm/events.json'"
+run "MIDI: 音符から events.json と song.mid"     bash -c "cd '$TMP' && $PY -c \"import sys; sys.path.insert(0,'$SK/../../skills/motion-slide/scripts/bgm'); from midi import Song; s=Song(84); s.program(0,0); s.note(1,0,60,80,.5); s.drum(2,49,100); print(s.save('$TMP/bgm'))\" && head -c 4 '$TMP/bgm/song.mid' | grep -q MThd && grep -q '\"k\": \"pc\"' '$TMP/bgm/events.json'"
 if $PY -c "import playwright" 2>/dev/null; then
   run "一覧のサムネイルが場面の数（3）だけ入る"   bash -c "$PY -c \"import re,json,sys; h=open('$TMP/ok/index.html').read(); m=re.search(r'id=.ms-thumbs.>(.*?)</script>', h); d=json.loads(m.group(1)); sys.exit(0 if sorted(d)==['s1','s2','s3'] and all(v.startswith('data:image/webp') for v in d.values()) else 1)\""
   if command -v ffmpeg >/dev/null 2>&1; then   # 動画の試験は ffmpeg があるときだけ（Quick Slide の導入は ffmpeg を入れない）

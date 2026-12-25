@@ -1,0 +1,17 @@
+<section data-chapter="見せ方" data-term="段" data-times="3600,3200,3200,3800,4800">
+  <style>
+    .stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: var(--space-4); }
+    .part { border-top: var(--rule) solid var(--rule-color); padding-top: var(--space-2); min-height: 380px; }
+    .part b { display: block; font-size: var(--t-figure); font-family: var(--font-num); font-weight: var(--weight-num); color: var(--key-text); line-height: 1.2; }
+    .part strong { display: block; font-size: var(--t-head); font-family: var(--font-head); margin: var(--space-1) 0; }
+    .part span { font-size: var(--t-lead); color: var(--sub); }
+    .not { font-size: var(--t-lead); margin-bottom: 70px; }
+  </style>
+  <h2>1回のクリックで、変わるのは1つだけにする</h2>
+  <div class="stage" data-ordered>
+    <div class="part" data-step="1" data-dim="2-3"><b>1</b><strong>問いを出す</strong><span>聞き手が考える間を作る</span></div>
+    <div class="part" data-step="2" data-dim="3"><b>2</b><strong>答えを出す</strong><span>そのページの主張を 1 つ</span></div>
+    <div class="part" data-step="3"><b>3</b><strong>理由を足す</strong><span>数字か図を 1 つだけ</span></div>
+  </div>
+  <p class="not" data-step="4"><span data-strike="4">全部を一度に並べて、読ませる</span>　は、しない</p>
+</section>

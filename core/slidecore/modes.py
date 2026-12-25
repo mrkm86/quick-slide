@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import base64
 import importlib.util
 import sys
 from pathlib import Path
@@ -13,6 +14,46 @@ from pathlib import Path
 MODES = ("html", "image", "motion")
 DEFAULT = "html"
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
+
+
+PLAYER = {"notes": bool, "sound": bool, "guide": bool, "autoplay": bool, "dur": int, "bgm": str, "bgm_volume": float}
+MUSIC = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav"}
+
+
+def player_errors(raw) -> str:
+    """deck.json の `player`（発表の部品の設定）の誤り。無ければ空。"""
+    if not isinstance(raw, dict):
+        return "player は {notes, sound, guide, autoplay, dur, bgm, bgm_volume} で書く"
+    odd = sorted(set(raw) - set(PLAYER))
+    if odd:
+        return f"player に知らないキー: {', '.join(odd)}（使えるのは {'・'.join(PLAYER)}）"
+    for k, v in raw.items():
+        want = PLAYER[k]
+        if want is bool and not isinstance(v, bool):
+            return f"player の {k} は true か false で書く"
+        if want is int and (isinstance(v, bool) or not isinstance(v, int) or v < 200):
+            return f"player の {k} はミリ秒（200 以上の整数）で書く"
+        if want is float and (isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
+            return f"player の {k} は 0 から 1 の数で書く"
+        if want is str and (not isinstance(v, str) or Path(v).suffix.lower() not in MUSIC):
+            return f"player の {k} は音のファイル（{'・'.join(MUSIC)}）のパスで書く"
+    return ""
+
+
+def player(deck) -> dict | None:
+    """発表の部品（motion-slide の player/）。motion のページがあるか、deck.json に player を書いた資料だけに入れる。"""
+    raw = deck.raw.get("player")
+    if raw is None and not any(p.mode == "motion" for p in deck.pages):
+        return None
+    raw = raw or {}
+    here = SKILLS / "motion-slide" / "player"
+    config = {k: v for k, v in raw.items() if k not in ("notes", "bgm")}
+    if raw.get("notes"):                                     # 話す台本は、書いたときだけ配る 1 枚に入れる
+        config["notes"] = [p.talks for p in deck.pages]
+    if raw.get("bgm"):
+        f = (deck.root / raw["bgm"]).resolve()
+        config["bgm"] = f"data:{MUSIC[f.suffix.lower()]};base64,{base64.b64encode(f.read_bytes()).decode()}"
+    return {"js": (here / "player.js").read_text(encoding="utf-8"), "css": (here / "player.css").read_text(encoding="utf-8"), "config": config}
 
 
 def image():

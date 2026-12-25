@@ -1,0 +1,120 @@
+"""自動再生を動画（mp4）にする。`motion_slide.py video` の中身。
+
+    python3 motion_slide.py video <build した deck.html（か資料のフォルダ）> [--out <mp4>] [--fps 30] [--from 3.1] [--seconds N] [--no-sound] [--times]
+
+- 長さは、`--from` の段から終わりまで（`<section>` の data-times。無ければ語りの字数）＋ 1.5 秒
+- `--from 3.1` は 3 枚目の 1 段目（最初の画面が 0。画面の #3.1 と同じ数え方）
+- 効果音は deck.json の player.sound、曲は player.bgm に従う。どちらも `--no-sound` で外せる
+- `--times` は、撮らずに時刻表だけを出す（曲の山を段に合わせるとき）
+終了コード: 0=成功 / 1=撮れなかった / 2=引数の誤り / 4=ffmpeg・Chrome が無い
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from slidecore import browser as B
+from slidecore import deckio as D
+from slidecore import modes as M
+from slidecore import places as PL
+from slidecore import render as R
+
+HERE = Path(__file__).resolve().parent
+
+
+def err(s: str) -> None:
+    print(s, file=sys.stderr)
+
+
+def source(arg: str) -> Path:
+    p = Path(arg).expanduser().resolve()
+    if p.is_file() and p.suffix == ".html":
+        return p
+    root = D.deck_file(arg).parent
+    made = PL.out_root("slide", PL.load_config("slide")) / root.name / "deck.html"
+    if not made.is_file():
+        raise D.DeckError(f"まだ書き出していない: {made}。先に build を流すか、書き出した deck.html を渡す")
+    return made
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="motion_slide.py video", description="自動再生を動画（mp4）にする")
+    ap.add_argument("deck", help="build した deck.html か、資料のフォルダ")
+    ap.add_argument("--out")
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--crf", type=int, default=18)
+    ap.add_argument("--from", dest="start", default="1.0")
+    ap.add_argument("--seconds", type=float)
+    ap.add_argument("--no-sound", action="store_true")
+    ap.add_argument("--times", action="store_true")
+    a = ap.parse_args(argv)
+    m = re.fullmatch(r"(\d+)(?:\.(\d+))?", a.start)
+    if not m or int(m[1]) < 1 or not 1 <= a.fps <= 60 or (a.seconds is not None and a.seconds <= 0):
+        err("NG: --from は 枚.段（例 3.1）、--fps は 1〜60、--seconds は正の数で書く")
+        return 2
+    try:
+        src = source(a.deck)
+    except D.DeckError as e:
+        err(f"NG: {e}")
+        return 2
+    lack = R.lacking() or ("" if a.times or shutil.which("ffmpeg") else "ffmpeg が無い")
+    if lack:
+        err(f"NG: {lack}")
+        return 4
+    out = Path(a.out).expanduser().resolve() if a.out else src.with_name("video.mp4")
+    node, _ = B.node(B.core_cfg())
+    with tempfile.TemporaryDirectory(prefix="slide-video-") as tmp:
+        t = Path(tmp)
+        job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
+               "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
+        (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        r = subprocess.run([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
+        if r.returncode or not (t / "result.json").is_file():
+            err("NG: 動画にできなかった")
+            return 1
+        got = json.loads((t / "result.json").read_text(encoding="utf-8"))
+        if got.get("error"):
+            err(f"NG: {got['error']}")
+            return 2
+        if a.times:
+            at = 0
+            for i, p in enumerate(got["times"], 1):
+                for k, ms in enumerate(p["times"]):
+                    print(f"{at / 1000:7.1f}  {i}.{k}  {p['title'] if k == 0 else ''}".rstrip())
+                    at += ms
+            print(f"{at / 1000:7.1f}  終わり")
+            return 0
+        inputs, mix = [], []
+        if (t / "s.wav").is_file():
+            inputs += ["-i", str(t / "s.wav")]
+            mix.append("volume=1")
+        conf = re.search(r'data-player="([^"]*)"', src.read_text(encoding="utf-8"))
+        conf = json.loads(html.unescape(conf[1])) if conf else {}
+        if conf.get("bgm") and not a.no_sound:
+            head, data = conf["bgm"].split(",", 1)
+            f = t / ("bgm" + next(s for s, mime in M.MUSIC.items() if mime in head))
+            f.write_bytes(base64.b64decode(data))
+            inputs += ["-ss", f"{got['start']:.3f}", "-i", str(f)]
+            mix.append(f"volume={float(conf.get('bgm_volume', 0.55))}")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if not inputs:
+            shutil.move(t / "v.mp4", out)
+        else:
+            chain = ";".join(f"[{i}:a]aresample=44100,{v}[a{i}]" for i, v in enumerate(mix, 1))
+            fc = f"{chain};{''.join(f'[a{i}]' for i in range(1, len(mix) + 1))}amix=inputs={len(mix)}:normalize=0:duration=longest,apad,alimiter=limit=0.95[out]"
+            r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
+                                "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")])
+            if r.returncode:
+                err("NG: 音を重ねられなかった")
+                return 1
+            shutil.move(t / "o.mp4", out)
+    print(f"{out}  {got['seconds']:.1f} 秒・{a.fps}fps・効果音 {got['sounds']}・曲 {'あり' if conf.get('bgm') and not a.no_sound else 'なし'}")
+    return 0

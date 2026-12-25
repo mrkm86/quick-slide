@@ -1,4 +1,4 @@
-// 撮るときだけ差し込む仮想の時計（record.py が使う）。タイマー・rAF・performance.now を差し替え、CSS の動き（Web Animations）を止めて時刻を手で合わせる
+// 動画に撮るときだけ差し込む仮想の時計（record.mjs と、前の版の record.py が使う）。タイマー・rAF・performance.now を差し替え、CSS の動き（Web Animations）を止めて時刻を手で合わせる
 (() => {
   let now = 0, seq = 0; const timers = new Map(), rafs = new Map(), seen = new WeakMap();
   window.setTimeout = (fn, ms = 0, ...a) => { const id = ++seq; timers.set(id, { at: now + Math.max(0, +ms || 0), fn: () => fn(...a) }); return id; };
