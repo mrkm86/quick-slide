@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import render as R
 import tastes as T
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
-RECIPES = SKILL_ROOT / "recipes"
+RECIPES = SKILL_ROOT / "dictionary"
 EXAMPLE = SKILL_ROOT / "examples" / "meeting"
 # 見本の先頭のコメントの項目名。title〜applications は動画の演出辞書（items[]）と同じ名前にして、互いの見本を読めるようにする。
 # final〜on_page は止まった紙面のための項目で、辞書の側にはまだ無い（ADR 0009）
@@ -37,17 +38,17 @@ def recipes() -> list[dict]:
 
 
 def outside(cfg: dict) -> tuple[list[dict], list[str]]:
-    """設定の recipes（フォルダか .json の並び）にある、外の見本と辞書。(見本, 読めなかったこと)。読むだけで、写さない。
+    """設定の dictionary（フォルダか .json の並び）にある、外の見本と辞書。(見本, 読めなかったこと)。読むだけで、写さない。
 
     *.html は同梱と同じ先頭のコメント、*.json は動画の演出辞書の形（{items: [{title, choose, avoid, …}]}）。
     """
     out, notes = [], []
-    places = cfg.get("recipes") or []
+    places = cfg.get("dictionary") or []
     for x in [places] if isinstance(places, str) else places:
         root = Path(str(x)).expanduser()
         files = [root] if root.is_file() else sorted([*root.glob("*.html"), *root.glob("*.json")]) if root.is_dir() else []
         if not files:
-            notes.append(f"設定の recipes に書いた所に、見本（.html・.json）が無い: {x}")
+            notes.append(f"設定の dictionary に書いた所に、見本（.html・.json）が無い: {x}")
         for f in files:
             try:
                 if f.suffix == ".html":
@@ -76,11 +77,21 @@ def recipe_deck(taste: str, root: Path, rs: list[dict] | None = None) -> D.Deck:
     pages = []
     for i, r in enumerate(recipes() if rs is None else rs, 1):
         pid = r["name"] if D.ID.fullmatch(r["name"]) and not r["from"] else f"outside-{i}"       # 外の見本は、名前が使えない字だったり同じだったりする
-        html = Path(r["file"]).read_text(encoding="utf-8")
-        (root / "pages" / f"{pid}.html").write_text(html, encoding="utf-8")
+        src = Path(r["file"])
+        html = src.read_text(encoding="utf-8")
+        file = f"pages/{pid}/page.html" if r["from"] else f"pages/{pid}.html"
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
+        (root / file).write_text(html, encoding="utf-8")
+        for ref in set(re.findall(r"""(?:src|href)\s*=\s*["']([^"'#?]+)|url\(\s*["']?([^"')#?]+)""", html)) if r["from"] else ():        # 外の見本の隣にある画像も並べる（見本のフォルダの中だけ）
+            rel = next(x for x in ref if x)
+            own = (src.parent / rel).resolve() if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|[/\\]", rel) else None
+            if own and own.is_file() and own.is_relative_to(src.parent.resolve()):
+                to = (root / file).parent / own.relative_to(src.parent.resolve())
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(own, to)
         head = re.search(r"<h[12][^>]*>(.*?)</h[12]>", html, re.S)
         title = re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", head.group(1))) if head else r["title"]
-        pages.append({"id": pid, "file": f"pages/{pid}.html", "title": title})
+        pages.append({"id": pid, "file": file, "title": title})
     (root / "deck.json").write_text(json.dumps({"title": f"組み見本（{taste}）", "taste": taste, "pages": pages}, ensure_ascii=False), encoding="utf-8")
     return D.load(root)
 

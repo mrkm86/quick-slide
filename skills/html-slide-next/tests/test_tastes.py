@@ -1,12 +1,12 @@
 """テイスト（同梱・持ち込み・ブランドの上書き）・組み見本・警告の規則。"""
 import json
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
-from common import EXAMPLE, SKILL, check, cli, deck, inspect, rules, tmp
+from common import EXAMPLE, SKILL, check, cli, deck, inspect, png, rules, tmp
 
-import checks
 import gallery
 import palette as P
 import tastes as T
@@ -55,8 +55,10 @@ def t_deck_warnings():
     got = {p["id"]: rules(rep, p["id"], "warn") for p in rep["pages"]}
     check("title-not-claim" in got["b"] and not any("title-not-claim" in got[k] for k in "acd"), str(got))
     check("same-layout" in got["c"] and "same-layout" not in got["b"], str(got))
-    for t, want in (("売上は 2 割伸びた", True), ("市場の概要", False), ("スケジュール", False), ("11.5時間を会議に使う", True), ("会議を半分に", True), ("体制", False)):
-        check(checks.claims(t) == want, f"claims({t}) が {not want}")
+    says = {"売上は 2 割伸びた": True, "市場の概要": False, "スケジュール": False, "11.5時間を会議に使う": True, "会議を半分に": True, "体制": False}
+    js = "globalThis.window = globalThis; eval(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(JSON.stringify(JSON.parse(process.argv[2]).map(QSCheck.claims)))"
+    r = subprocess.run(["node", "-e", js, str(SKILL / "checks" / "check.js"), json.dumps(list(says))], capture_output=True, text=True, encoding="utf-8")
+    check(r.returncode == 0 and json.loads(r.stdout) == list(says.values()), r.stdout + r.stderr)
 
 
 def _recipes(taste):
@@ -155,6 +157,7 @@ def t_brand():
     check((t.colors["--bg"], t.colors["--key"]) == ("#1a1547", "#ffb21a") and "pen・sky" in str(t.notes) and "知らないキーがある: odd" in str(t.notes), str((t.colors, t.notes)))
     t = T.load("pitch", root, {"primary": "#1a1547", "accent": "#ffb21a", "primary_ground": False})
     check(t.colors["--bg"] != "#1a1547" and "全面を覆わない" in str(t.notes), str((t.colors, t.notes)))
+    check(T.load("quiet", root, str(SKILL / "brands" / "example.yaml")).brand.accent == "#f5a623", "見本のブランドを読めない")
     for w in ("Regular", "Bold"):
         (root / f"{w}.ttf").write_bytes(b"x")
     t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Test Face", "font_files": {"regular": "Regular.ttf"}})
@@ -230,30 +233,31 @@ def t_brand_ground_and_logo():
 def t_talk_steps():
     """語り: 文字か、段ごとの配列。配列は最初の画面＋data-step の段の数と合わせる。段ごとのまま deck-info.json に出る"""
     page = '<section><h2>順に見せて話す</h2><p data-step="1">一つ目</p><p data-step="3">二つ目</p></section>'
-    root = deck({"ok": (page, {"talk": ["始め", "", "終わり"]}), "short": (page, {"talk": ["始め", "終わり"]}), "one": (page, {"talk": "まとめて話す"}), "only": (page, {"talk": ["始めだけ"]})})
+    root = deck({"ok": (page, {"talk": ["始め", "", "終わり"]}), "short": (page, {"talk": ["始め", "終わり"]}), "one": (page, {"talk": "まとめて話す"}), "only": (page, {"talk": ["始めだけ"]}), "none": (page, {"talk": []})})
     out = tmp()
     cli("build", root, "--out", out, "--format", "png", ok=0)
     rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
-    check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one", "only")} == {"ok": False, "short": True, "one": False, "only": True}, str(rep["pages"]))
+    check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one", "only", "none")} == {"ok": False, "short": True, "one": False, "only": True, "none": True}, str(rep["pages"]))
     s = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["scenes"]
-    check([x["steps"] for x in s] == [[1, 3]] * 4 and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
+    check([x["steps"] for x in s] == [[1, 3]] * 5 and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
 
 
 def t_outside_recipes():
     """設定で指した外の見本（HTML の先頭のコメント・辞書の JSON）も一覧に出る。読めない所は警告にして続ける"""
     d = tmp()
-    (d / "mine.html").write_text("<!--\ntitle: 自作の見せ方\nchoose: 試すとき\n-->\n<section></section>", encoding="utf-8")
+    (d / "mine.html").write_text("<!--\ntitle: 自作の見せ方\nchoose: 試すとき\n-->\n<section><h2>画像がある</h2><img src=\"img/a.png\" alt=\"\"></section>", encoding="utf-8")
+    png(d / "img" / "a.png")
     (d / "note.html").write_text("<p>見本ではない</p>", encoding="utf-8")
     (d / "dict.json").write_text(json.dumps({"items": [{"id": "007", "title": "外の演出", "avoid": "急ぐとき", "motion_orders": ["線", "字"]}, {"id": "x"}]}, ensure_ascii=False), encoding="utf-8")
     (d / "broken.json").write_text("{", encoding="utf-8")
     cfg = tmp() / "config.yaml"
-    cfg.write_text(json.dumps({"recipes": [str(d), str(d / "none")]}), encoding="utf-8")
+    cfg.write_text(json.dumps({"dictionary": [str(d), str(d / "none")]}), encoding="utf-8")
     _, o, e = cli("catalog", "--text", env={"HTML_SLIDE_NEXT_CONFIG": str(cfg)}, ok=0)
     check("mine（自作の見せ方）" in o and "007（外の演出）" in o and "動き: 線・字" in o and "見本ではない" not in o, o[-600:])
     check("broken.json" in e and "none" in e, e)
     made = Path(tempfile.mkdtemp())
-    with_img = gallery.recipe_deck("quiet", made, [r for r in gallery.outside({"recipes": [str(d)]})[0] if r["file"].endswith(".html")])
-    check([p.id for p in with_img.pages] == ["outside-1"], str(with_img.pages))
+    with_img = gallery.recipe_deck("quiet", made, [r for r in gallery.outside({"dictionary": [str(d)]})[0] if r["file"].endswith(".html")])
+    check([p.id for p in with_img.pages] == ["outside-1"] and (made / "pages" / "outside-1" / "img" / "a.png").is_file(), str(with_img.pages))
 
 
 def t_lists():

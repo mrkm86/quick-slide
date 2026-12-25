@@ -125,7 +125,7 @@ def derive(exprs: dict, primary: str, accent: str | None = None, primary_ground:
             return primary if primary_ground else lch(0.2, min(C, 0.03), H)
         return lch(0.2, min(C, 0.05 if L > 0.68 else 0.08), H)
 
-    out: dict[str, str] = {}
+    out: dict[str, str] = {"--brand": primary, "--brand-accent": accent or primary}       # 渡された色そのもの（どのテイストでも変わらない）
 
     def value(x: str) -> str:
         if HEX.fullmatch(x):

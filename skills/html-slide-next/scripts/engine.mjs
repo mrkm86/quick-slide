@@ -11,8 +11,6 @@ import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import { composeInPage } from "./compose.mjs";
-import { measureInPage, hideText, restoreText } from "./measure.mjs";
-import { pixelsInPage, groundsInPage } from "./pixels.mjs";
 import { scopeCss } from "./cssfix.mjs";
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
@@ -75,7 +73,8 @@ async function dataUri(file, type, tool) {
 // --- 文書 ----------------------------------------------------------------------------------
 const player = fs.readFileSync(path.join(HERE, "../templates/player.js"), "utf8").trim();
 const baseCss = fs.readFileSync(path.join(HERE, "../templates/base.css"), "utf8");
-const playerHash = crypto.createHash("sha256").update(`\n${player}\n`).digest("base64");
+const checker = fs.readFileSync(path.join(HERE, "../checks/check.js"), "utf8").trim();        // 検査の本体。手元の検査も、これを呼ぶ
+const hashes = [player, checker].map((s) => `'sha256-${crypto.createHash("sha256").update(`\n${s}\n`).digest("base64")}'`).join(" ");
 
 function facesCss(forRender) {
   return job.faces.map((f, i) => {
@@ -104,7 +103,7 @@ function chromeHtml(p, i, d) {
 }
 
 function documentHtml(pages, taste, decisions, forRender) {
-  const csp = `default-src 'none'; img-src data:; media-src data:; font-src data:${forRender ? " " + BASE : ""}; style-src 'unsafe-inline'; script-src 'sha256-${playerHash}'; base-uri 'none'; form-action 'none'`;
+  const csp = `default-src 'none'; img-src data:; media-src data:; font-src data:${forRender ? " " + BASE : ""}; style-src 'unsafe-inline'; script-src ${hashes}; base-uri 'none'; form-action 'none'`;
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -122,11 +121,14 @@ ${pages.map((p) => `/* ${p.id} */\n${safeCss(p.css)}`).join("\n")}
 </style>
 </head>
 <body>
-<main id="qs-stage">
+<main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}>
 ${pages.map((p, i) => `<div class="qs-page" data-id="${esc(p.id)}" aria-label="${esc(p.title)}">\n${p.html}\n${chromeHtml(p, i, decisions?.[i])}</div>`).join("\n")}
 </main>
 <script>
 ${player}
+</script>
+<script>
+${checker}
 </script>
 </body>
 </html>
@@ -141,6 +143,8 @@ try {
   const tool = await browser.newPage();
   const src = fs.readFileSync(path.join(HERE, "cssfix.mjs"), "utf8").replace(/^export /gm, "");
   await tool.evaluate(`window.CSSFIX = (() => { ${src}\nreturn { scopeCss, collectNames, fixInline, fixValue, tokenize }; })()`);
+
+  await tool.evaluate(checker);
 
   // テイスト
   const tasteRefs = new Set();
@@ -240,7 +244,7 @@ try {
         cands.push({ corner, box }); rects[`logo${cands.length - 1}`] = [box[0] - 16, box[1] - 16, box[2] + 32, box[3] + 32];
         break;
       }
-      const g = await tool.evaluate(groundsInPage, { png: await shoot(), rects });
+      const g = await tool.evaluate((q) => QSCheck.grounds(q), { png: await shoot(), rects });
       const d = decisions[i];
       const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
       const lumOf = (c) => { const m = c.startsWith("#") ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) : c.match(/[\d.]+/g).map(Number); return 0.2126 * lin(m[0]) + 0.7152 * lin(m[1]) + 0.0722 * lin(m[2]); };
@@ -280,27 +284,14 @@ try {
     for (let i = 0; i < pages.length; i++) {
       await show(i);
       const rp = result.pages[i];
-      const m = await view.evaluate(measureInPage, job.limits);
+      const m = await view.evaluate((L) => QSCheck.measure(L), job.limits);
       const a = await shoot();
       if (job.out.shots) fs.writeFileSync(path.join(job.out.shots, `slide-${String(i + 1).padStart(2, "0")}.png`), Buffer.from(a.slice(22), "base64"));
-      await view.evaluate(hideText);
+      await view.evaluate(() => QSCheck.hideText());
       const b = await shoot();
-      await view.evaluate(restoreText);
-      const px = await tool.evaluate(pixelsInPage, { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits, never: job.taste.never_flood });
-      const R = (r) => m.runs[r].box.map(Math.round);
-      for (const h of px.hidden) if (!m.runs[h.run].chrome) rp.findings.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
-      for (const c of px.contrast) rp.findings.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
-      if (px.flood > 0.6) rp.findings.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
-      const by = new Map();
-      for (const c of px.crossings) { const k = `${c.run}|${c.what}`; if (!by.has(k)) by.set(k, c); }
-      const perRun = new Map();
-      for (const c of by.values()) perRun.set(c.run, [...(perRun.get(c.run) || []), c]);
-      for (const [run, cs] of perRun) {
-        const c = cs[0], q = c.char, foot = m.runs[run].chrome;
-        rp.findings.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
-          fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
-      }
-      rp.findings.push(...m.findings);
+      await view.evaluate(() => QSCheck.restoreText());
+      const px = await tool.evaluate((q) => QSCheck.pixels(q), { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits, never: job.taste.never_flood });
+      rp.findings.push(...(await tool.evaluate((m, px) => QSCheck.judge(m, px), { ...m, runs: m.runs.map((r) => ({ ...r, chars: null })) }, px)));
       Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
@@ -313,6 +304,8 @@ try {
         if (fonts.length) used.set(want, fonts.sort((x, y) => y.glyphCount - x.glyphCount).map((f) => f.familyName));
       }
     }
+    const all = await tool.evaluate((ps) => QSCheck.whole(ps), result.pages.map((p, i) => ({ ...p, title: job.pages[i].broken ? "" : job.pages[i].title })));
+    all.forEach((p, i) => { result.pages[i].findings = p.findings; });
     result.fonts = Object.fromEntries(used);
     if (job.out.pdf) {
       await load(documentHtml(pages, taste, decisions, true), "?print");

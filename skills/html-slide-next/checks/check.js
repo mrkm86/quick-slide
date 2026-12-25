@@ -1,10 +1,41 @@
-// 1 ページを測る（ADR 0003）。ブラウザの中で動く関数。今出ているページ（.qs-page.qs-on）だけを見る。
-// 座標はどれも舞台（1920×1080）の px。文字は 1 字ずつ、箱ではなく字面（インク）の枠で見る。
+// 検査の本体（ADR 0003・0010）。ブラウザの中だけで動く、自己完結の 1 ファイル。Node・puppeteer・通信は使わない。
 //
-// 返すもの: {runs, crossings, findings, images, blocks}
-//   runs      … 文字のかたまり（テキストノードごと）。chars は [x, y, w, h, 字] の列。画素の検査（pixels.mjs）が使う
-//   crossings … 図の線や塗りの縁が字面にかかる候補。画素で確かめてから誤りにする
-export function measureInPage(L) {
+// 手元では engine.mjs が headless Chrome でこれを呼ぶ。配る deck.html にも同じものが入っていて、?check（#check・Shift+C）で、
+// 開いた画面の上で検査を走らせて結果を重ねて見せる。既定では何もしない。
+//
+//   measure(L)            今出ているページ（.qs-page.qs-on）の DOM を測る。座標はどれも舞台（1920×1080）の px。文字は字面（インク）の枠で見る
+//   pixels({a, b, …})     描いた画素で確かめる。a = 普通の画面、b = 文字だけを消した画面（PNG などの data URI）
+//   judge(m, px)          測った値から、指摘の並びを作る
+//   whole(pages)          資料全体を見ないと分からない警告を、ページの findings に足す
+//   run()                 上の 4 つを、開いた画面の上で全ページに流す。画面の写しは、ページ自身を SVG に入れて作る（snap）
+//   show() / hide()       結果を画面に重ねる / しまう
+(function () {
+"use strict";
+const LIMITS = { min_text: 24, min_note: 18, max_chars: 320, safe: 40, contrast: 4.5, contrast_large: 3, large: 36, large_bold: 28, line_contrast: 1.5 };
+
+/** 画像（data URI）を 1920×1080 に描いた 2D の文脈。 */
+async function dataOf(src) {
+  const im = new Image();
+  im.src = src;
+  await im.decode();
+  const cv = document.createElement("canvas");
+  cv.width = 1920; cv.height = 1080;
+  const c = cv.getContext("2d", { willReadFrequently: true });
+  c.drawImage(im, 0, 0, 1920, 1080);
+  return c;
+}
+
+/** 窓が舞台より小さいとき、その間だけ舞台を縮めて全体を窓に入れる（elementsFromPoint は窓の中しか見ない）。 */
+function fitWindow() {
+  const stage = document.getElementById("qs-stage"), k = Math.min(1, innerWidth / 1920, innerHeight / 1080);
+  if (k === 1 || !stage) return { k: 1, back() {} };
+  stage.style.setProperty("transform-origin", "0 0", "important");
+  stage.style.setProperty("transform", `scale(${k})`, "important");
+  return { k, back() { stage.style.removeProperty("transform-origin"); stage.style.removeProperty("transform"); } };
+}
+
+// --- 測る ---------------------------------------------------------------------------------------
+function measure(L) {
   const page = document.querySelector(".qs-page.qs-on");
   const section = page.querySelector(":scope > section");
   const findings = [];
@@ -272,6 +303,7 @@ export function measureInPage(L) {
       px = c.getImageData(0, 0, cv.width, cv.height);
     }
     const flip = /^matrix\(-/.test(st(el).transform);
+    const wide = fitWindow();
     for (const run of mark) {
       if (okOverlap(run) || !hit([r.left, r.top, r.width, r.height], run.box)) continue;
       let n = 0, on = 0;
@@ -279,7 +311,7 @@ export function measureInPage(L) {
         const x = c[0] + c[2] * fx, y = c[1] + c[3] * fy; n++;
         if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
         if (px) { let u = (x - r.left) / r.width; if (flip) u = 1 - u; const i = (Math.floor(((y - r.top) / r.height) * px.height) * px.width + Math.min(px.width - 1, Math.floor(u * px.width))) * 4; if (px.data[i + 3] < 128) continue; }
-        const stack = document.elementsFromPoint(x, y), at = stack.indexOf(el), me = stack.indexOf(run.el);
+        const stack = document.elementsFromPoint(x * wide.k, y * wide.k), at = stack.indexOf(el), me = stack.indexOf(run.el);
         if (at >= 0 && me > at) continue;          // 部品のほうが手前（隠れた文字は hidden-text で見る）
         const plate = stack.slice(0, at < 0 ? 0 : at).some((e) => e instanceof HTMLElement && section.contains(e) && alpha(st(e).backgroundColor) > 0.85);
         if (!plate) on++;
@@ -288,6 +320,7 @@ export function measureInPage(L) {
       add(empty ? "warn" : "error", "part-overlap", run.el, `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
         `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
+    wide.back();
   }
 
   touch.remove();
@@ -339,7 +372,7 @@ export function measureInPage(L) {
 }
 
 /** 文字だけを消す（地の色を測るため）。影・下線・縁取りは残す。返り値は無い。戻すときは restoreText。 */
-export function hideText() {
+function hideText() {
   const page = document.querySelector(".qs-page.qs-on");
   for (const el of page.querySelectorAll("*")) {
     const s = getComputedStyle(el);
@@ -351,6 +384,264 @@ export function hideText() {
   css.textContent = "*{-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important}svg text,svg tspan,svg textPath{fill:transparent!important}[data-qs-cliptext]{background:none!important}[data-qs-outline]{stroke:transparent!important}";
   document.head.append(css);
 }
-export function restoreText() {
+function restoreText() {
   document.getElementById("qs-hide")?.remove();
 }
+
+// --- 画素で確かめる ------------------------------------------------------------------------------
+async function pixels({ a, b, runs, crossings, empties, limits, never }) {
+  const [A, B] = [await dataOf(a), await dataOf(b)].map((c) => c.getImageData(0, 0, 1920, 1080).data);
+  const lin = new Float64Array(256).map((_, i) => { const v = i / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lum = (r, g, bl) => 0.2126 * lin[r] + 0.7152 * lin[g] + 0.0722 * lin[bl];
+  const ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  const hex = (r, g, bl) => "#" + [r, g, bl].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const clip = ([x, y, w, h]) => [Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y)), Math.min(1920, Math.ceil(x + w)), Math.min(1080, Math.ceil(y + h))];
+  const inside = (c, r) => c[0] < r[0] + r[2] && c[0] + c[2] > r[0] && c[1] < r[1] + r[3] && c[1] + c[3] > r[1];
+  const out = { contrast: [], hidden: [], crossings: [], flood: 0 };
+  if (never) {                                             // 主役の色で全面を覆わない決まり: その色の画素の割合
+    const q = [1, 3, 5].map((k) => parseInt(never.slice(k, k + 2), 16));
+    let n = 0;
+    for (let i = 0; i < B.length; i += 64) if (Math.abs(B[i] - q[0]) < 4 && Math.abs(B[i + 1] - q[1]) < 4 && Math.abs(B[i + 2] - q[2]) < 4) n++;
+    out.flood = n / (B.length / 64);
+  }
+
+  runs.forEach((run, ri) => {
+    if (run.chrome === "mark") return;
+    const got = [];
+    let lost = 0, seen = 0;
+    const solid = run.pure ? run.fill.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v)) : null;
+    for (const c of run.chars) {
+      if (empties.some((r) => inside(c, r))) continue;        // まだ描いていない絵の上は測らない
+      const [x0, y0, x1, y1] = clip(c);
+      if (x1 - x0 < 1 || y1 - y0 < 1) continue;
+      seen++;
+      const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 3000)));
+      const px = [];
+      let max = 0;
+      for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
+        const i = (y * 1920 + x) * 4, d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+        if (d > max) max = d;
+        px.push([d, i]);
+      }
+      if (max < 5) { lost++; got.push({ k: 1, fg: null, bg: null }); continue; }
+      const core = px.filter((q) => q[0] >= max * 0.7);
+      let r = 0, g = 0, bl = 0;
+      for (const [, i] of core) { r += A[i]; g += A[i + 1]; bl += A[i + 2]; }
+      r = Math.round(r / core.length); g = Math.round(g / core.length); bl = Math.round(bl / core.length);
+      // 細い字は芯まで色が乗らない。指定の色がそのまま描かれていると分かるときは、指定の色で比べる
+      const near = solid && Math.max(Math.abs(solid[0] - r), Math.abs(solid[1] - g), Math.abs(solid[2] - bl)) < 90;
+      const fg = near ? solid : [r, g, bl], lf = lum(...fg);
+      const ks = core.map(([, i]) => [ratio(lf, lum(B[i], B[i + 1], B[i + 2])), i]).sort((x, y) => x[0] - y[0]);
+      const w = ks[Math.floor(ks.length * 0.2)];
+      got.push({ k: w[0], fg: hex(...fg), bg: hex(B[w[1]], B[w[1] + 1], B[w[1] + 2]) });
+    }
+    if (!seen) return;
+    if (lost === seen || (lost >= 2 && lost > seen * 0.25)) { out.hidden.push({ run: ri, lost, seen }); return; }
+    const need = run.fs >= limits.large || (run.bold && run.fs >= limits.large_bold) ? limits.contrast_large : limits.contrast;
+    got.sort((x, y) => x.k - y.k);
+    const w = got[Math.floor(got.length * 0.1)];
+    if (w.k < need - 0.05) out.contrast.push({ run: ri, ratio: +w.k.toFixed(2), need, fg: w.fg, bg: w.bg });
+  });
+
+  // 図の線・縁が、本当に字の下に見えているか（地の板で隠れている線は数えない）
+  for (const q of crossings) {
+    const [x0, y0, x1, y1] = clip(q.char);
+    const ls = [];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * 1920 + x) * 4; ls.push(lum(B[i], B[i + 1], B[i + 2])); }
+    if (!ls.length) continue;
+    ls.sort((x, y) => x - y);
+    const k = ratio(ls[Math.floor(ls.length * 0.03)], ls[Math.floor(ls.length * 0.97)]);
+    if (k >= limits.line_contrast) out.crossings.push({ ...q, ratio: +k.toFixed(2) });
+  }
+  return out;
+}
+
+/** 枠（フッタ・ページ番号・ロゴ）を置く所の地。rects の名前ごとに {dark, light, main, share}（輝度の下位・上位と、一番多い色）。 */
+async function grounds({ png, rects }) {
+  const c = await dataOf(png);
+  const lin = (i) => { const v = i / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const out = {};
+  for (const [k, [x, y, w, h]] of Object.entries(rects)) {
+    const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y)), w1 = Math.max(1, Math.min(1920 - x0, Math.ceil(w))), h1 = Math.max(1, Math.min(1080 - y0, Math.ceil(h)));
+    const d = c.getImageData(x0, y0, w1, h1).data, ls = [], n = new Map();
+    for (let i = 0; i < d.length; i += 4) { ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])); const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; n.set(key, (n.get(key) || 0) + 1); }
+    ls.sort((p, q) => p - q);
+    const top = [...n.entries()].sort((p, q) => q[1] - p[1])[0];
+    out[k] = { dark: ls[Math.floor(ls.length * 0.03)], light: ls[Math.floor(ls.length * 0.97)], main: "#" + top[0].toString(16).padStart(6, "0"), share: top[1] / ls.length };
+  }
+  return out;
+}
+
+/** 測った値と画素の結果から、指摘の並びを作る。 */
+function judge(m, px) {
+  const out = [];
+  const R = (r) => m.runs[r].box.map(Math.round);
+  for (const h of px.hidden) if (!m.runs[h.run].chrome) out.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
+  for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
+  if (px.flood > 0.6) out.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
+  const by = new Map();
+  for (const c of px.crossings) { const k = `${c.run}|${c.what}`; if (!by.has(k)) by.set(k, c); }
+  const perRun = new Map();
+  for (const c of by.values()) perRun.set(c.run, [...(perRun.get(c.run) || []), c]);
+  for (const [run, cs] of perRun) {
+    const c = cs[0], q = c.char, foot = m.runs[run].chrome;
+    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
+      fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
+  }
+  return [...out, ...m.findings];
+}
+
+// --- 資料全体 ---------------------------------------------------------------------------------
+const FREE = new Set(["cover", "section", "quote", "closing", "agenda"]);
+/** 見出しが主張の文になっているか（機械で分かる範囲。迷うものは主張とみなす）。 */
+function claims(title) {
+  const t = title.replace(/\s+/g, "").replace(/[。．.!！?？」』）)]+$/, "");
+  if (!t) return true;
+  if (/(について|とは|概要|背景|目次|まとめ|はじめに|課題|現状|目的|結果|結論|提案|効果|計画|スケジュール|体制|今後)$/.test(t) && !/[はがをもに]/.test(t.slice(0, -2))) return false;
+  if (/[ぁ-ん]$/.test(t)) return true;             // 言い切り・動詞で終わる
+  return /[はがをもへにで]/.test(t);               // 体言で終わっても、助詞があれば文とみなす
+}
+/** pages: [{title, role, title_ok, cells, findings}] */
+function whole(pages) {
+  const warn = (p, rule, target, detail, fix) => p.findings.push({ level: "warn", rule, target, detail, fix, rect: null, px: null });
+  const like = (a, b) => { let same = 0, n = 0; (a || []).forEach((v, i) => { const w = (b || [])[i]; if (v || w) { n++; if (v === w) same++; } }); return n ? same / n : 0; };
+  pages.forEach((p, i) => {
+    if (p.title && i > 0 && !FREE.has(p.role) && !p.title_ok && !claims(p.title)) warn(p, "title-not-claim", p.title, `見出し「${p.title}」が主張の文になっていない`, "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）");
+    if (i > 1 && like(p.cells, pages[i - 1].cells) >= 0.8 && like(pages[i - 1].cells, pages[i - 2].cells) >= 0.8) warn(p, "same-layout", "", "同じ組み方のページが 3 枚続いている", "中身に合わせて、見せ方（図・数字・絵・文）を変える");
+  });
+  return pages;
+}
+
+// --- 開いた画面の上で ---------------------------------------------------------------------------
+/** 今出ているページを画素にする。文書の <style> と一緒に SVG へ入れ、画像として描く（data: だけなので外へ出ない）。 */
+function snap() {
+  const page = document.querySelector(".qs-page.qs-on").cloneNode(true), style = document.createElement("style"), stage = document.createElement("div");
+  style.textContent = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n")
+    + "\n#qs-stage{position:static!important;transform:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;animation-fill-mode:both!important;transition:none!important}";
+  stage.id = "qs-stage";
+  stage.lang = document.documentElement.lang || "ja";            // 言葉の区切りの折り返しは、言語で変わる
+  stage.append(style, page);
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><foreignObject width="1920" height="1080">${new XMLSerializer().serializeToString(stage)}</foreignObject></svg>`);
+}
+const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+let busy = false;
+
+/** 全ページを検査する。{errors, warnings, pages: [{no, id, title, findings}], notes: []}。画面は元に戻す。 */
+async function run() {
+  const stage = document.getElementById("qs-stage"), all = [...document.querySelectorAll(".qs-page")], root = document.documentElement;
+  if (!stage || !all.length) throw new Error("検査できるページが無い（#qs-stage の中に .qs-page が要る）");
+  let own = {};
+  try { own = JSON.parse(stage.getAttribute("data-limits") || "{}"); } catch { /* 書き方が違えば既定のまま */ }
+  const L = { ...LIMITS, ...own }, never = stage.getAttribute("data-never") || null;
+  const on = all.map((p) => p.classList.contains("qs-on")), wait = [...document.querySelectorAll(".qs-wait")], notes = [];
+  busy = true;
+  root.classList.add("qs-checking");
+  const css = document.createElement("style");
+  css.textContent = ".qs-checking #qs-stage{left:0!important;top:0!important;transform:none!important}.qs-checking .qs-check{display:none!important}";
+  document.head.append(css);
+  const pages = [];
+  try {
+    scrollTo(0, 0);
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
+    wait.forEach((e) => e.classList.remove("qs-wait"));
+    for (const [i, p] of all.entries()) {
+      all.forEach((q) => q.classList.toggle("qs-on", q === p));
+      const row = { no: i + 1, id: p.getAttribute("data-id") || String(i + 1), title: p.getAttribute("aria-label") || "", findings: [] };
+      pages.push(row);
+      if (!p.querySelector(":scope > section")) { row.findings.push({ level: "error", rule: "page-root", target: "", detail: "ページのいちばん外に <section> が無い", fix: "中身を 1 つの <section> で包む", rect: null, px: null }); continue; }
+      for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+      await frame();
+      const m = measure(L);
+      let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
+      try {
+        const a = snap();
+        hideText();
+        let b;
+        try { b = snap(); } finally { restoreText(); }
+        px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
+      } catch (e) {
+        notes.push(`${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`);
+      }
+      Object.assign(row, { findings: judge(m, px), cells: m.cells, role: m.role, title_ok: m.titleOk });
+      p.querySelectorAll("[data-qs-run],[data-qs-cliptext],[data-qs-outline]").forEach((e) => ["data-qs-run", "data-qs-cliptext", "data-qs-outline"].forEach((k) => e.removeAttribute(k)));
+    }
+    whole(pages);
+  } finally {
+    all.forEach((p, i) => p.classList.toggle("qs-on", on[i]));
+    wait.forEach((e) => e.classList.add("qs-wait"));
+    css.remove();
+    root.classList.remove("qs-checking");
+    busy = false;
+  }
+  const rank = { error: 0, warn: 1, info: 2 }, n = (lv) => pages.reduce((s, p) => s + p.findings.filter((f) => f.level === lv).length, 0);
+  pages.forEach((p) => { delete p.cells; p.findings.sort((a, b) => rank[a.level] - rank[b.level]); });
+  return { errors: n("error"), warnings: n("warn"), pages, notes };
+}
+
+/** 結果を文字にする（会話に貼って直しを頼めるように）。 */
+function text(rep) {
+  const name = { error: "誤り", warn: "警告", info: "情報" };
+  return [`検査: 誤り ${rep.errors} 件・警告 ${rep.warnings} 件（${rep.pages.length} ページ）`,
+    ...rep.pages.flatMap((p) => p.findings.map((f) => `${name[f.level]}: ${p.no}枚目(${p.id}): [${f.rule}]${f.target ? ` ${f.target}:` : ""} ${f.detail}${f.fix ? ` → ${f.fix}` : ""}`)), ...rep.notes].join("\n");
+}
+
+let panel = null, marks = null, watch = null;
+function hide() {
+  panel?.remove(); marks?.remove(); watch?.disconnect();
+  panel = marks = watch = null;
+  document.documentElement.classList.remove("qs-check-on");
+}
+async function show() {
+  if (busy) return null;
+  hide();
+  const rep = await run(), stage = document.getElementById("qs-stage"), all = [...document.querySelectorAll(".qs-page")];
+  const make = (tag, cls, said) => { const e = document.createElement(tag); if (cls) e.className = cls; if (said !== undefined) e.textContent = said; return e; };
+  panel = make("aside", "qs-check");
+  const css = make("style");
+  css.textContent = `.qs-check-on #qs-stage{left:calc((100vw - 380px)/2)!important;transform:translate(-50%,-50%) scale(calc(var(--qs-k,1)*var(--qs-check-k,1)))!important}
+.qs-check-marks{position:absolute;inset:0;pointer-events:none;z-index:9}.qs-check-marks i{position:absolute;border:4px dashed #b26a00;border-radius:4px}.qs-check-marks i.error{border:5px solid #d0202e}
+aside.qs-check{position:fixed;right:0;top:0;bottom:0;width:380px;box-sizing:border-box;overflow:auto;padding:16px;background:#fff;color:#1d2430;font:13px/1.6 system-ui,sans-serif;border-left:1px solid #c5cad3}
+aside.qs-check *{box-sizing:border-box}aside.qs-check h2{font-size:15px;margin:0 0 8px}aside.qs-check h3{font-size:13px;margin:16px 0 4px;padding-top:8px;border-top:1px solid #dfe3ea}
+aside.qs-check button{font:inherit;padding:4px 10px;margin:0 6px 6px 0;border:1px solid #aab1be;border-radius:4px;background:#fff;color:inherit;cursor:pointer}aside.qs-check button.row{display:block;width:100%;text-align:left;border:0;border-left:4px solid #b26a00;border-radius:0;margin:6px 0;padding:2px 8px}
+aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.info{border-color:#8a93a3}aside.qs-check small{display:block;color:#55606f}aside.qs-check textarea{width:100%;height:120px;font:12px/1.5 ui-monospace,monospace}
+@media print{.qs-check,.qs-check-marks{display:none!important}}`;
+  const copy = make("textarea");
+  copy.readOnly = true; copy.value = text(rep);
+  const again = make("button", "", "もう一度"), shut = make("button", "", "閉じる");
+  again.addEventListener("click", () => show()); shut.addEventListener("click", hide);
+  panel.append(css, make("h2", "", `誤り ${rep.errors} 件・警告 ${rep.warnings} 件`), again, shut);
+  rep.pages.forEach((p, i) => {
+    if (!p.findings.length) return;
+    panel.append(make("h3", "", `${p.no}枚目 ${p.title}`));
+    for (const f of p.findings) {
+      const b = make("button", `row ${f.level}`, `${f.target ? `${f.target}: ` : ""}${f.detail}`);
+      if (f.fix) b.append(make("small", "", `→ ${f.fix}`));
+      b.addEventListener("click", () => { location.hash = `#${i + 1}`; });
+      panel.append(b);
+    }
+  });
+  rep.notes.forEach((n) => panel.append(make("small", "", n)));
+  panel.append(make("h3", "", "文字で写す"), copy);
+  for (const ev of ["click", "keydown"]) panel.addEventListener(ev, (e) => e.stopPropagation());      // ページ送りに使わせない
+  document.body.append(panel);
+  document.documentElement.classList.add("qs-check-on");
+  document.documentElement.style.setProperty("--qs-check-k", String(Math.max(0.2, (innerWidth - 380) / innerWidth)));
+  marks = make("div", "qs-check-marks");
+  stage.append(marks);
+  const draw = () => {
+    const i = all.findIndex((p) => p.classList.contains("qs-on"));
+    marks?.replaceChildren(...(rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info").map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; }));
+  };
+  watch = new MutationObserver(() => { if (!busy) draw(); });
+  all.forEach((p) => watch.observe(p, { attributes: true, attributeFilter: ["class"] }));
+  draw();
+  return rep;
+}
+
+window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, claims, whole, snap, run, text, show, hide };
+if (typeof document !== "undefined" && document.getElementById("qs-stage")) {
+  addEventListener("keydown", (e) => { if (e.shiftKey && e.key === "C" && !e.ctrlKey && !e.metaKey && !e.altKey) { if (panel) hide(); else show(); } });
+  if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show());
+}
+})();
