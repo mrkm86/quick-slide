@@ -103,6 +103,31 @@ def t_motion_every_stop():
     check(got["fly"][0] == got["fly"][1], str(got["fly"]))
 
 
+def t_motion_tempo():
+    """動きの長さと段の間は、テイストの motion で変わる。書いた長さ（data-dur・data-times・player.dur）と、語りから決まる長さは変わらない。範囲の外は rc=2"""
+    page = """<section><h2>題が決まる</h2><p id="a">元の箱</p><p data-step="1">一</p><p data-fly="2" data-from="#a">飛ぶ</p><p data-step="3" data-dur="500" data-delay="50">書いた長さ</p><p id="b" style="margin-left:900px">先</p>
+<i data-wire="4" data-from="#a" data-to="#b"></i><p><span data-count="5">1,200</span>件</p></section>"""
+    timed, spoken = page.replace("<section>", '<section data-times="700,700,700,700,700,700">'), (page, {"talk": ["あ" * 60] * 6})
+    pages = {"plain": page, "timed": timed, "spoken": spoken}
+    own = tmp() / "calm"
+    shutil.copytree(ROOT / "core" / "tastes" / "quiet", own)
+    raw = json.loads((own / "taste.json").read_text(encoding="utf-8"))
+    (own / "taste.json").write_text(json.dumps({**raw, "motion": {"move": 2, "pause": 1.5}}, ensure_ascii=False), encoding="utf-8")
+    base, calm = [probe("motion_probe.mjs", built(deck(pages, mode="motion", taste=str(t)), "--format", "png") / "deck.html", "tempo") for t in ("quiet", own)]
+    check(base["moves"] == {"1": [560], "2": [900], "3": [500], "4": [800, 160], "4wait": [0, 700], "3wait": [50]}, str(base["moves"]))
+    check(calm["moves"] == {"1": [1120], "2": [1800], "3": [500], "4": [1600, 320], "4wait": [0, 1400], "3wait": [50]}, str(calm["moves"]))
+    check(base["counted"] and not calm["counted"], f"数え上げの長さが変わらない: {base['counted']} {calm['counted']}")
+    check(base["times"] == [4200, 700, 10000] and calm["times"] == [6300, 700, 10000], f"{base['times']} {calm['times']}")
+    fixed = probe("motion_probe.mjs", built(deck({"plain": page}, mode="motion", taste=str(own), player={"dur": 3000}), "--format", "png") / "deck.html", "tempo")
+    check(fixed["times"] == [3000], str(fixed["times"]))
+    for bad in ({"move": 9}, {"pause": 0}, {"speed": 1}, {"move": True}, [1]):
+        (own / "taste.json").write_text(json.dumps({**raw, "motion": bad}, ensure_ascii=False), encoding="utf-8")
+        check("motion" in cli("check", deck({"plain": page}, taste=str(own)), ok=2)[2], f"{bad} を通した")
+    from slidecore import tastes as T
+    got = {n: T.load(n, ROOT).motion["move"] for n in T.bundled()}
+    check(got["pitch"] < got["quiet"] == 1 < got["paper"], str(got))
+
+
 def t_motion_still():
     """時間の指定を消しても、最後の段と同じ 1 枚になる（線・丸・消し線・強めるを除く）"""
     import re

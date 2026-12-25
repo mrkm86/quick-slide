@@ -92,7 +92,7 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
               "watermark": (raw.get("watermark") or "").strip(), "logo": logo}
     texts = [p.html for p in deck.pages] + [chrome["footer"], chrome["watermark"], taste.css]
     faces, notes = F.faces(taste.fonts, taste.dir, texts, cfg)
-    return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir), "never_flood": None if taste.brand.primary_ground else taste.brand.primary}, "faces": faces, "limits": taste.limits, "player": M.player(deck),
+    return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir), "motion": taste.motion, "never_flood": None if taste.brand.primary_ground else taste.brand.primary}, "faces": faces, "limits": taste.limits, "player": M.player(deck),
             "chrome": chrome, "pages": [{"id": p.id, "title": p.title, "mode": p.mode, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages],
             "gen": gen or {}, "want": {"slots_only": slots_only}, "out": out or {}, "only": only}, notes
 

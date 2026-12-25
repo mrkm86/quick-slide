@@ -34,7 +34,7 @@
 ```
 my-taste/
   taste.css    色のほかの変数（字体・字の段・余白・罫・線の太さ）
-  taste.json   colors（役割 → 式）・limits（検査の値）・fonts・image_style（絵の画風）・default_brand
+  taste.json   colors（役割 → 式）・limits（検査の値）・fonts・image_style（絵の画風）・motion（動きの調子）・default_brand
   taste.md     使う場面・図と絵の方針・しないこと
 ```
 
@@ -50,6 +50,12 @@ my-taste/
 | `pop` | その地の上でいちばん目立つ色 |
 
 `taste.css` に `--bg:#…` のように書いても、決まった色になる。読めるかを確かめて作る色（`--key-text` など）は書けない。
+
+`motion` は、動きのページの調子。`{"move": 0.7, "pause": 0.9}` のように、既定の長さに掛ける倍率（0.3〜3）を書く。省けば 1。
+
+- `move` … 1 つの動き（現れる・飛ぶ・線・数え上げ）の長さ。効果音の時刻も一緒に動く
+- `pause` … 自動再生で、1 つの段に留まる既定の長さ（4200 ミリ秒）。語りの字数から決まる長さは縮めない（読み終わる前に進まないように）
+- ページに書いた `data-dur`・`data-delay`・`data-times` と、資料の `player.dur` は、そのまま勝つ
 
 ## 字体
 

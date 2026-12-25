@@ -65,7 +65,7 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 
 - 「3 ページ目は順に出して」: そのページの要素に `data-step` を足し、`mode` を `motion` にする。中身の HTML は変えない
 - 「動きを無くして」: そのページの時間の属性を消す（`mode` は発表の部品と現れ方を決めるだけで、`html` にしても段は残る）。ページは最後の段の形で残る
-- 「もっとゆっくり」: `<section data-times="…">` の数を増やす
+- 「もっとゆっくり」: 1 ページだけなら `<section data-times="…">` の数を増やす。資料の全部なら、テイストの `motion`（[`tastes.md`](../../core/references/tastes.md)）か `player.dur`
 
 ## 出力
 
