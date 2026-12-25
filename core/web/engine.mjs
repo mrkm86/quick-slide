@@ -71,10 +71,13 @@ async function dataUri(file, type, tool) {
 }
 
 // --- 文書 ----------------------------------------------------------------------------------
+const motion = fs.readFileSync(path.join(HERE, "motion.js"), "utf8").trim();         // 段ごとの見た目。画面・検査・印刷が、同じものを使う
 const player = fs.readFileSync(path.join(HERE, "player.js"), "utf8").trim();
+const stageJs = job.player ? job.player.js.trim() : "";                              // 発表の部品（一覧・自動再生など）。motion のページがある資料だけ
 const baseCss = fs.readFileSync(path.join(HERE, "base.css"), "utf8");
 const checker = fs.readFileSync(path.join(HERE, "check.js"), "utf8").trim();        // 検査の本体。手元の検査も、これを呼ぶ
-const hashes = [player, checker].map((s) => `'sha256-${crypto.createHash("sha256").update(`\n${s}\n`).digest("base64")}'`).join(" ");
+const scripts = [motion, player, stageJs, checker].filter(Boolean);
+const hashes = scripts.map((s) => `'sha256-${crypto.createHash("sha256").update(`\n${s}\n`).digest("base64")}'`).join(" ");
 
 function facesCss(forRender) {
   return job.faces.map((f, i) => {
@@ -104,6 +107,7 @@ function chromeHtml(p, i, d) {
 
 function documentHtml(pages, taste, decisions, forRender) {
   const csp = `default-src 'none'; img-src data:; media-src data:; font-src data:${forRender ? " " + BASE : ""}; style-src 'unsafe-inline'; script-src ${hashes}; base-uri 'none'; form-action 'none'`;
+  const deckJs = scripts.filter((s) => !(forRender && s === stageJs));                // 検査と印刷には、発表の部品を置かない
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -115,21 +119,17 @@ function documentHtml(pages, taste, decisions, forRender) {
 ${safeCss(facesCss(forRender))}
 ${safeCss(taste)}
 ${safeCss(baseCss)}
+${job.player ? safeCss(job.player.css) : ""}
 </style>
 <style>
 ${pages.map((p) => `/* ${p.id} */\n${safeCss(p.css)}`).join("\n")}
 </style>
 </head>
 <body>
-<main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}>
-${pages.map((p, i) => `<div class="qs-page" data-id="${esc(p.id)}" aria-label="${esc(p.title)}">\n${p.html}\n${chromeHtml(p, i, decisions?.[i])}</div>`).join("\n")}
+<main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}${job.player && !forRender ? ` data-player="${esc(JSON.stringify(job.player.config))}"` : ""}>
+${pages.map((p, i) => `<div class="qs-page" data-id="${esc(p.id)}"${p.mode === "motion" ? ' data-mode="motion"' : ""} aria-label="${esc(p.title)}">\n${p.html}\n${chromeHtml(p, i, decisions?.[i])}</div>`).join("\n")}
 </main>
-<script>
-${player}
-</script>
-<script>
-${checker}
-</script>
+${deckJs.map((s) => `<script>\n${s}\n</script>`).join("\n")}
 </body>
 </html>
 `;
@@ -165,7 +165,7 @@ try {
     const gen = {};
     for (const s of first.slots) { const f = job.gen?.[`${s.page}/${s.slot}`]; if (f) gen[`${s.page}/${s.slot}`] = await dataUri(f, MIME[path.extname(f).toLowerCase()] || "image/png", tool); }
     const got = await tool.evaluate(composeInPage, { page: p, map, gen });
-    pages.push({ ...got, id: p.id, title: p.title });
+    pages.push({ ...got, id: p.id, title: p.title, mode: p.mode });
     result.pages.push({ id: p.id, findings: got.findings, literals: got.literals, chrome: got.chrome });
     result.slots.push(...got.slots);
   }
@@ -194,14 +194,14 @@ try {
       await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
     });
   };
-  const show = (i) => view.evaluate(async (k) => {
+  const show = (i, stop = null) => view.evaluate(async (k, stop) => {      // stop を省けば、最後の段
     document.querySelectorAll(".qs-page").forEach((p, n) => p.classList.toggle("qs-on", n === k));
-    document.querySelectorAll(".qs-wait").forEach((e) => e.classList.remove("qs-wait"));
+    QSMotion.apply(document.querySelector(".qs-page.qs-on"), stop);
     // 動きは最終の形に固定する（終わりの無い動きは外す）
     for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
     document.querySelectorAll("svg").forEach((s) => { try { s.setCurrentTime(1e4); s.pauseAnimations(); } catch { /* 動きの無い SVG */ } });
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-  }, i);
+  }, i, stop);
   const shoot = async () => `data:image/png;base64,${await view.screenshot({ type: "png", encoding: "base64" })}`;
 
   // 1 回目: 枠の無い地を見て、フッタ・ページ番号の色とロゴの置き場を決める
@@ -281,17 +281,30 @@ try {
     const cdp = await view.createCDPSession();
     await cdp.send("DOM.enable"); await cdp.send("CSS.enable");
     const used = new Map();
-    for (let i = 0; i < pages.length; i++) {
-      await show(i);
-      const rp = result.pages[i];
-      const m = await view.evaluate((L) => QSCheck.measure(L), job.limits);
+    const look = async (last) => {                         // 今の画面を 1 回検査する
+      const m = await view.evaluate((L, last) => QSCheck.measure(L, last), job.limits, last);
       const a = await shoot();
-      if (job.out.shots) fs.writeFileSync(path.join(job.out.shots, `slide-${String(i + 1).padStart(2, "0")}.png`), Buffer.from(a.slice(22), "base64"));
       await view.evaluate(() => QSCheck.hideText());
       const b = await shoot();
       await view.evaluate(() => QSCheck.restoreText());
       const px = await tool.evaluate((q) => QSCheck.pixels(q), { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits, never: job.taste.never_flood });
-      rp.findings.push(...(await tool.evaluate((m, px) => QSCheck.judge(m, px), { ...m, runs: m.runs.map((r) => ({ ...r, chars: null })) }, px)));
+      return { m, a, found: await tool.evaluate((m, px) => QSCheck.judge(m, px), { ...m, runs: m.runs.map((r) => ({ ...r, chars: null })) }, px) };
+    };
+    const save = (a, ...name) => { if (!job.out.shots) return; const f = path.join(job.out.shots, ...name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(a.slice(22), "base64")); };
+    for (let i = 0; i < pages.length; i++) {
+      const rp = result.pages[i], no = String(i + 1).padStart(2, "0"), early = [];
+      const stops = await view.evaluate((k) => { const p = document.querySelectorAll(".qs-page")[k]; return QSMotion.stops(p); }, i);
+      for (let k = 0; k < stops.length - 1; k++) {         // 途中の段
+        await show(i, k);
+        const { a, found } = await look(false);
+        save(a, "steps", `slide-${no}-${k}.png`);
+        early.push({ stop: stops[k], findings: found });
+      }
+      await show(i);
+      const { m, a, found } = await look(true);
+      save(a, `slide-${no}.png`);
+      if (stops.length > 1) save(a, "steps", `slide-${no}-${stops.length - 1}.png`);
+      rp.findings.push(...found, ...(await tool.evaluate((f, e) => QSCheck.stages(f, e), found, early)));
       Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps, said: m.said });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
@@ -309,6 +322,7 @@ try {
     result.fonts = Object.fromEntries(used);
     if (job.out.pdf) {
       await load(documentHtml(pages, taste, decisions, true), "?print");
+      await view.evaluate(() => document.querySelectorAll(".qs-page").forEach((p) => QSMotion.apply(p)));      // 字体が入ったあとの場所で、線と丸を引く
       await view.evaluate(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } } });
       await view.pdf({ path: job.out.pdf, width: "13.333in", height: "7.5in", scale: 2 / 3, printBackground: true, timeout: 180_000 });
       result.outputs.pdf = job.out.pdf;

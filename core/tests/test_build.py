@@ -110,7 +110,7 @@ def t_self_contained():
     check("data:image/png;base64," in t, "絵が埋め込まれていない")
     for bad in ("example.com", "steal()", "onclick", "file:", str(root), "qs.invalid", "https://"):
         check(bad not in t, f"{bad} が残っている")
-    check("default-src 'none'" in t and t.count("<script") == 2, "CSP か、スクリプトの数")
+    check("default-src 'none'" in t and t.count("<script") == 3, "CSP か、スクリプトの数")
     check((out / "slides" / "slide-01.png").is_file(), "誤りがあっても絵は出す")
     check(not (out / "deck.pdf").exists() and not (out / "deck.pptx").exists(), "頼んでいない出力がある")
 

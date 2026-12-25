@@ -35,11 +35,17 @@ function fitWindow() {
 }
 
 // --- 測る ---------------------------------------------------------------------------------------
-function measure(L) {
+/** 要素の番号。同じ見た目の名前（label）の別の要素を、段をまたいで見分ける。結果には残さない（whole が外す）。 */
+const refs = new WeakMap();
+let lastRef = 0;
+function ref(el) { if (!refs.has(el)) refs.set(el, ++lastRef); return refs.get(el); }
+/** last=false は途中の段。文字の読みやすさ・重なり・はみ出しだけを見て、並びの警告は最後の段に任せる。 */
+function measure(L, last = true) {
   const page = document.querySelector(".qs-page.qs-on");
   const section = page.querySelector(":scope > section");
   const findings = [];
-  const add = (level, rule, el, detail, fix, rect, px) => findings.push({ level, rule, target: label(el), detail, fix, rect: rect ? rect.map((v) => Math.round(v)) : null, px: px || null });
+  /** el は要素か、[要素, 重なった相手]。 */
+  const add = (level, rule, el, detail, fix, rect, px) => findings.push({ level, rule, target: label([el].flat()[0]), ref: [el].flat().map((e) => (e ? ref(e) : 0)).join("-"), detail, fix, rect: rect ? rect.map((v) => Math.round(v)) : null, px: px || null });
   const cs = new Map();
   const st = (el) => { let s = cs.get(el); if (!s) cs.set(el, (s = getComputedStyle(el))); return s; };
   const isSvg = (el) => el instanceof SVGElement && !(el instanceof SVGSVGElement && !el.ownerSVGElement);
@@ -131,7 +137,7 @@ function measure(L) {
     for (let e = el; pure && e && e !== page; e = e.parentElement) { const q = st(e); if (q.opacity !== "1" || q.mixBlendMode !== "normal" || q.filter !== "none" || q.maskImage !== "none" && q.maskImage) pure = false; }
     if (svgText && s.fillOpacity !== "1") pure = false;
     runs.push({ el, block: blockOf(el), chars, box: [x0, y0, x1 - x0, y1 - y0], fs, bold: parseInt(s.fontWeight, 10) >= 600, svg: svgText, pure, fill, skew: m.skew,
-      note: !!el.closest("small,figcaption,sup,sub,rt,[data-note]"), chrome: chromeEl ? (el.closest(".qs-mark") ? "mark" : "foot") : null, text: n.data.replace(/\s+/g, " ").trim(),
+      note: !!el.closest("small,figcaption,sup,sub,rt,[data-note]"), chrome: chromeEl ? (el.closest(".qs-mark") ? "mark" : "foot") : null, text: n.data.replace(/\s+/g, " ").trim(), dim: !last && !!el.closest(".qs-dim"),
       clipText: false, family: s.fontFamily, weight: s.fontWeight });
   }
   for (const r of runs) for (let e = r.el; e && e !== page; e = e.parentElement) if (st(e).webkitBackgroundClip === "text" || st(e).backgroundClip === "text") { r.clipText = true; r.pure = false; }
@@ -195,7 +201,7 @@ function measure(L) {
   function blockFirst(r) { return runs.find((q) => q.block === r.block); }
   for (const { a, b, x, y } of pairs.values()) {
     const foot = a.chrome || b.chrome, me = a.chrome ? b : a, other = a.chrome ? a : b;
-    add("error", "text-overlap", me.el, `${foot ? "フッタ・ページ番号" : `「${other.text.slice(0, 18)}」`}と横 ${Math.ceil(x)}px・縦 ${Math.ceil(y)}px 重なっている`,
+    add("error", "text-overlap", [me.el, other.el], `${foot ? "フッタ・ページ番号" : `「${other.text.slice(0, 18)}」`}と横 ${Math.ceil(x)}px・縦 ${Math.ceil(y)}px 重なっている`,
       foot ? `上へ ${Math.ceil(y) + 8}px 上げる（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome="none"）` : `縦に ${Math.ceil(y) + 8}px か、横に ${Math.ceil(x) + 8}px 離す（わざと重ねるなら data-overlap-ok）`, me.box, { x: Math.ceil(x), y: Math.ceil(y) });
   }
 
@@ -253,7 +259,7 @@ function measure(L) {
         if (score > 0 && (!worst || score > worst.score)) worst = { score, c, kind: on ? "線" : "塗りの縁" };
       }
       q.el.style.strokeWidth = old;
-      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: worst.kind, what: label(q.el), box: run.box });
+      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: worst.kind, what: label(q.el), ref: ref(q.el), box: run.box });
     }
     for (const b of boxes) {
       if (b.el.contains(run.el) || run.el.contains(b.el) || b.el.closest("[data-overlap-ok]") || (b.inline && blockOf(b.el) === run.block)) continue;
@@ -267,7 +273,7 @@ function measure(L) {
         const d = Math.max((b.bg || b.side.Left) && spanY ? cross(x, l, r) : 0, (b.bg || b.side.Right) && spanY ? cross(x + w, l, r) : 0, (b.bg || b.side.Top) && spanX ? cross(y, t, bt) : 0, (b.bg || b.side.Bottom) && spanX ? cross(y + h, t, bt) : 0);
         if (d > 2.5 && (!worst || d > worst.d)) worst = { d, c };
       }
-      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: b.img ? "絵の縁" : b.bg ? "箱の縁" : "罫", what: label(b.el), box: run.box });
+      if (worst) crossings.push({ run: runs.indexOf(run), char: worst.c.slice(0, 4), kind: b.img ? "絵の縁" : b.bg ? "箱の縁" : "罫", what: label(b.el), ref: ref(b.el), box: run.box });
     }
   }
 
@@ -317,13 +323,15 @@ function measure(L) {
         if (!plate) on++;
       }
       if (on < 2 || on / n < 0.04) continue;
-      add(empty ? "warn" : "error", "part-overlap", run.el, `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
+      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
         `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
     wide.back();
   }
 
   touch.remove();
+
+  if (last) for (const q of window.QSMotion?.problems(page) || []) add(q.level, "motion", q.el, q.detail.replace(`#${section.id.slice(2)}--`, "#"), q.fix, null);
 
   // --- 並びの警告（禁止ではない。書き手が直すかを決める） ---
   const painted = (e) => { const s = st(e); const sides = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== "none" && alpha(s[`border${k}Color`]) > 0.05); return alpha(s.backgroundColor) > 0.05 || sides.length === 4 || s.boxShadow !== "none" || (s.backgroundImage !== "none" && s.backgroundImage); };
@@ -374,8 +382,8 @@ function measure(L) {
   return {
     findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
     said: blockTexts(),
-    steps: [...new Set([...section.querySelectorAll("[data-step]")].map((e) => parseInt(e.getAttribute("data-step"), 10)).filter((v) => v > 0))].sort((a, b) => a - b),
-    runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
+    steps: window.QSMotion ? QSMotion.stops(page).slice(1) : [],
+    runs: runs.map((r) => ({ label: label(r.el), ref: ref(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, dim: r.dim, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
   };
 }
 
@@ -414,7 +422,7 @@ async function pixels({ a, b, runs, crossings, empties, limits, never }) {
   }
 
   runs.forEach((run, ri) => {
-    if (run.chrome === "mark") return;
+    if (run.chrome === "mark" || run.dim) return;          // 途中の段で薄くした字は、読ませないために薄い
     const got = [];
     let lost = 0, seen = 0;
     const solid = run.pure ? run.fill.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v)) : null;
@@ -484,19 +492,30 @@ async function grounds({ png, rects }) {
 function judge(m, px) {
   const out = [];
   const R = (r) => m.runs[r].box.map(Math.round);
-  for (const h of px.hidden) if (!m.runs[h.run].chrome) out.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
-  for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
+  for (const h of px.hidden) if (!m.runs[h.run].chrome) out.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, ref: m.runs[h.run].ref, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
+  for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, ref: m.runs[c.run].ref, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
   if (px.flood > 0.6) out.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
   const by = new Map();
-  for (const c of px.crossings) { const k = `${c.run}|${c.what}`; if (!by.has(k)) by.set(k, c); }
+  for (const c of px.crossings) { const k = `${c.run}|${c.ref}`; if (!by.has(k)) by.set(k, c); }
   const perRun = new Map();
   for (const c of by.values()) perRun.set(c.run, [...(perRun.get(c.run) || []), c]);
   for (const [run, cs] of perRun) {
     const c = cs[0], q = c.char, foot = m.runs[run].chrome;
-    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
+    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, ref: [m.runs[run].ref, ...cs.map((x) => x.ref).sort()].join("-"), detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
       fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
   }
   return [...out, ...m.findings];
+}
+
+/** 途中の段の指摘のうち、最後の段に無い誤りだけを、段の番号を付けて返す。early: [{stop, findings}] */
+function stages(last, early) {
+  const key = (f) => `${f.rule}|${f.target}|${f.ref || 0}|${f.detail.replace(/#[0-9a-f]{3,8}\b|[\d.]+/gi, "")}`, known = new Set(last.map(key)), out = [];
+  for (const { stop, findings } of early) for (const f of findings) {
+    if (f.level !== "error" || known.has(key(f))) continue;
+    known.add(key(f));
+    out.push({ ...f, stop, detail: `${stop ? `${stop} 段目` : "最初の画面"}で: ${f.detail}` });
+  }
+  return out;
 }
 
 // --- 資料全体 ---------------------------------------------------------------------------------
@@ -515,6 +534,7 @@ function whole(pages) {
   const like = (a, b) => { let same = 0, n = 0; (a || []).forEach((v, i) => { const w = (b || [])[i]; if (v || w) { n++; if (v === w) same++; } }); return n ? same / n : 0; };
   pages.forEach((p, i) => {
     if (p.title && i > 0 && !FREE.has(p.role) && !p.title_ok && !claims(p.title)) warn(p, "title-not-claim", p.title, `見出し「${p.title}」が主張の文になっていない`, "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）");
+    p.findings.forEach((f) => { delete f.ref; });
     if (i > 1 && like(p.cells, pages[i - 1].cells) >= 0.8 && like(pages[i - 1].cells, pages[i - 2].cells) >= 0.8) warn(p, "same-layout", "", "同じ組み方のページが 3 枚続いている", "中身に合わせて、見せ方（図・数字・絵・文）を変える");
   });
   return pages;
@@ -563,7 +583,7 @@ async function run() {
   let own = {};
   try { own = JSON.parse(stage.getAttribute("data-limits") || "{}"); } catch { /* 書き方が違えば既定のまま */ }
   const L = { ...LIMITS, ...own }, never = stage.getAttribute("data-never") || null;
-  const on = all.map((p) => p.classList.contains("qs-on")), wait = [...document.querySelectorAll(".qs-wait")], notes = [];
+  const on = all.map((p) => p.classList.contains("qs-on")), was = all.map((p) => window.QSMotion?.at(p) ?? null), notes = [];
   // 終わったら元に戻すもの: 印刷用の並び・スクロール・SVG の動きの時刻。測っているあいだは、ページ送りを受け付けない
   const print = root.classList.contains("qs-print"), scroll = [scrollX, scrollY], moves = [...document.querySelectorAll("svg")].filter((s) => !s.ownerSVGElement).map((s) => [s, s.getCurrentTime(), s.animationsPaused()]);
   const who = (a) => [a.effect?.target, a.effect?.pseudoElement || "", a.animationName || a.transitionProperty || ""], played = document.getAnimations().map((a) => [who(a), a.currentTime, a.playState]);
@@ -582,27 +602,34 @@ async function run() {
     scrollTo(0, 0);
     await document.fonts.ready;
     await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
-    wait.forEach((e) => e.classList.remove("qs-wait"));
     for (const [i, p] of all.entries()) {
       all.forEach((q) => q.classList.toggle("qs-on", q === p));
       const row = { no: i + 1, id: p.getAttribute("data-id") || String(i + 1), title: p.getAttribute("aria-label") || "", findings: [] };
       pages.push(row);
       if (!p.querySelector(":scope > section")) { row.findings.push({ level: "error", rule: "page-root", target: "", detail: "ページのいちばん外に <section> が無い", fix: "中身を 1 つの <section> で包む", rect: null, px: null }); continue; }
-      for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
-      for (const [s] of moves) if (p.contains(s)) { s.setCurrentTime(1e4); s.pauseAnimations(); }
-      await frame();
-      const m = measure(L);
-      let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
-      try {
-        const a = snap();
-        hideText();
-        let b;
-        try { b = snap(); } finally { restoreText(); }
-        px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
-      } catch (e) {
-        notes.push(`${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`);
-      }
-      Object.assign(row, { findings: judge(m, px), cells: m.cells, role: m.role, title_ok: m.titleOk });
+      const look = async (stop, last) => {
+        window.QSMotion?.apply(p, stop);
+        for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+        for (const [s] of moves) if (p.contains(s)) { s.setCurrentTime(1e4); s.pauseAnimations(); }
+        await frame();
+        const m = measure(L, last);
+        let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
+        try {
+          const a = snap();
+          hideText();
+          let b;
+          try { b = snap(); } finally { restoreText(); }
+          px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
+        } catch (e) {
+          const said = `${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`;
+          if (!notes.includes(said)) notes.push(said);
+        }
+        return { m, found: judge(m, px) };
+      };
+      const early = [], stops = window.QSMotion?.stops(p) || [];
+      for (let k = 0; k < stops.length - 1; k++) early.push({ stop: stops[k], findings: (await look(k, false)).found });
+      const { m, found } = await look(null, true);
+      Object.assign(row, { findings: [...found, ...stages(found, early)], cells: m.cells, role: m.role, title_ok: m.titleOk });
       p.querySelectorAll("[data-qs-run],[data-qs-cliptext],[data-qs-outline]").forEach((e) => ["data-qs-run", "data-qs-cliptext", "data-qs-outline"].forEach((k) => e.removeAttribute(k)));
     }
     whole(pages);
@@ -610,7 +637,7 @@ async function run() {
     all.forEach((p) => p.classList.remove("qs-on"));
     void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは作り直される。時刻と止め方は下で戻す
     all.forEach((p, i) => p.classList.toggle("qs-on", on[i]));
-    wait.forEach((e) => e.classList.add("qs-wait"));
+    all.forEach((p, i) => { if (was[i] !== null) QSMotion.apply(p, was[i]); });
     for (const [s, t, paused] of moves) { s.setCurrentTime(t); if (!paused) s.unpauseAnimations(); }
     css.remove();
     root.classList.remove("qs-checking");
@@ -640,6 +667,7 @@ function text(rep) {
 
 let panel = null, marks = null, watch = null;
 function hide() {
+  if (panel && document.documentElement.classList.contains("qs-print")) document.querySelectorAll(".qs-page").forEach((p) => window.QSMotion?.apply(p));      // 指摘を見るために替えた段を戻す
   panel?.remove(); marks?.forEach((m) => m.remove()); watch?.disconnect();
   panel = marks = watch = null;
   document.documentElement.classList.remove("qs-check-on");
@@ -663,13 +691,15 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   const again = make("button", "", "もう一度"), shut = make("button", "", "閉じる");
   again.addEventListener("click", () => show()); shut.addEventListener("click", hide);
   panel.append(css, make("h2", "", `誤り ${rep.errors} 件・警告 ${rep.warnings} 件`), again, shut);
+  /** その指摘の見える止まる所。段の番号の無い指摘は、最後の段で測ったもの。 */
+  const stopOf = (i, f) => { const s = window.QSMotion?.stops(all[i]) || [0]; return f.stop === undefined ? s.length - 1 : Math.max(0, s.indexOf(f.stop)); };
   rep.pages.forEach((p, i) => {
     if (!p.findings.length) return;
     panel.append(make("h3", "", `${p.no}枚目 ${p.title}`));
     for (const f of p.findings) {
       const b = make("button", `row ${f.level}`, `${f.target ? `${f.target}: ` : ""}${f.detail}`);
       if (f.fix) b.append(make("small", "", `→ ${f.fix}`));
-      b.addEventListener("click", () => { if (document.documentElement.classList.contains("qs-print")) all[i].scrollIntoView(); else location.hash = `#${i + 1}`; });
+      b.addEventListener("click", () => { const s = stopOf(i, f); if (document.documentElement.classList.contains("qs-print")) { window.QSMotion?.apply(all[i], s); marks[i].replaceChildren(...boxes(i)); all[i].scrollIntoView(); } else { location.hash = `#${i + 1}${s ? `.${s}` : ""}`; } });
       panel.append(b);
     }
   });
@@ -679,7 +709,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   document.body.append(panel);
   document.documentElement.classList.add("qs-check-on");
   document.documentElement.style.setProperty("--qs-check-k", String(Math.max(0.2, (innerWidth - 380) / innerWidth)));
-  const boxes = (i) => (rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info").map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; });
+  const boxes = (i) => (rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info" && stopOf(i, f) === (window.QSMotion?.at(all[i]) ?? 0)).map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; });
   if (document.documentElement.classList.contains("qs-print")) {      // 全ページが並ぶ表示では、ページごとに枠を置く
     marks = all.map((p, i) => { const m = make("div", "qs-check-marks"); m.append(...boxes(i)); p.append(m); return m; });
     return rep;
@@ -688,12 +718,12 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   stage.append(marks[0]);
   const draw = () => marks?.[0].replaceChildren(...boxes(all.findIndex((p) => p.classList.contains("qs-on"))));
   watch = new MutationObserver(() => { if (!busy) draw(); });
-  all.forEach((p) => watch.observe(p, { attributes: true, attributeFilter: ["class"] }));
+  all.forEach((p) => watch.observe(p, { attributes: true, attributeFilter: ["class", "data-qs-stop"] }));
   draw();
   return rep;
 }
 
-window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, claims, whole, snap, run, text, show, hide };
+window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, stages, claims, whole, snap, run, text, show, hide };
 if (typeof document !== "undefined" && document.getElementById("qs-stage")) {
   addEventListener("keydown", (e) => { if (e.shiftKey && e.key === "C" && !e.ctrlKey && !e.metaKey && !e.altKey) { if (panel) hide(); else show(); } });
   if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show());

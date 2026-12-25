@@ -8,7 +8,7 @@
 | `legacy/html-slide/themes/`（このスキルの隣） | 色の正本。build が自分の実体（`Path(__file__).resolve()`）から辿るので、リンク越しに置いても動く | build が `NG: テーマが無い` |
 | Playwright（python）＋ Chromium | build のサムネイル・check（全拍を開く）・record | check が落ちる。build はサムネイル無しで組む。tests は全拍の検査を飛ばす |
 | numpy ＋ ffmpeg | 動画にする（`scripts/record.py`・効果音を並べる） | 動画だけ作れない（rc=4） |
-| swift（macOS）＋ ffmpeg | BGM を m4a にする（`scripts/bgm/render.sh`） | BGM だけ作れない（rc=4）。**Linux では作れない** |
+| swift（macOS）＋ ffmpeg | BGM を m4a にする（`skills/motion-slide/scripts/bgm/render.sh`） | BGM だけ作れない（rc=4）。**Linux では作れない** |
 | `<QUICK_SLIDE_HOME>/engines/motion-slide/config.yaml` | テーマ・ロゴ・出力の根っこ `out:` の既定（雛形は `config.example.yaml`） | 無くても動く（ロゴ無し・default のテーマ・出力は `<QUICK_SLIDE_HOME>/engines/motion-slide/output`） |
 
 ## 置き場の決め方（html-slide と同じ）

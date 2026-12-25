@@ -61,7 +61,7 @@
 
 | 属性 | 意味 |
 |---|---|
-| `data-step="1"` | クリックで順に出す（小さい番号から。PDF・画像は全部出た形） |
+| `data-step="1"` | クリックで順に出す（小さい番号から。PDF・画像は全部出た形）。消える・強める・飛ぶ・線でつなぐは [motion-slide の書き方](../../motion-slide/references/authoring.md) |
 | `data-role="cover"`（`section`・`quote`・`closing`・`agenda`） | `<section>` に付ける。見出しが主張の文でなくてもよいページ |
 | `data-title-ok` | `<section>` に付ける。見出しの警告を外す |
 | `data-chrome="none"` | `<section>` に付ける。フッタ・ページ番号・ロゴを載せない |

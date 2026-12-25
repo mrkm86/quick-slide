@@ -3,7 +3,7 @@
     python3 -E record.py <index.html> [--out <video.mp4>] [--fps 30] [--start 1.1] [--seconds N] [--crf 18]
                          [--no-sfx] [--no-bgm] [--keep-ctrl]
 
-- 時計は scripts/vclock.js をページより先に差し込む。タイマー・rAF・performance.now を差し替え、CSS の動き（Web Animations）を
+- 時計は skills/motion-slide/scripts/vclock.js をページより先に差し込む。タイマー・rAF・performance.now を差し替え、CSS の動き（Web Animations）を
   止めて時刻を手で合わせるので、台本を変えずにコマ落ちなく撮れる（Chrome の仮想時間は CSS の動きに効かなかった・ADR 0002）
 - 撮る長さは既定で、--start の拍から終わりまで（自動再生の時刻表）＋ 1.5 秒
 - 効果音はページが鳴らした音の記録（MS.state.sfx）を、MS.renderSfx で作った同じ音で並べる。BGM は HTML の <audio id="bgm"> を
@@ -27,7 +27,7 @@ async def shoot(a, html, video):
     async with async_playwright() as p:
         b = await p.chromium.launch()
         pg = await b.new_page(viewport={"width": 1920, "height": 1080})
-        await pg.add_init_script(path=str(HERE / "vclock.js"))
+        await pg.add_init_script(path=str(HERE.parents[2] / "skills" / "motion-slide" / "scripts" / "vclock.js"))
         await pg.goto(html.as_uri())
         await pg.evaluate("__vt.advance(1000)")
         if not a.keep_ctrl:

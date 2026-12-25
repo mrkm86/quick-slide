@@ -1,0 +1,26 @@
+<section data-term="数え上げ" data-times="2600,5200">
+  <style>
+    .big { flex: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-4); }
+    .n { font-size: calc(var(--t-giant) * 1.5); font-family: var(--font-num); font-weight: var(--weight-num); color: var(--key-text); line-height: 1; }
+    .n small { font-size: var(--t-head); color: var(--ink); }
+    .rows { display: grid; gap: 22px; font-size: var(--t-body); }
+    .rows div { display: flex; align-items: center; gap: 14px; }
+    .rows span { width: 190px; }
+    .turn { color: var(--sub); border-top: var(--hair) solid var(--hair-color); padding-top: 22px; }
+    .rows i { width: 44px; height: 44px; background: var(--key); display: block; }
+    .rows .turn i { background: var(--key-soft); box-shadow: inset 0 0 0 var(--line) var(--key-edge); }
+  </style>
+  <h2>この見本は、18回のクリックで終わる</h2>
+  <div class="big">
+    <div class="n"><span data-count="1" data-dur="1400">18</span><small>回</small></div>
+    <div class="rows" role="img" aria-label="ページごとのクリックの回数。表紙 2・段 4・値が飛ぶ 3・線と丸 2・数え上げ 1・配る形 1、ページ送り 5">
+      <div><span>表紙</span><i></i><i></i></div>
+      <div><span>段</span><i></i><i></i><i></i><i></i></div>
+      <div><span>値が飛ぶ</span><i></i><i></i><i></i></div>
+      <div><span>線と丸</span><i></i><i></i></div>
+      <div><span>数え上げ</span><i></i></div>
+      <div><span>配る形</span><i></i></div>
+      <div class="turn"><span>ページ送り</span><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+</section>

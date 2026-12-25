@@ -94,6 +94,7 @@ export function composeInPage({ page, map, gen }) {
     for (const k of ["for", "headers", "list", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details"]) if (el.hasAttribute(k)) el.setAttribute(k, fixId(el.getAttribute(k)));
     ctx.onUrl = (r) => onRef(r, el, "CSS の画像");
     ctx.onDecl = (w, p, v) => onDecl(say(el), p, v);
+    for (const k of ["data-from", "data-to"]) { const v = (el.getAttribute(k) || "").trim(); if (v.startsWith("#") && ids.has(v.slice(1))) el.setAttribute(k, "#" + ids.get(v.slice(1))); }      // 時間の指定（motion.js）の相手
     if (el.hasAttribute("style")) el.setAttribute("style", fixInline(el.getAttribute("style"), ctx));
     if (el.namespaceURI === SVG) for (const a of [...el.attributes]) {
       if (PRESENT.test(a.name) || a.name === "font-size" || a.name === "font-family" || a.name === "stop-color") ctx.onDecl("", a.name, a.name === "font-size" && /^[\d.]+$/.test(a.value) ? a.value + "px" : a.value);

@@ -5,7 +5,17 @@ html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact
 #qs-stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(var(--qs-k,1));overflow:hidden;background:var(--bg)}
 .qs-page{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;display:none;isolation:isolate;contain:layout paint style;background:var(--bg) var(--texture,none);color:var(--ink);fill:var(--ink);font-family:var(--font-body);font-size:var(--t-body);line-height:var(--leading);line-break:strict;word-break:auto-phrase;font-feature-settings:"palt"}
 .qs-page.qs-on{display:block}
-.qs-wait{visibility:hidden!important}
+.qs-wait,.qs-wait *{visibility:hidden!important}
+/* 時間の指定（motion.js が付け外しする。見た目はページの CSS で変えてよい） */
+:where([data-wire]){display:none;color:var(--key-edge,var(--key))}
+:where(.qs-hl){outline:6px solid var(--accent-edge,var(--accent));outline-offset:8px}
+:where(svg .qs-hl){outline:none;filter:drop-shadow(0 0 7px var(--accent-edge,var(--accent)))}
+:where(.qs-dim){opacity:.22}
+:where(.qs-strike){text-decoration:line-through;text-decoration-thickness:.1em;text-decoration-color:var(--accent-edge,var(--accent))}
+.qs-page .qs-wires{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;margin:0;pointer-events:none;overflow:visible;z-index:1}
+.qs-wires path{fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.qs-wires .qs-ring{color:var(--accent-edge,var(--accent))}
+.qs-wires .qs-ring path{stroke-width:5}
 :where(.qs-page>section){isolation:isolate;position:absolute;inset:0;width:1920px;height:1080px;display:flex;flex-direction:column;padding:var(--pad-top) var(--pad-x) var(--pad-bottom)}
 :where(.qs-page :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure,blockquote,table)){margin:0;padding:0}
 :where(.qs-page :is(h1,h2,h3,h4)){font-family:var(--font-head);font-weight:var(--weight-head);letter-spacing:var(--track-head);line-height:1.35;text-wrap:balance}
