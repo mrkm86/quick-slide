@@ -453,9 +453,13 @@ class Runner:
         done = {}
         with ThreadPoolExecutor(max_workers=self.max_parallel) as ex:
             futs = [ex.submit(self._one, it, work) for it in items]
-            for f in as_completed(futs):
-                it, res, err = f.result()
-                done[it["no"]] = (it, res, err)
-                self.log(f"  {'✓' if err is None else '✗'} {it['no']}枚目"
-                         + ("" if err is None else f"（{err.kind}）") + f"  [{before + len(done)}/{total or len(items)}]")
+            try:
+                for f in as_completed(futs):
+                    it, res, err = f.result()
+                    done[it["no"]] = (it, res, err)
+                    self.log(f"  {'✓' if err is None else '✗'} {it['no']}枚目"
+                             + ("" if err is None else f"（{err.kind}）") + f"  [{before + len(done)}/{total or len(items)}]")
+            except BaseException:                    # 外から止められた。描いている子も止めてから抜ける
+                self.stop.set()
+                raise
         return [done[it["no"]] for it in items]

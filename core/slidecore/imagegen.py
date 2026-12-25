@@ -270,7 +270,7 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         cand = dest.with_name(dest.stem + ".try.png")
         limit = int(cfg.get("timeout") or TIMEOUT)
         got = (X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=limit, should_stop=runner.stop.is_set, shape=j["slot"]["shape"])
-               if auth else PT.command(cli, text, refs, cand, shape=j["slot"]["shape"], timeout=limit))
+               if auth else PT.command(cli, text, refs, cand, shape=j["slot"]["shape"], timeout=limit, should_stop=runner.stop.is_set))
         if j["slot"]["clear"]:
             try:
                 cut_clear(cand, j["slot"]["role"])
@@ -334,8 +334,9 @@ def leads(slots: list[dict]) -> dict:
 def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1, restyle: bool = False) -> tuple[int, int]:
     """まだ絵の無い生成の枠を描く。(rc, 描いた数)。同じ指示の枠は 1 枚だけ描いて使い回す。"""
     todo, seen, lead = [], set(), leads(slots)
+    hand = PT.chosen(PL.load_config(SKILL)) == PT.HAND           # 置いてもらう絵は枠ごとの場所なので、同じ指示でも枠の数だけ注文を書く
     for s in slots:
-        if s["origin"] == "generated" and not s["wrong"] and (not s["exists"] or (restyle and s["other_style"])) and s["key"] not in seen:
+        if s["origin"] == "generated" and not s["wrong"] and (not s["exists"] or (restyle and s["other_style"])) and (hand or s["key"] not in seen):
             if not s["prompt"]:
                 log(f"NG: {s['page']} の {s['slot']}: data-gen に何を描くかが書いていない")
                 return 2, 0
@@ -352,7 +353,7 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
         log(f"NG: 絵の枠の書き方に誤りがあるページは描かない: {'・'.join(wrong)}（check で見る）")
     if not todo:
         return (2 if wrong else 0), 0
-    if PT.chosen(PL.load_config(SKILL)) != PT.HAND:
+    if not hand:
         for j in todo:
             _keep(Path(j["dest"]))
     rc, n = _draw(deck, todo, parallel, retries)

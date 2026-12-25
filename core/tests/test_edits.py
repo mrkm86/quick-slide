@@ -269,6 +269,52 @@ def t_painter():
     check(PT.chosen({"painter": "hand"}) == "hand", "設定の painter を読まない")
 
 
+def t_spill():
+    """図・絵・地の直しに紛れて、文字を消す指定・見出しの見た目を変える指定が入っていれば断る。図の箱の寸法を変えるのは通す"""
+    src = '<section><style>.bar{width:300px}.t{font-size:var(--t-body)}</style><h2 class="t">題</h2><div class="bar">10 分</div><p class="t">注記</p></section>'
+    ok = [src.replace("300px", "500px"), src.replace(".bar{", ".bar{margin-left:40px;"), src.replace("</style>", ".bar:hover{opacity:.9}</style>")]
+    for new in ok:
+        check(L.broken(src, new, "figure") == [], new)
+    for css in ("h2{display:none}", "section h2.t{visibility:hidden}", ".t{opacity:0}", "*{font-size:0}", "@media screen{p{display: none}}", "section{opacity:0}"):
+        for layer in ("figure", "look", "ground"):
+            check("文字が見えるかどうか" in L.broken(src, src.replace("</style>", css + "</style>"), layer), f"{layer}: {css}")
+    check(L.broken(src, src.replace('<p class="t">', '<p class="t" hidden>'), "look") == ["文字が見えるかどうか"], "hidden")
+    big = src.replace("</style>", "h2{font-size:90px}</style>")
+    check(L.broken(src, big, "figure") == ["見出しの見た目"] and L.broken(src, big, "look") == [], str(L.broken(src, big, "figure")))
+    check(L.broken(src, src.replace("題</h2>", "題</h2>").replace('<h2 class="t">', '<h2 class="t" style="color:red">'), "figure") == ["見出しの見た目"], "見出しの style")
+
+
+def t_hand_each_slot():
+    """手で置くときは、同じ指示の絵でも、枠の数だけ注文を書く"""
+    pic = '<section><h2>{}の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'
+    root, st = deck({"a": pic.format("一"), "b": pic.format("二")}), Studio()
+    st("fill", root, "--here", ok=1, env={"SLIDE_PAINTER": "hand"})
+    check(sorted(p.name for p in (root / ".slide" / "orders").glob("*.md")) == ["a-m.md", "b-m.md"], "注文が足りない")
+
+
+def t_stop_painting():
+    """描いている途中で止められたら、描く子も止まって、待たずに終わる"""
+    import signal, threading, time
+    if os.name == "nt":                         # Windows は組（Job）ごと止まる。合図は届かない
+        return
+    root = deck({"a": '<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'})
+    exe, mark = tmp() / "slow.py", tmp() / "pid"
+    exe.write_text(f"#!/usr/bin/env python3\nimport os, time\nopen({str(mark)!r}, 'w').write(str(os.getpid()))\ntime.sleep(120)\n", encoding="utf-8")
+    exe.chmod(0o755)
+    p = subprocess.Popen([sys.executable, str(ROOT / "skills" / "quick-slide" / "scripts" / "slide.py"), "fill", str(root), "--here"], env={**os.environ, "SLIDE_PAINTER": str(exe)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(300):
+        if mark.is_file() and mark.read_text():
+            break
+        time.sleep(0.1)
+    p.send_signal(signal.SIGTERM)
+    check(p.wait(20) == 143, str(p.returncode))
+    try:
+        os.kill(int(mark.read_text()), 0)
+        check(False, "描く子が残っている")
+    except ProcessLookupError:
+        pass
+
+
 def t_build_turns():
     """同じ資料を 2 つが同時に書き出しても、順番に書いて、どちらも通る"""
     from concurrent.futures import ThreadPoolExecutor

@@ -29,6 +29,7 @@ class EngineFailed(Exception):
 class Engine:
     def __init__(self, say: Callable[[str], None], stop: threading.Event, hand: str) -> None:
         self.say, self.stop, self.hand = say, stop, hand
+        self.drew: tuple = ()                              # 最後に描いた回: (資料, 出力の印, そのとき読んだ元のファイル)
 
     def env(self) -> dict[str, str]:
         return child_env(home=places.home(), extra={"SLIDE_PAINTER": self.hand})
@@ -48,11 +49,19 @@ class Engine:
 
     def build(self, root: Path, *more: str) -> dict:
         """変わったページだけを描いて検査する。{errors, warnings, pages, drawn}。資料が読めない・道具が無いときは EngineFailed。"""
-        before = stamp(root)
+        before, read = stamp(root), sources(root)          # 描いている間に外で変わった分は、読んでいないものとして残す
         rc, said = self.run("build", str(root), "--here", "--progress", "--no-fill", *(more or ("--changed",)))
         if rc == 4 or stamp(root) in (0, before):          # 全部を描く回は、前の検査の結果を先に消す。無ければ、描けていない
             raise EngineFailed(next((t for t in said.splitlines() if t.startswith("NG:")), said.strip()[-200:] or "描けなかった").removeprefix("NG:").strip())
+        self.drew = (root, stamp(root), read)
         return report(root)
+
+    def fresh(self, root: Path) -> bool:
+        """いまの出力と検査が、いまの元のファイルのものか。"""
+        rows = sources(root)
+        if self.drew[:2] == (root, stamp(root)):
+            return self.drew[2] == rows
+        return stamp(root) >= newest(rows)                 # ほかの人が描いた回
 
 
 def out_of(root: Path) -> Path:
@@ -70,7 +79,7 @@ def report(root: Path) -> dict:
         info = json.loads((out_of(root) / "deck-info.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"pages": [], "errors": 0, "warnings": 0, "drawn": [], "scenes": [], "outputs": {}}
-    return {**rep, "drawn": info.get("drawn", []), "scenes": info.get("scenes", []), "outputs": info.get("outputs", {})}
+    return {**rep, "drawn": info.get("drawn", []), "scenes": info.get("scenes", []), "outputs": info.get("outputs", {}), "failed": info.get("failed", [])}
 
 
 def sources(root: Path) -> tuple:

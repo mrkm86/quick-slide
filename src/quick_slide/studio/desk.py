@@ -37,6 +37,7 @@ class Desk:
         self.v, self.line, self.busy, self.plan, self.told = 1, "", "", [], []
         self.root: Path | None = None
         self.page = ""
+        self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
         self.stops = (0, 1)
         self.jobs: queue.Queue = queue.Queue(WAITING)
         self.seen: tuple = ()
@@ -120,7 +121,7 @@ class Desk:
         found = {p["id"]: p for p in rep["pages"]}
         url = "/d/" + quote(self.key(root)) + "/"
         drawn = {s["id"] for s in rep["scenes"]}
-        fresh = stamp(root) >= newest(sources(root))          # 直したあと、まだ描いていない間の検査は、前の形のもの
+        fresh = self.engine.fresh(root)                       # 直したあと、まだ描いていない間の検査は、前の形のもの
         pages = []
         for row in edit.listing(deck):
             f = found.get(row["id"], {}).get("findings", [])
@@ -159,15 +160,19 @@ class Desk:
         if name == "stop":
             self.stop.set()
             return
+        with self.cond:
+            self.todo += 1
         try:
             self.jobs.put_nowait((name, more))
         except queue.Full:
+            with self.cond:
+                self.todo -= 1
             raise Busy(f"順番待ちがいっぱい（{WAITING} つ）。前の頼みごとが終わるのを待つ") from None
         self.bump()
 
     def open(self, key: str) -> None:
-        if self.busy:
-            raise Busy(f"いまは「{self.busy}」の途中なので、終わってから開く")
+        if self.todo:                                         # 待っている頼みごとは、いま開いている資料へのもの
+            raise Busy(f"いまは「{self.busy or '頼みごと'}」の途中なので、終わってから開く")
         self._open(self.find(key))
         self.bump()
 
@@ -200,6 +205,8 @@ class Desk:
                 self.answer(asked, f"思わぬ失敗: {type(e).__name__}: {str(e)[:160]}", ok=False)
             finally:
                 self.busy, self.plan = "", []
+                with self.cond:
+                    self.todo -= 1
                 self.bump()
 
     def _need(self) -> Path:
@@ -238,7 +245,7 @@ class Desk:
         self.tell("頼みごとを読んでいる")
         root, rep, notes = M.make(self.work, self.writer.ask, self.engine.build, self.tell, text, material)
         self._open(root)
-        self.seen = sources(root)
+        self.seen = self.engine.drew[2]
         n = len(rep["pages"])
         pics = [p["no"] for p in rep["pages"] if any(f["rule"] == "empty-slot" for f in p["findings"])]
         said = [f"{n} ページの資料「{deckio.load(root).title}」を作った。{self._checked(rep)}", *notes]
@@ -258,7 +265,7 @@ class Desk:
         if ideas and ideas["chosen"]:                         # 案を当てた直しを戻したら、案はまだ選べる
             self._keep_ideas(ideas["asked"], ideas["options"], None)
         self.engine.build(root)
-        self.seen = sources(root)
+        self.seen = self.engine.drew[2]
         return f"戻した（{said}）"
 
     def do_pick(self, no: int) -> str:
@@ -279,7 +286,7 @@ class Desk:
         root = self._need()
         rc, said = self.engine.run("fill", str(root), "--here", "--progress", *(x for p in pages or [] for x in ("--page", p)))
         rep = self.engine.build(root)
-        self.seen = sources(root)
+        self.seen = self.engine.drew[2]
         left = sum(any(f["rule"] == "empty-slot" for f in p["findings"]) for p in rep["pages"])
         if self.hand == painter.HAND and left:
             return f"絵の注文を {self.key(root)}/.slide/orders に書いた。描いた絵を、注文に書いた場所へ置くと画面に入る"
@@ -294,7 +301,7 @@ class Desk:
         if fmts is None:
             raise deckio.DeckError("書き出せるのは pdf・png・pptx")
         rep = self.engine.build(root, "--format", ",".join(dict.fromkeys(["png", "thumbs", *fmts.split(",")])))
-        self.seen = sources(root)
+        self.seen = self.engine.drew[2]
         name = {"pdf": "deck.pdf", "png": "slides/", "pptx": "deck.pptx"}[format]
         if format != "png" and not (out_of(root) / name).is_file():
             raise EngineFailed(f"{name} を作れなかった")
@@ -304,6 +311,7 @@ class Desk:
         """外で変わった資料を描き直す。"""
         root = self._need()
         rep = self.engine.build(root)
+        self.seen = self.engine.drew[2]
         return f"変わった所を描き直した。{self._checked(rep)}"
 
     def _write(self, deck, how: dict, text: str) -> str:
@@ -343,7 +351,7 @@ class Desk:
         if rc:
             raise EngineFailed(next((t.split(":", 1)[-1].strip() for t in said.splitlines() if t.startswith(("NG:", "警告:"))), "絵を直せなかった"))
         self.engine.build(deck.root)
-        self.seen = sources(deck.root)
+        self.seen = self.engine.drew[2]
         return f"{page.no} ページ目の絵を直した"
 
     def _after(self, got: list[dict], hit: set[str], before: dict | None = None, layer: str = "whole") -> str:
@@ -364,7 +372,7 @@ class Desk:
                 except WriterFailed as e:                     # 頼まれた直しは入っている。後始末だけができなかった
                     failed = f"。誤りの直しは考えられなかった（{e}）"
                 edit.join(root, n)                            # 誤りを直した分も、undo 1 回で一緒に戻る
-        self.seen = sources(root)
+        self.seen = self.engine.drew[2]
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
         pics = [p.id for p in deck.pages if p.id in hit and p.mode == "image"] if any("mode" in g["layers"] or "picture" in g["layers"] for g in got) else []
         if pics:
@@ -374,7 +382,8 @@ class Desk:
     def _checked(self, rep: dict, hit: set[str] | None = None) -> str:
         bad = [S.sentence(p["no"], f) for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
         bad += [f["detail"] for f in rep.get("doc", []) if f["level"] == "error"] if hit is None else []
-        return "検査の誤りは無い" if not bad else f"検査の誤りが {len(bad)} 件ある。{bad[0]}"
+        lost = f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
+        return ("検査の誤りは無い" if not bad else f"検査の誤りが {len(bad)} 件ある。{bad[0]}") + lost
 
     # --- 見張り ---
 
@@ -405,7 +414,7 @@ class Desk:
                 if sources(root) != rows:
                     continue
                 self.seen = rows
-                if stamp(root) < newest(rows) and not self.busy:
+                if not self.engine.fresh(root) and not self.busy:
                     self.ask("refresh", label="資料のファイルが変わった")
             except (OSError, Busy, ValueError):
                 continue

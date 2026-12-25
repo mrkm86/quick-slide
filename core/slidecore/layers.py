@@ -35,6 +35,7 @@ class Item:
     end: int
     no: int = 0
     lines: str = ""          # 改行（<br>）を残した文字
+    path: tuple = ()         # 入っている要素の並び（外から内。(タグ, 属性)）
 
 
 @dataclass
@@ -93,7 +94,7 @@ class _Reader(HTMLParser):
             if tag == "br" and not svg:
                 self._text(BR, len(raw))
             return
-        self.stack.append({"tag": tag, "plain": plain, "wire": wire, "svg": svg, "inner": pos + len(raw), "runs": [], "kids": [], "own": False, "deep": False})
+        self.stack.append({"tag": tag, "at": at, "plain": plain, "wire": wire, "svg": svg, "inner": pos + len(raw), "runs": [], "kids": [], "own": False, "deep": False})
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -133,7 +134,8 @@ class _Reader(HTMLParser):
             parts = x["kids"]
         else:
             parts = [(x["inner"], end, "".join(t for _, _, t in x["runs"]))]
-        self.out.items += [Item(layer, x["tag"], _flat(t), a, b, lines="\n".join(filter(None, map(_flat, t.split(BR))))) for a, b, t in parts]
+        path = tuple((y["tag"], y["at"]) for y in (*self.stack, x))
+        self.out.items += [Item(layer, x["tag"], _flat(t), a, b, path=path, lines="\n".join(filter(None, map(_flat, t.split(BR))))) for a, b, t in parts]
 
     def _text(self, t: str, n: int):
         if self._in("style"):
@@ -225,6 +227,41 @@ def changed(before: str, after: str) -> set[str]:
 ALLOW = {"text": {"text"}, "look": {"css", "frame"}, "figure": {"figure", "frame", "css"}, "picture": {"picture", "frame", "css"},
          "ground": {"ground", "css"}, "motion": {"motion"}}
 NAMES = {**LAYERS, "frame": "骨組み", "css": "見た目の指定"}
+HIDE = re.compile(r"display:none|visibility:(?:hidden|collapse)|opacity:0(?:\.0*)?(?![\d.])|font-size:0(?![\d.])|color:transparent|content-visibility:hidden|text-indent:-\d{3}")
+
+
+def _rules(p: Page) -> Counter:
+    """<style> の中の (選び方 1 つ, 中身)。@media の中も平らに見る。"""
+    css = re.sub(r"/\*.*?\*/", "", " ".join(p.css), flags=re.S)
+    return Counter((sel.strip(), re.sub(r"\s+", "", body).lower()) for sels, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css) for sel in re.split(r",(?![^(]*\))", sels) if sel.strip())
+
+
+def _hits(sel: str, el: tuple) -> bool:
+    """選び方のいちばん右が、その要素に当たりうるか（左側と :状態 は見ない。迷えば当たるほうに倒す）。"""
+    last = re.sub(r"::?[\w-]+(?:\([^)]*\))?|\[[^\]]*\]", "", re.split(r"[\s>+~]+", re.sub(r"\([^)]*\)", "", sel).strip())[-1])
+    tag, at = el
+    name = re.match(r"[a-zA-Z][\w-]*", last)
+    return (not name or name[0].lower() == tag) and set(re.findall(r"\.([\w-]+)", last)) <= set(at.get("class", "").split()) and all(i == at.get("id") for i in re.findall(r"#([\w-]+)", last))
+
+
+def _hidden(el: tuple) -> bool:
+    return "hidden" in el[1] or bool(HIDE.search(re.sub(r"\s+", "", el[1].get("style", "")).lower()))
+
+
+def spilled(before: str, after: str, layer: str) -> list[str]:
+    """文は変えずに、見た目の指定で文字を消した・見出しの形を変えた、を見つける（<style> と骨組みに触れる層の直し）。"""
+    a, b = read(before), read(after)
+    was, now = _rules(a), _rules(b)
+    new, moved = now - was, (now - was) + (was - now)
+    texts = [i for i in b.items if i.layer == "text"]
+    old = {i.text for i in a.items if any(map(_hidden, i.path))}
+    out = []
+    if any(any(HIDE.search(body) and any(_hits(sel, el) for el in i.path) for sel, body in new) or (i.text not in old and any(map(_hidden, i.path))) for i in texts):
+        out.append("文字が見えるかどうか")
+    heads = [[i.path[-1] for i in p.items if i.tag in ("h1", "h2")] for p in (a, b)]
+    if layer != "look" and (heads[0] != heads[1] or any(_hits(sel, el) for sel, _ in moved for el in heads[1])):
+        out.append("見出しの見た目")
+    return out
 
 
 def broken(before: str, after: str, layer: str) -> list[str]:
@@ -238,7 +275,7 @@ def broken(before: str, after: str, layer: str) -> list[str]:
         was, now = (Counter(p.text + _labels(p)) for p in (a, b))      # 同じ文が 2 か所にあることもあるので、数で比べる
         if all(now[t] >= was[t] for t in a.text) and all(now[t] <= was[t] for t in b.text):
             diff.discard("text")
-    return [NAMES[k] for k in NAMES if k in diff]
+    return [NAMES[k] for k in NAMES if k in diff] + (spilled(before, after, layer) if "css" in ALLOW[layer] else [])
 
 
 def numbers(src: str) -> set[str]:

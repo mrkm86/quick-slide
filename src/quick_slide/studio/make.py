@@ -98,7 +98,7 @@ def write_page(ask, pl: dict, no: int, text: str, material: str, known: set[str]
     for _ in range(2):
         html = str(ask(P.page(pl, no, text, material, taste, back)).get("html") or "")
         why = "html が <section> で始まっていない" if not re.match(r"\s*(?:<!--.*?-->\s*)?<section", html, re.S) else ""
-        more = S.new_numbers(list(layers.numbers(html)), known) if not why else []
+        more = S.new_numbers(S.said(html), known) if not why else []
         if not why and not more:
             return html.strip() + "\n"
         back = "- " + (why or f"もとに無い数字がある: {'・'.join(more)}")
@@ -172,7 +172,7 @@ def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None
     def one(p: dict) -> dict | None:
         page = deck.pages[p["no"] - 1]
         html = str(ask(P.fix(page, errors(p), layer)).get("html") or "")
-        if "<section" not in html or S.new_numbers(list(layers.numbers(html)), layers.numbers(page.html)):
+        if "<section" not in html or S.new_numbers(S.said(html), layers.numbers(page.html)):
             return None
         return {"do": "page", "page": page.id, "layer": "text" if layer == "look" else layer, "look": layer == "look", "html": html.strip() + "\n"}
     with ThreadPoolExecutor(PARALLEL) as ex:

@@ -13,10 +13,12 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 from . import codex_run as X
+from . import oscompat as OS
 from . import places as PL
 
 CODEX, HAND = "codex", "hand"
@@ -48,13 +50,27 @@ def command(exe: str, text: str, refs: list[Path], to: Path, *, shape: str, time
         raise X.CodexError("auth", f"絵を描くコマンドが見つからない: {exe}")
     started = time.monotonic()
     ask = json.dumps({"text": text, "shape": shape, "refs": [str(p) for p in refs], "out": str(to)}, ensure_ascii=False)
-    try:
-        r = subprocess.run([found], input=ask, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise X.CodexError("timeout", f"{timeout} 秒で終わらない")
-    except OSError as e:
-        raise X.CodexError("gen", f"起動できない: {e}")
-    if r.returncode or not to.is_file():
-        raise X.CodexError("gen", (r.stderr.strip().splitlines() or ["絵のファイルができていない"])[-1][:200])
+    with tempfile.TemporaryFile() as inp, tempfile.TemporaryFile() as err:
+        inp.write(ask.encode("utf-8"))
+        inp.seek(0)
+        try:
+            p = OS.popen_group([found], stdin=inp, stdout=subprocess.DEVNULL, stderr=err)
+        except OSError as e:
+            raise X.CodexError("gen", f"起動できない: {e}")
+        try:
+            while p.poll() is None:
+                if should_stop():
+                    raise X.CodexError("stopped", "止めた")
+                if time.monotonic() - started > timeout:
+                    raise X.CodexError("timeout", f"{timeout} 秒で終わらない")
+                time.sleep(0.2)
+        finally:
+            if p.poll() is None:
+                OS.kill_group(p)
+            OS.end_group(p)
+        err.seek(0)
+        said = err.read().decode("utf-8", "replace").strip().splitlines()
+    if p.returncode or not to.is_file():
+        raise X.CodexError("gen", (said or ["絵のファイルができていない"])[-1][:200])
     X._verify_image(to)
     return {"seconds": round(time.monotonic() - started, 1)}

@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -145,7 +146,7 @@ def cmd_build(a) -> int:
 def alone(out: Path):
     """同じ出力先へ 2 つが同時に書かない（会話のエージェントと画面が、同じ資料を同時に描くことがある）。"""
     out.mkdir(parents=True, exist_ok=True)
-    fd = os.open(out / ".build.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(out / ".build.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
     try:
         if not OS.lock_nowait(fd):
             PR.say("ほかの書き出しが終わるのを待っている")
@@ -616,4 +617,5 @@ def run(skill: str, argv=None) -> int:
     HOME_MODE = {"image-slide": "image", "motion-slide": "motion"}.get(skill, "html")
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
+    signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))     # 止められたら、後始末（描いている子を止める・錠を外す）を通って終わる
     return main(argv)

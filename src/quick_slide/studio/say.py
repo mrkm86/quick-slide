@@ -17,6 +17,7 @@ NEW = re.compile(r"(?:資料|スライド|プレゼン|提案書|報告書)(?:�
 ORDER = re.compile(r"入れ替え|入れかえ|並べ替え|並べかえ|順番を|の(?:前|後ろ?|あと)に(?:移|動)|(?:1つ|1枚|1ページ)に(?:まとめ|して)")
 ASK_ONLY = re.compile(r"案を|候補|どれがいい|選びたい|いくつか")
 WHOLE = re.compile(r"作り直|書き直|組み直|やり直|レイアウト|別の見せ方")
+FACT = re.compile(r"\s*(?:倍|割|%|％|円|ドル|億|万|千|年|か月|ヶ月|カ月|月|日|時|分(?![けか担])|秒|件|社|位|人|名)")
 REMOVE = re.compile(r"消|外し|削|いらない|要らない|なくして|まとめて")
 
 
@@ -58,7 +59,7 @@ def read(text: str, deck, now: str | None) -> dict:
         it = None if it["do"] != "set" else it
     layer = "image" if it and it["do"] == "mode" else it.get("layer") if it else None
     one = len(pages) == 1
-    return {"kind": "write", "pages": pages, "layer": layer, "hint": phrases.describe(it) if it else "", "ask_only": bool(ASK_ONLY.search(text)) and one,
+    return {"kind": "write", "pages": pages, "named": bool(got["pages"]) and len(pages) < n, "layer": layer, "hint": phrases.describe(it) if it else "", "ask_only": bool(ASK_ONLY.search(text)) and one,
             "many": MAX_OPTIONS if one and (ASK_ONLY.search(text) or layer == "text") else 1, "order": bool(ORDER.search(t)), "whole": bool(WHOLE.search(t)), "remove": bool(REMOVE.search(t))}
 
 
@@ -86,15 +87,25 @@ def known_numbers(deck, text: str) -> set[str]:
 
 
 def new_numbers(texts: list[str], known: set[str]) -> list[str]:
-    """もとに無い数字。1 けたの整数（「3 つ」など、数えた数）は見逃す。"""
-    got = {m.replace(",", "") for t in texts for m in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
-    return sorted(x for x in got - known if not re.fullmatch(r"\d", x))
+    """もとに無い数字。1 けたは、数え上げ（「3 つ」「2 番」「1 冊」や、図の中の番号）として見逃す。量や時期を言う「5 倍」「3 割」「4 月」は見逃さない（「1 人」は数え上げ）。"""
+    out = set()
+    for t in texts:
+        for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", t):
+            x = m[0].replace(",", "").rstrip(".")
+            if x not in known and (len(x) > 1 or (f := FACT.match(t, m.end())) and not (x == "1" and f[0].strip() == "人")):
+                out.add(x)
+    return sorted(out)
+
+
+def said(html: str) -> list[str]:
+    """ページに書いてある文（図のラベルも）。"""
+    return [i.text for i in layers.read(html).items]
 
 
 def _texts(op: dict) -> list[str]:
     out = [str(op.get("to") or "")] if op.get("do") == "words" else []
     if isinstance(op.get("html"), str):
-        out += layers.numbers(op["html"])
+        out += said(op["html"])
     if op.get("do") in ("page-set", "set", "add") and op.get("key") not in ("brand", "taste"):
         out += [str(op.get("value") or ""), str(op.get("title") or "")]
     draw = op.get("draw")
@@ -111,7 +122,11 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
     for op in ops:
         op = dict(op)
         page = deckio.pick(deck, op["page"]) if op.get("page") not in (None, "", "all") else None
-        if page and page.id not in target and op.get("do") not in ("move", "remove"):
+        if page is None and op.get("do") in ("words", "page", "page-set", "mode", "move", "remove") and (len(target) < len(deck.pages) or op.get("do") != "mode"):
+            raise ValueError(f"{op.get('do')} の page に、ページの番号が無い")
+        if op.get("do") == "set" and how["named"]:
+            raise ValueError("頼まれたのは名指しのページだけ。資料全体の設定（set）は変えない")
+        if page and page.id not in target and not (how["order"] and op.get("do") in ("move", "remove")):
             raise ValueError(f"頼まれていない {page.no} ページ目を直そうとしている")
         if op.get("do") == "page" and op.get("layer") == "look":
             op |= {"layer": "text", "look": True}

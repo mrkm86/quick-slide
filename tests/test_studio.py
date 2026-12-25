@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -20,7 +22,8 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 
 from quick_slide.studio import make as M
 from quick_slide.studio import say as S
-from quick_slide.studio.engine import deckio, edit
+from quick_slide.studio.desk import Busy
+from quick_slide.studio.engine import deckio
 from quick_slide.studio.writer import Writer, WriterFailed
 
 SHORT = "来月から始める"
@@ -99,7 +102,67 @@ class EditByWordsTests(StudioCase):
         self.assertFalse(told["ok"])
         self.assertIn("40", told["said"])
         self.assertEqual((files(root), len(self.pen.asked)), (was, 2))
-        self.assertIn("はその外の直し", self.pen.asked[1])
+        self.assertIn("資料全体の設定（set）は変えない", self.pen.asked[1])
+
+    def test_all_pages_is_not_the_cover(self) -> None:
+        """「表紙だけ」と頼まれたのに、page を all にした・省いた・資料全体の設定を替えた答えは使わない。"""
+        root = make(self.work)
+        draw = {"words": ["窓口"], "scene": "朝の受付"}
+        for bad in ({"do": "mode", "page": "all", "value": "image", "draw": draw}, {"do": "mode", "value": "image", "draw": draw}, {"do": "set", "key": "taste", "value": "pitch"}, {"do": "remove", "page": 2}):
+            deck = deckio.load(root)
+            with self.assertRaises(ValueError, msg=str(bad)):
+                S.check(deck, {"ops": [bad]}, S.read("表紙だけ絵に", deck, "end"), "表紙だけ絵に")
+
+    def test_one_digit_facts(self) -> None:
+        known = {"12"}
+        for t in ("売上は 5 倍", "3 割の人", "費用は 8%", "2 人で回す", "4 月に始める"):
+            self.assertTrue(S.new_numbers([t], known), t)
+        for t in ("3 つの班", "2 番の案", "1. 決める", "① 5", "3", "12 か所", "2 ページ目", "1 冊を分けて読む", "1 人ずつ", "3 分け"):
+            self.assertEqual(S.new_numbers([t], known), [], t)
+
+    def test_open_waits_for_the_queue(self) -> None:
+        """待っている頼みごとがあるうちは、別の資料を開かせない（別の資料に当ててしまう）。"""
+        make(self.work)
+        make(self.work, "other")
+        d = self.desk([])
+        d.open("desk")
+        self.idle(d)
+        d.ask("op", op={"do": "set", "key": "taste", "value": "pitch"}, label="調子")
+        with self.assertRaises(Busy):
+            d.open("other")
+        self.idle(d, len(d.told) + 1)
+        for _ in range(50):
+            if not d.todo:
+                break
+            time.sleep(0.05)
+        d.open("other")
+        self.assertNotIn("taste", json.loads((self.work / "other" / "deck.json").read_text(encoding="utf-8")))
+
+    def test_lost_output_is_said(self) -> None:
+        make(self.work)
+        d = self.desk()
+        rep = d.engine.build(d.root) | {"failed": ["thumbs"]}
+        self.assertIn("作れなかった出力がある: thumbs", d._checked(rep))
+
+    def test_change_while_drawing(self) -> None:
+        """描いている間に外で変わった分を、描いたことにしない。"""
+        root = make(self.work)
+        d = self.desk()
+        run, f = d.engine.run, root / "pages" / "end.html"
+
+        def during(*a):
+            got = run(*a)
+            d.engine.run = run
+            f.write_text(PAGES["end"].replace("人を決める", "当番を決める") + "\n", encoding="utf-8", newline="\n")
+            os.utime(f, ns=(1, 1))                            # 時刻が古くても、中身の印で気づく
+            return got
+        d.engine.run = during
+        self.say(d, "全体をピッチ向けに")
+        for _ in range(600):
+            if "当番を決める" in (root / "out" / "deck.html").read_text(encoding="utf-8"):
+                return
+            time.sleep(0.1)
+        self.fail("描き直さない")
 
     def test_swap_is_asked_once(self) -> None:
         """並びの直しは、ページごとに分けずに 1 回で考えさせる。"""
