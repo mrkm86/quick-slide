@@ -5,11 +5,11 @@
     .plot { position: relative; }
     .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     .v { position: absolute; transform: translate(-50%, 0); font-family: var(--font-num); font-size: var(--t-lead); line-height: 1; }
-    .key { color: var(--key); font-weight: 700; }
+    .key { color: var(--key-text); font-weight: 700; }
     .names { position: relative; }
     .names p { position: absolute; left: 24px; line-height: 1.35; white-space: nowrap; }
     .x { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; color: var(--sub); border-top: var(--hair) solid var(--rule-color); padding-top: 10px; }
-    .side { align-self: center; border-top: var(--rule) solid var(--key); padding-top: var(--space-2); }
+    .side { align-self: center; border-top: var(--rule) solid var(--key-edge); padding-top: var(--space-2); }
     .big { font-family: var(--font-num); font-weight: var(--weight-num); font-size: calc(var(--t-figure) * 1.9); line-height: 1; letter-spacing: -.03em; white-space: nowrap; margin-left: -.04em; }
     .side p { font-size: var(--t-lead); line-height: 1.5; margin-top: var(--space-2); }
     .note { grid-column: 1 / -1; margin-top: var(--space-2); }
@@ -22,7 +22,7 @@
         <svg viewBox="0 0 1000 800" preserveAspectRatio="none" aria-hidden="true">
           <g fill="none" vector-effect="non-scaling-stroke">
             <polyline points="100,180 300,170 500,190 700,180 900,170" stroke="var(--sub)" stroke-width="var(--line)" stroke-dasharray="14 10" vector-effect="non-scaling-stroke" />
-            <polyline points="100,200 300,340 500,410 700,490 900,520" stroke="var(--key)" stroke-width="var(--line-strong)" vector-effect="non-scaling-stroke" />
+            <polyline points="100,200 300,340 500,410 700,490 900,520" stroke="var(--key-edge)" stroke-width="var(--line-strong)" vector-effect="non-scaling-stroke" />
           </g>
         </svg>
         <span class="v key" style="left:10%;top:31%">6.0</span>

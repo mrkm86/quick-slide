@@ -1,7 +1,7 @@
 """資料 → engine.mjs（Chrome）→ 測った結果と出力。job と result の形はここが正本。
 
-job:    {title, root, taste: {css, dir}, faces: [{family, weight, file, data}], limits, chrome: {footer, page_numbers, watermark, logo},
-         pages: [{id, title, html, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf}}
+job:    {title, root, taste: {css, dir, never_flood}, faces: [{family, weight, file, data}], limits, chrome: {footer, page_numbers, watermark, logo},
+         pages: [{id, title, html, broken, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf}}
 result: {pages: [{id, findings, literals, cells, heads, chars, role, title_ok}], doc: [findings], slots, fonts, outputs, chrome}
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ from pathlib import Path
 import browser as B
 import deckio as D
 import fonts as F
+import palette as P
 import places as PL
 import tastes as T
 
@@ -56,7 +57,7 @@ def _logo(path, root: Path, what: str) -> tuple:
         small.thumbnail((200, 200))
         px = list(zip(*[iter(small.tobytes())] * 4))
         px = [q for q in px if q[3] > 200] or [q for q in px if q[3] > 0]
-        lum = statistics.median(T._lum("#%02x%02x%02x" % q[:3]) for q in px)
+        lum = statistics.median(P.lum("#%02x%02x%02x" % q[:3]) for q in px)
     k = min(1.0, LOGO_W / im.width, LOGO_H / im.height)
     size = (max(1, round(im.width * k)), max(1, round(im.height * k)))
     if im.width > size[0] * 3:                               # 3 倍より大きい原本は、にじまない範囲で縮めて埋め込む
@@ -69,6 +70,10 @@ def _logo(path, root: Path, what: str) -> tuple:
 def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict | None = None, slots_only: bool = False) -> tuple[dict, list[str]]:
     raw = deck.raw
     logo = None
+    if not raw.get("logo") and taste.brand.logo:            # 資料に書いたロゴが、ブランドのロゴに勝つ
+        raw = {**raw, "logo": taste.brand.logo, "logo_white": raw.get("logo_white") or taste.brand.logo_white}
+    elif raw.get("logo") and not raw.get("logo_white") and taste.brand.logo and Path(taste.brand.logo) == (deck.root / raw["logo"]).resolve():
+        raw = {**raw, "logo_white": taste.brand.logo_white}
     if raw.get("logo"):
         data, (w, h), lum = _logo(raw["logo"], deck.root, "ロゴ")
         logo = {"data": data, "w": w, "h": h, "lum": lum, "white": None, "white_lum": None,
@@ -83,8 +88,8 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
               "watermark": (raw.get("watermark") or "").strip(), "logo": logo}
     texts = [p.html for p in deck.pages] + [chrome["footer"], chrome["watermark"], taste.css]
     faces, notes = F.faces(taste.fonts, taste.dir, texts, cfg)
-    return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir)}, "faces": faces, "limits": taste.limits,
-            "chrome": chrome, "pages": [{"id": p.id, "title": p.title, "html": p.html, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages],
+    return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir), "never_flood": None if taste.brand.primary_ground else taste.brand.primary}, "faces": faces, "limits": taste.limits,
+            "chrome": chrome, "pages": [{"id": p.id, "title": p.title, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages],
             "gen": gen or {}, "want": {"slots_only": slots_only}, "out": out or {}}, notes
 
 

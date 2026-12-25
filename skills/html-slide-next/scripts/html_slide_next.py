@@ -28,6 +28,7 @@ sys.dont_write_bytecode = True   # 置いた場所（配る物の中・ほかの
 sys.path.insert(0, str(HERE))
 
 import cache as K  # noqa: E402
+import brands as BR  # noqa: E402
 import checks as C  # noqa: E402
 import deckio as D  # noqa: E402
 import gallery as G  # noqa: E402
@@ -61,16 +62,21 @@ def out_dir(a, deck: D.Deck) -> Path:
     return out
 
 
+def brand_of(a):
+    """--brand（色か、今いるフォルダからの YAML）。deck.json の brand に勝つ。"""
+    return BR.load(getattr(a, "brand", None), Path.cwd())
+
+
 def load(a) -> tuple[D.Deck, T.Taste]:
     deck = D.load(a.deck)
-    return deck, T.load(getattr(a, "taste", None) or deck.raw.get("taste"), deck.root, deck.raw.get("brand"))
+    return deck, T.load(getattr(a, "taste", None) or deck.raw.get("taste"), deck.root, brand_of(a) or deck.raw.get("brand"))
 
 
 def cmd_check(a) -> int:
     deck, taste = load(a)
     out = out_dir(a, deck)
     job, notes = R.job_of(deck, taste, gen=I.gen_map(I.find(deck, taste)))
-    rep = C.collect(deck, R.run(job), notes)
+    rep = C.collect(deck, R.run(job), notes, taste.notes)
     C.write(rep, out)
     C.say(rep, sys.stderr)
     print(f"check: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}）")
@@ -124,7 +130,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
         want["pdf"] = str(out / "deck.pdf")
     job, notes = R.job_of(deck, taste, out=want, gen=I.gen_map(slots))
     result = R.run(job)
-    rep = C.collect(deck, result, notes)
+    rep = C.collect(deck, result, notes, taste.notes)
     made, failed = {"html": "deck.html"}, []
     pngs = [shots / f"slide-{p.no:02d}.png" for p in deck.pages]
     if "pdf" in fmts:
@@ -145,9 +151,9 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
         made["review"] = V.write(deck, rep, out, slots).name
     C.write(rep, out, made)
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
-    info = {"title": deck.title, "taste": taste.name, "brand": taste.brand, "pages": len(deck.pages), "outputs": made, "failed": failed,
+    info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
-            "chrome": result.get("chrome"), "seconds": round(time.monotonic() - started, 1)}
+            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r.get("steps", []), "talk": p.talks} for p, r in zip(deck.pages, result["pages"])], "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
     print(f"{'review' if review else 'build'}: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
@@ -247,13 +253,19 @@ def cmd_new(a) -> int:
     if (root / "deck.json").exists():
         err(f"NG: もう資料がある: {root}（上書きしない）")
         return 2
-    taste = T.load(a.taste, root)
+    taste = T.load(a.taste, root, brand_of(a))
+    brand = a.brand
+    if brand and not brand.strip().startswith("#"):
+        f = Path(brand).expanduser().resolve()
+        brand = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
+        if not f.is_relative_to(root):
+            err("注: ブランドのファイルが資料のフォルダの外にあるので、deck.json にはこの機械での場所を書いた。人に渡す資料なら、ファイルを資料のフォルダに写して deck.json の brand を書き換える")
     (root / "pages").mkdir(parents=True, exist_ok=True)
     (root / "assets").mkdir(exist_ok=True)
     page = root / "pages" / "01-cover.html"
     if not page.exists():
         page.write_text(STARTER["cover"], encoding="utf-8")
-    raw = {"title": a.title or "資料の題", "taste": a.taste or D.DEFAULT_TASTE, "footer": "", "page_numbers": True,
+    raw = {"title": a.title or "資料の題", "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
            "pages": [{"id": "cover", "file": "pages/01-cover.html", "title": a.title or "資料の題", "talk": ""}]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"雛形を作った: {root}（テイスト {taste.name}）")
@@ -266,10 +278,13 @@ def list_out(a) -> Path:
 
 
 def cmd_catalog(a) -> int:
-    for r in G.recipes():
-        print(f"{r['name']}（{r['見せ方']}）\n  合う: {r['合う']}\n  合わない: {r['合わない']}\n  替える所: {r['替える所']}\n  {r['file']}")
+    more, notes = G.outside(PL.load_config(SKILL))
+    for r in G.recipes() + more:
+        print(G.describe(r))
+    for n in notes:
+        err(f"警告: {n}")
     if not a.text:
-        print(G.catalog(a.taste, list_out(a)))
+        print(G.catalog(a.taste, list_out(a), brand_of(a), more))
     return 0
 
 
@@ -277,7 +292,7 @@ def cmd_tastes(a) -> int:
     for n in T.bundled():
         print(f"{n}: {G.taste_line(n)}\n  {T.ROOT / n / 'taste.md'}")
     if not a.text:
-        print(G.tastes(list_out(a)))
+        print(G.tastes(list_out(a), brand_of(a)))
     return 0
 
 
@@ -292,6 +307,7 @@ def parser() -> argparse.ArgumentParser:
     def deck_args(p, out=True):
         p.add_argument("deck", help="資料のフォルダ（deck.json のある所）")
         p.add_argument("--taste", help="テイストの名前か、持ち込みのフォルダ（deck.json より優先）")
+        p.add_argument("--brand", help="ブランドの色（\"#1c4fd6\"・\"#1c4fd6,#f5a623\"）か、ブランドの YAML（deck.json より優先）")
         if out:
             p.add_argument("--out", help="出力先のフォルダ")
 
@@ -299,6 +315,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("dir")
     p.add_argument("--title")
     p.add_argument("--taste")
+    p.add_argument("--brand", help="ブランドの色か、ブランドの YAML（deck.json に書き込む）")
     p.set_defaults(func=cmd_new)
     p = sub.add_parser("check", help="検査だけ")
     deck_args(p)
@@ -336,6 +353,7 @@ def parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=what)
         if name == "catalog":
             p.add_argument("--taste", help="どのテイストで描くか（既定は quiet）")
+        p.add_argument("--brand", help="ブランドの色（\"#1c4fd6\"・\"#1c4fd6,#f5a623\"）か、ブランドの YAML（deck.json より優先）")
         p.add_argument("--text", action="store_true", help="文字の一覧だけ（画像を作らない）")
         p.add_argument("--out", help="画像を置くフォルダ")
         p.set_defaults(func=func)

@@ -1,8 +1,14 @@
 <!--
-見せ方: 数字の前後対照表
-合う: 同じ項目を前と後で 4〜6 個比べる。読み手が数字を確かめたい
-合わない: 言葉での違いが中心（meeting の 04 を見る）、項目が 2 個以下（big-number）
-替える所: 行の項目と数字。差の列は引き算して確かめる
+title: 数字の前後対照表
+choose: 同じ項目を前と後で 4〜6 個比べる。読み手が数字を確かめたい
+avoid: 言葉での違いが中心（meeting の 04 を見る）、項目が 2 個以下（big-number）
+composition: 罫だけの表。変えたあとの列を太く、差の列を右端に
+applications: 作業時間・費用・品質の前後
+final: 主役は 1 行目の、変えたあとの数字。表の全部が残る
+max_parts: 行 6 つ・列 4 つ
+order: 変える前の列 → 変えたあとの列 → 差
+on_page: 表の下（測った期間・母数・出どころ）
+replace: 行の項目と数字。差の列は引き算して確かめる
 -->
 <section>
   <style>
@@ -16,7 +22,7 @@
     .b { font-size: calc(var(--t-figure) * .9); line-height: 1.1; font-weight: 700; width: 27%; }
     .u { font-size: .5em; margin-left: .1em; }
     /* 色は見出しの主張の行だけ */
-    tbody tr:first-child .b { color: var(--key); }
+    tbody tr:first-child .b { color: var(--key-text); }
     .d { width: 25%; }
     small { margin-top: var(--space-2); }
   </style>

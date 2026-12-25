@@ -1,11 +1,10 @@
-"""検査の結果をまとめる（ADR 0003）。測るのは measure.mjs・pixels.mjs。ここは、資料全体を見ないと分からない警告を足し、書き出す。
+"""検査の結果をまとめる（ADR 0003）。測るのは checks/check.js。ここは、資料の読み込みとテイストの指摘を合わせて、書き出す。
 
 段階は error（rc=2）／warn（rc は変えない。書き手が決める）／info。
 """
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import oscompat as OS
@@ -21,26 +20,11 @@ RULES = {
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
     "same-boxes": "同じ箱の横並び", "nested-boxes": "箱の中の箱", "icon-cards": "アイコンの箱のくり返し", "side-line-box": "片側だけの色の線",
     "numbering": "順番の無い番号", "emoji": "絵文字", "too-much-text": "文字が多い", "title-not-claim": "主張になっていない見出し",
-    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ",
-    "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
+    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ", "talk-steps": "語りの段の数",
+    "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
-TOPIC = re.compile(r"(について|とは|概要|背景|目次|まとめ|はじめに|課題|現状|目的|結果|結論|提案|効果|計画|スケジュール|体制|今後)$")
-FREE_ROLES = {"cover", "section", "quote", "closing", "agenda"}
 
-
-def claims(title: str) -> bool:
-    """見出しが主張の文になっているか（機械で分かる範囲。迷うものは主張とみなす）。"""
-    t = re.sub(r"[\s。．.!！?？」』）)]+$", "", re.sub(r"\s+", "", title))
-    if not t:
-        return True
-    if TOPIC.search(t) and not re.search(r"[はがをもに]", t[:-2]):
-        return False
-    if re.search(r"[ぁ-ん]$", t):            # 言い切り・動詞で終わる
-        return True
-    return bool(re.search(r"[はがをもへにで]", t))   # 体言で終わっても、助詞があれば文とみなす
-
-
-def collect(deck, result: dict, notes: list[str]) -> dict:
+def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -> dict:
     pages = []
     for p, r in zip(deck.pages, result["pages"]):
         fs = list(p.findings)
@@ -52,27 +36,17 @@ def collect(deck, result: dict, notes: list[str]) -> dict:
                 ls = [x for x in r["literals"] if x["kind"] == kind]
                 if ls:
                     fs.append({"level": "warn", "rule": rule, "target": ls[0]["where"], "detail": f"テイストの変数から来ていない{what}が {len(ls)} か所: " + " ／ ".join(x["text"] for x in ls[:3]), "fix": fix})
-            exempt = p.no == 1 or r.get("role") in FREE_ROLES or r.get("title_ok")
-            if p.title and not exempt and not claims(p.title):
-                fs.append({"level": "warn", "rule": "title-not-claim", "target": p.title, "detail": f"見出し「{p.title}」が主張の文になっていない", "fix": "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）"})
-        pages.append({"no": p.no, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "cells": r.get("cells")})
-    # 同じ組み方が 3 枚続く
-    def like(a, b):
-        if not a or not b:
-            return 0.0
-        both = sum(1 for x, y in zip(a, b) if x or y)
-        return sum(1 for x, y in zip(a, b) if (x or y) and x == y) / both if both else 0.0
-    for i in range(2, len(pages)):
-        if like(pages[i]["cells"], pages[i - 1]["cells"]) >= 0.8 and like(pages[i - 1]["cells"], pages[i - 2]["cells"]) >= 0.8:
-            pages[i]["findings"].append({"level": "warn", "rule": "same-layout", "target": "", "detail": "同じ組み方のページが 3 枚続いている", "fix": "中身に合わせて、見せ方（図・数字・絵・文）を変える"})
-    doc = list(result["doc"])
+            screens = len(r.get("steps", [])) + 1
+            if p.staged and len(p.talks) != screens and (p.talks or screens > 1):
+                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {screens} 段（最初の画面＋data-step の {screens - 1} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
+        pages.append({"no": p.no, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})
+    doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
         generic = {"serif", "sans-serif", "monospace", "system-ui"}
         if want not in generic and used and not any(want.replace(" ", "").lower() in u.replace(" ", "").lower() for u in used):
             doc.append({"level": "info", "rule": "font-fallback", "target": want, "detail": f"{want} が無いので {used[0]} で描いた", "fix": "同じ見た目にするなら、字体のファイルを設定の fonts に書く"})
     doc += [{"level": "info", "rule": "font-embed", "target": "", "detail": n, "fix": ""} for n in notes]
     for p in pages:
-        p.pop("cells")
         p["findings"].sort(key=lambda f: ORDER[f["level"]])
         for f in p["findings"]:
             f.setdefault("target", ""), f.setdefault("fix", ""), f.setdefault("rect", None), f.setdefault("px", None)
@@ -104,6 +78,8 @@ def markdown(rep: dict, outputs: dict | None = None) -> str:
     for p in rep["pages"]:
         L += [f"## {p['no']}枚目 — {p['title'] or '（題なし）'}（{p['id']}）", ""]
         L += [f"- **{LEVEL[f['level']]}** {line(f)}" for f in p["findings"]] or ["- 問題なし"]
+        L += ["", "画面の文字:", "", *(f"- {t}" for t in p["said"])] if p["said"] else []
+        L += ["", f"話す台本（画面の段 {len(p['steps']) + 1}）:", "", *(f"{i}. {t or '（語らない）'}" for i, t in enumerate(p["talk"]))] if p["talk"] else []
         L.append("")
     return "\n".join(L)
 

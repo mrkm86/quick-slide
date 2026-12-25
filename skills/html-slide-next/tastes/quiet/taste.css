@@ -1,9 +1,6 @@
-/* quiet: 白地に濃紺。落ち着いた報告向け。方針は taste.md */
+/* quiet: 白地。落ち着いた報告向け。方針は taste.md */
 :root{
-  /* 色（役割で名付ける） */
-  --bg:#ffffff; --ink:#14213d; --sub:#566079; --surface:#eef1f6;
-  --key:#1c4fd6; --on-key:#ffffff; --accent:#b4480f;
-  --rule-color:#14213d; --hair-color:#c9ced9; --texture:none;
+  --texture:none;
   /* 字体 */
   --font-head:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
   --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;

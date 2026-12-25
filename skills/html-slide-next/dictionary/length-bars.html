@@ -1,8 +1,14 @@
 <!--
-見せ方: 実寸の長さくらべ
-合う: 同じ単位の 2〜4 個を比べ、差そのものが主張のとき
-合わない: 項目が 5 個を超える一覧、時間の推移（timeline や折れ線）
-替える所: 3 本の名前と数字、帯の幅（いちばん長いものを 100% にする）
+title: 実寸の長さくらべ
+choose: 同じ単位の 2〜4 個を比べ、差そのものが主張のとき
+avoid: 項目が 5 個を超える一覧、時間の推移（timeline や折れ線）
+composition: 名前と数字の下に実寸の帯。主役の帯と数字だけ色と大きさを変える
+applications: 距離・所要時間・費用の比較
+final: 主役は色の付いた帯と、その大きな数字。帯は全部残る
+max_parts: 帯 4 本
+order: 比べる相手の帯 → 主役の帯
+on_page: 数字の横（何の長さか）と、目盛りの右端（単位・出どころ）
+replace: 3 本の名前と数字、帯の幅（いちばん長いものを 100% にする）
 -->
 <section>
   <style>
@@ -12,8 +18,8 @@
     .row span { font-size: var(--t-lead); }
     /* 帯は同じ縮尺（14.0km＝100%） */
     .bar { height: 68px; background: var(--sub); }
-    .hit b { color: var(--key); font-size: calc(var(--t-figure) * 1.7); font-weight: 700; }
-    .hit .bar { background: var(--key); }
+    .hit b { color: var(--key-text); font-size: calc(var(--t-figure) * 1.7); font-weight: 700; }
+    .hit .bar { background: var(--key); box-shadow: inset 0 0 0 var(--line) var(--key-edge); }
     .axis { position: relative; height: 56px; border-top: var(--hair) solid var(--rule-color); }
     .axis small { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
     .axis small:first-child { transform: none; }

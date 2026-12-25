@@ -1,29 +1,32 @@
-"""テイスト（tastes/<名前>/ の taste.css・taste.json・taste.md）とブランドの上書き（ADR 0004）。
+"""テイスト（tastes/<名前>/ の taste.css・taste.json・taste.md）。ブランドの色を、どの役割に使うかを決める（ADR 0004・0008）。
 
 - 名前は同梱のもの、パス（/ か . を含む）は持ち込みのフォルダ（deck.json のあるフォルダから）
-- 上書き（brand）: primary → --key・accent → --accent・ink → --ink と、theme（今のエンジンの themes/*.yaml の形）の
-  background・ink・primary・accent・muted・surface・font。主役の色を変えたら、その上に載せる字の色（--on-key）も選び直す
+- 色は taste.json の colors に、役割 → 式で書く（式は palette.py）。実際の色は、ブランドの色から作るときに 1 度だけ計算する
+- taste.css に色の役割（--bg など）を直に書いたら、ブランドと無関係な「決まった色」になる
 """
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+import brands as BR
+import fonts as F
+import palette as P
+import places as PL
 from deckio import DEFAULT_TASTE, DeckError
 
 ROOT = Path(__file__).resolve().parent.parent / "tastes"
-# テイストが必ず決める変数（役割の名前）
-VARS = ("--bg", "--ink", "--sub", "--surface", "--key", "--on-key", "--accent", "--rule-color", "--hair-color",
-        "--font-head", "--font-body", "--font-num", "--weight-head", "--weight-num", "--track-head", "--leading",
+SKILL = "html-slide-next"
+# 色のほかに、テイストが必ず決める変数（役割の名前）。色の役割は P.ROLES と P.DERIVED
+VARS = ("--font-head", "--font-body", "--font-num", "--weight-head", "--weight-num", "--track-head", "--leading",
         "--t-giant", "--t-cover", "--t-figure", "--t-head", "--t-lead", "--t-body", "--t-note",
         "--pad-x", "--pad-top", "--pad-bottom", "--gap", "--space-1", "--space-2", "--space-3", "--space-4",
         "--rule", "--hair", "--radius", "--line", "--line-strong")
 LIMITS = {"min_text": 24, "min_note": 18, "max_chars": 320, "safe": 40, "contrast": 4.5, "contrast_large": 3.0,
           "large": 36, "large_bold": 28, "line_contrast": 1.5}
-HEX = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
-THEME = {"background": "--bg", "ink": "--ink", "primary": "--key", "accent": "--accent", "muted": "--sub", "surface": "--surface"}
+PLAIN = BR.Brand("#1c4fd6")          # ブランドも、テイストの既定の色も無いとき
 
 
 @dataclass
@@ -34,24 +37,13 @@ class Taste:
     limits: dict
     fonts: list
     image_style: str
-    brand: dict
+    brand: BR.Brand
+    colors: dict                                  # 役割の色の一式 {--bg: #…}
+    notes: list = field(default_factory=list)     # ブランドの色について知らせること
 
 
 def bundled() -> list[str]:
     return sorted(p.name for p in ROOT.iterdir() if (p / "taste.css").is_file()) if ROOT.is_dir() else []
-
-
-def _lum(hexstr: str) -> float:
-    h = hexstr.lstrip("#")
-    h = "".join(c * 2 for c in h) if len(h) == 3 else h
-    ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in ch)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def _ratio(a: str, b: str) -> float:
-    x, y = sorted((_lum(a), _lum(b)), reverse=True)
-    return (x + 0.05) / (y + 0.05)
 
 
 def var_of(css: str, name: str) -> str | None:
@@ -59,45 +51,57 @@ def var_of(css: str, name: str) -> str | None:
     return m[-1].strip() if m else None
 
 
-def _color(v, what: str) -> str:
-    if not isinstance(v, str) or not HEX.fullmatch(v.strip()):
-        raise DeckError(f"{what} は #rrggbb で書く（{v!r}）")
-    return v.strip()
+def _colors(css: str, meta: dict, name: str, brand: BR.Brand | None) -> tuple[BR.Brand, dict, list[str]]:
+    """(使ったブランド, 役割の色の一式, 知らせること)。"""
+    exprs = meta.get("colors") or {}
+    if not isinstance(exprs, dict) or not all(k in P.ROLES and isinstance(v, str) and P.EXPR.fullmatch(v.strip()) for k, v in exprs.items()):
+        raise DeckError(f"taste.json の colors が使えない（{name}）。役割（{' '.join(P.ROLES)}）→ 式（#rrggbb・brand・accent・ground・pop・tone 明るさ 鮮やかさ・veil 割合）で書く")
+    exprs = {k: v.strip() for k, v in exprs.items()}
+    for r in ("--bg", "--ink"):                # ほかの色のもとになる色。まだ無い色からは作れない
+        if exprs.get(r, "").split(" ")[0] in ("veil", "pop", "accent"):
+            raise DeckError(f"taste.json の colors の {r} に「{exprs[r]}」は使えない（{name}）。#rrggbb・brand・ground・tone のどれかで書く")
+    for r in P.ROLES + P.DERIVED:
+        v = var_of(css, r)
+        if v is None:
+            continue
+        if r in P.DERIVED:
+            raise DeckError(f"taste.css に {r} は書けない（{name}。読めるかを確かめて、エンジンが計算で作る色）")
+        if not P.HEX.fullmatch(v):
+            raise DeckError(f"taste.css の {r} は #rrggbb で書く（{name}。ブランドの色から作るなら、taste.json の colors に式で書く）")
+        exprs[r] = v
+    given = brand
+    if brand is None:
+        d = meta.get("default_brand")
+        brand = BR.load(d, Path()) if d else BR.Brand(exprs["--key"]) if P.HEX.fullmatch(exprs.get("--key", "")) else PLAIN
+    colors, notes = P.derive(exprs, brand.primary, brand.accent, brand.primary_ground)
+    if given and P.HEX.fullmatch(exprs.get("--key", "")):
+        notes.insert(0, f"テイスト「{name}」は主役の色を {exprs['--key']} に決めているので、ブランドの色 {brand.primary} を図や字に使っていない")
+    return brand, colors, notes
 
 
-def _brand(brand: dict, root: Path) -> dict:
-    """上書きする変数 {--key: 色, …}。theme の YAML を先に当て、直に書いた色が勝つ。"""
-    out = {}
-    extra = sorted(set(brand) - {"primary", "accent", "ink", "theme"})
-    if extra:
-        raise DeckError(f"brand に知らないキー: {', '.join(extra)}（使えるのは primary・accent・ink・theme）")
-    theme = brand.get("theme")
-    if theme:
-        import yaml
-        p = Path(str(theme)).expanduser()
-        p = p if p.is_absolute() else root / p
-        if not p.is_file():
-            raise DeckError(f"brand.theme のファイルが無い: {theme}")
-        try:
-            raw = yaml.safe_load(p.read_text(encoding="utf-8"))
-        except yaml.YAMLError as e:
-            raise DeckError(f"brand.theme が読めない: {e}")
-        if not isinstance(raw, dict):
-            raise DeckError("brand.theme は background・ink・primary などのキーで書いた YAML")
-        for k, var in THEME.items():
-            if raw.get(k):
-                out[var] = _color(raw[k], f"brand.theme の {k}")
-        if raw.get("primary") and not raw.get("accent"):
-            out["--accent"] = out["--key"]
-        if isinstance(raw.get("font"), str) and re.fullmatch(r"[^\"'\\;{}<>]+", raw["font"]):
-            out["font"] = raw["font"].strip()
-    for k in ("primary", "accent", "ink"):
-        if brand.get(k):
-            out[THEME[k]] = _color(brand[k], f"brand.{k}")
-    return out
+def _font(brand: BR.Brand, css: str, fonts: list) -> tuple[str, list, list[str]]:
+    """ブランドの字体。テイストが使う太さのファイルが全部そろうときだけ採る。(足す CSS, 字体の列, 知らせること)"""
+    fam = brand.font
+    same = fam and all(re.match(rf"""\s*["']?{re.escape(fam)}["']?\s*(,|$)""", var_of(css, v)) for v in ("--font-head", "--font-body"))
+    if not fam or (same and not brand.font_files):
+        return "", fonts, []
+    cfg = PL.load_config(SKILL)
+    faces, lack = [], []
+    for w in sorted({400, 700} | {int(f.get("weight", 400)) for f in fonts}):
+        own = brand.font_files.get("bold" if w >= 600 else "regular")
+        face = {"family": fam, "weight": w, **({"path": own} if own else {})}
+        faces.append(face)
+        if F.find(face, ROOT, cfg) is None:
+            lack.append(str(w))
+    if lack:
+        return "", fonts, [f"ブランドの字体 {fam} は、太さ {'・'.join(lack)} のファイルが無いので使わず、テイストの字体のままにした（設定の fonts か、ブランドの font_files に書く）"]
+    fonts = [f for f in fonts if f["family"] != fam] + faces             # 同じ名前なら、ブランドのファイルに差し替える
+    return "" if same else ";".join(f'{v}:"{fam}",{var_of(css, v)}' for v in ("--font-head", "--font-body")), fonts, []
 
 
-def load(name: str | None, root: Path, brand: dict | None = None) -> Taste:
+def load(name: str | None, root: Path, brand=None) -> Taste:
+    """brand は BR.load に渡せる形（None・色・YAML のパス・辞書）か、読み終えた Brand。"""
+    brand = brand if isinstance(brand, BR.Brand) else BR.load(brand, root)
     name = name or DEFAULT_TASTE
     if "/" in name or "\\" in name or name.startswith("."):
         d = Path(name).expanduser()
@@ -116,7 +120,7 @@ def load(name: str | None, root: Path, brand: dict | None = None) -> Taste:
         except ValueError as e:
             raise DeckError(f"taste.json が読めない（{name}）: {e}")
         if not isinstance(meta, dict):
-            raise DeckError(f"taste.json は {{limits, fonts, image_style}} で書く（{name}）")
+            raise DeckError(f"taste.json は {{colors, limits, fonts, image_style}} で書く（{name}）")
     lack = [v for v in VARS if var_of(css, v) is None]
     if lack:
         raise DeckError(f"テイスト「{name}」に無い変数: {' '.join(lack)}（同梱の taste.css を写して直す）")
@@ -130,18 +134,7 @@ def load(name: str | None, root: Path, brand: dict | None = None) -> Taste:
                                               and isinstance(f.get("weight", 400), int) for f in fonts):
         raise DeckError(f"taste.json の fonts は [{{family, weight, file}}] で書く（{name}）")
     fonts = [dict(f) for f in fonts]
-    over = _brand(brand or {}, root)
-    font = over.pop("font", None)
-    if font:
-        for v in ("--font-head", "--font-body"):
-            over[v] = f'"{font}",{var_of(css, v)}'
-        for w in (400, 700):
-            if not any(f["family"] == font and f.get("weight", 400) == w for f in fonts):
-                fonts.append({"family": font, "weight": w})
-    if "--key" in over:
-        cands = [c for c in (var_of(css, "--on-key"), over.get("--bg") or var_of(css, "--bg"), over.get("--ink") or var_of(css, "--ink"), "#ffffff", "#111111")
-                 if c and HEX.fullmatch(c)]
-        over["--on-key"] = next((c for c in cands if _ratio(c, over["--key"]) >= 4.5), max(cands, key=lambda c: _ratio(c, over["--key"])))
-    if over:
-        css += "\n:root{" + ";".join(f"{k}:{v}" for k, v in over.items()) + "}\n"
-    return Taste(name if d.parent == ROOT else d.name, d, css, limits, fonts, str(meta.get("image_style") or ""), over)
+    brand, colors, notes = _colors(css, meta, name, brand)
+    font_css, fonts, font_notes = _font(brand, css, fonts)
+    css += "\n:root{" + ";".join(f"{k}:{v}" for k, v in colors.items()) + (f";{font_css}" if font_css else "") + "}\n"
+    return Taste(name if d.parent == ROOT else d.name, d, css, limits, fonts, str(meta.get("image_style") or ""), brand, colors, [*brand.notes, *notes, *font_notes])

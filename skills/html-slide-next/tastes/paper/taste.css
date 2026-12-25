@@ -1,8 +1,5 @@
 /* paper: 紙の色と明朝の見出し。読み物向け。方針は taste.md */
 :root{
-  --bg:#efebe0; --ink:#2a2722; --sub:#5f594d; --surface:#e2dccc;
-  --key:#17606b; --on-key:#ffffff; --accent:#9c3d1e;
-  --rule-color:#2a2722; --hair-color:#b4ad9b;
   --texture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .2 0 0 0 0 .12 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --font-head:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;
   --font-body:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;

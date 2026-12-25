@@ -1,8 +1,14 @@
 <!--
-見せ方: 地図で道くらべ
-合う: 近い・遠い、どこを通るかが話の中心（通勤路・配達の回り方・施設の置き場所）
-合わない: 位置に意味が無い関係（関係の図にする）／時間だけの比較（棒の図にする）
-替える所: 2 本の道の形と距離（地図の縮尺に合わせる）、選ばせたい道だけを --key にする
+title: 地図で道くらべ
+choose: 近い・遠い、どこを通るかが話の中心（通勤路・配達の回り方・施設の置き場所）
+avoid: 位置に意味が無い関係（関係の図にする）／時間だけの比較（棒の図にする）
+composition: 簡略にした地図に 2 本の道。選ばせたい道だけ太く色を付ける
+applications: 経路の提案・拠点の置き場所・配達の順
+final: 主役は色の付いた道と、その所要時間。もう 1 本の道は比べる相手に残る
+max_parts: 道 2 本・目印 2 つ
+order: 地図と両端 → 比べる道 → 主役の道
+on_page: 道のすぐ脇（距離と所要時間）と、右下（出どころ）
+replace: 2 本の道の形と距離（地図の縮尺に合わせる）、選ばせたい道だけを --key にする
 -->
 <section>
   <style>
@@ -12,7 +18,7 @@
     .at { position: absolute; line-height: 1.4; white-space: nowrap; }
     .at b { font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); }
     .mid { transform: translateX(-50%); text-align: center; }
-    .river { color: var(--key); }
+    .river { color: var(--key-text); }
     .river strong { display: block; font-family: var(--font-num); font-variant-numeric: lining-nums; font-weight: var(--weight-num); font-size: var(--t-figure); line-height: 1.1; }
     .road { color: var(--sub); }
     .bank { transform: translate(-50%, -50%); }
@@ -31,7 +37,7 @@
       <g fill="var(--bg)" stroke="var(--sub)" stroke-width="5">
         <circle cx="360" cy="320" r="13" /><circle cx="480" cy="320" r="13" /><circle cx="600" cy="320" r="13" /><circle cx="720" cy="320" r="13" /><circle cx="840" cy="320" r="13" /><circle cx="960" cy="320" r="13" /><circle cx="1080" cy="320" r="13" /><circle cx="1200" cy="320" r="13" /><circle cx="1320" cy="320" r="13" />
       </g>
-      <path d="M240 320L480 588.3H1200L1440 320" fill="none" stroke="var(--key)" stroke-width="22" stroke-linejoin="round" />
+      <path d="M240 320L480 588.3H1200L1440 320" fill="none" stroke="var(--key-edge)" stroke-width="22" stroke-linejoin="round" />
       <circle cx="240" cy="320" r="34" fill="var(--ink)" />
       <rect x="1406" y="286" width="68" height="68" fill="var(--ink)" />
       <!-- 縮尺 -->

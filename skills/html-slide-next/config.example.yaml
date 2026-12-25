@@ -15,3 +15,8 @@
 # cache_max_mb: 1024
 
 # Node・puppeteer-core・Chrome は今の html-slide と共用する（engines/html-slide/config.yaml の node_bin・node_modules・chrome）
+
+# 外の組み見本や演出の辞書を、catalog の一覧にも出す（読むだけ）。フォルダか .json。
+# *.html は同梱の見本と同じ先頭のコメント、*.json は {items: [{title, choose, avoid, composition, …}]} の形
+# dictionary:
+#   - ~/my-dictionary
