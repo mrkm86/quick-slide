@@ -32,12 +32,14 @@
 | 図解に戻す | `edit <資料> --page 1 --mode html`（前の HTML は残っている） |
 | 順に出す | HTML に `data-step` を付け、`--layer motion --html …`（[時間の属性](../../skills/motion-slide/references/authoring.md)） |
 | 描いた絵を直す | `revise <資料> --page 1 --note "夜にする"`（[挿絵](images.md)） |
+| 題・話す台本・絵の注文を替える | `--op '{"do": "page-set", "page": 3, "key": "talk", "value": "…"}'`（`key` は `title`・`talk`・`draw`。`draw` を替えると、置いてあった絵は外れて描き直しになる） |
 | 並べ替える・外す・足す | `--page 3 --move-to 5`・`--page 3 --remove`・`--op '{"do": "add", "id": "cost", "title": "…", "html": "<section>…</section>", "after": 3}'` |
 | 戻す | `undo <資料>`（1 つずつ。絵の直しも戻る） |
 
 - **`--layer` のほかが変わっていれば、書き込まずに名前で断る**（「図だけを直すはずが、文字も変わっている」）。断られたら、頼まれていない変更を外す。広く直すことを頼まれたのなら `--layer whole`
 - 前の形は資料の `.slide/history/` に残る。人に渡すのは出力（PDF・画像・`deck.html`）だけにする。フォルダごと渡すと、`.slide/` の控えと `deck.json` の台本も渡る
 - 数字・固有の名前は、言われない限り変えない
+- 文字・図・絵の直しは、そのページだけを描き直す。テイスト・ブランドを替える、並べ替える、足す・外すは、全部のページを描き直す
 
 ## 言い方を足す
 

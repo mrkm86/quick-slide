@@ -24,6 +24,7 @@ from . import codex_run as X
 from . import deckio as D
 from . import modes as M
 from . import oscompat as OS
+from . import painter as PT
 from . import places as PL
 from . import progress as PR
 from . import render as R
@@ -236,9 +237,18 @@ def gen_map(slots: list[dict]) -> dict:
 def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[int, int]:
     """jobs（{slot, text, refs, dest, extra}）を並列に描く。(rc, 描けた数)。認証はここで 1 度だけ。"""
     cfg = PL.load_config(SKILL)
+    hand = PT.chosen(cfg)
+    if hand == PT.HAND:
+        for j in jobs:
+            s = j["slot"]
+            f = PT.order(deck.root, s, j["text"], j["refs"], deck.root / "assets" / "gen" / f"{s['page']}-{s['slot']}.png")
+            log(f"  描く注文: {f}")
+        PR.say(f"絵の注文を {len(jobs)} 枚分書いた。描いた絵を置けば、画面に入る")
+        log("ここでは描かない（描き手は hand）。注文のとおりに描いて、書いてある所に置いてから build する")
+        return 1, 0
     try:
-        cli = X.find_cli(cfg, ("SLIDE_CODEX", "HTML_SLIDE_CODEX"))
-        auth = X.check_auth(cli, log=log)
+        cli = X.find_cli(cfg, ("SLIDE_CODEX", "HTML_SLIDE_CODEX")) if hand == PT.CODEX else hand
+        auth = X.check_auth(cli, log=log) if hand == PT.CODEX else None
     except X.CodexError as e:
         log(f"NG: {e.detail}")
         return 4, 0
@@ -258,8 +268,9 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
             refs.append(Path(j["lead"]))
             text += (f"\n添付の参照画像{len(refs)}は、同じ場面の別の絵。画風・線の太さ・色・光の向き・見る角度をそろえるための見本で、そこに写っている物はこの絵には描かない。")
         cand = dest.with_name(dest.stem + ".try.png")
-        got = X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=int(cfg.get("timeout") or TIMEOUT),
-                         should_stop=runner.stop.is_set, shape=j["slot"]["shape"])
+        limit = int(cfg.get("timeout") or TIMEOUT)
+        got = (X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=limit, should_stop=runner.stop.is_set, shape=j["slot"]["shape"])
+               if auth else PT.command(cli, text, refs, cand, shape=j["slot"]["shape"], timeout=limit, should_stop=runner.stop.is_set))
         if j["slot"]["clear"]:
             try:
                 cut_clear(cand, j["slot"]["role"])
@@ -323,8 +334,9 @@ def leads(slots: list[dict]) -> dict:
 def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1, restyle: bool = False) -> tuple[int, int]:
     """まだ絵の無い生成の枠を描く。(rc, 描いた数)。同じ指示の枠は 1 枚だけ描いて使い回す。"""
     todo, seen, lead = [], set(), leads(slots)
+    hand = PT.chosen(PL.load_config(SKILL)) == PT.HAND           # 置いてもらう絵は枠ごとの場所なので、同じ指示でも枠の数だけ注文を書く
     for s in slots:
-        if s["origin"] == "generated" and not s["wrong"] and (not s["exists"] or (restyle and s["other_style"])) and s["key"] not in seen:
+        if s["origin"] == "generated" and not s["wrong"] and (not s["exists"] or (restyle and s["other_style"])) and (hand or s["key"] not in seen):
             if not s["prompt"]:
                 log(f"NG: {s['page']} の {s['slot']}: data-gen に何を描くかが書いていない")
                 return 2, 0
@@ -341,8 +353,9 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
         log(f"NG: 絵の枠の書き方に誤りがあるページは描かない: {'・'.join(wrong)}（check で見る）")
     if not todo:
         return (2 if wrong else 0), 0
-    for j in todo:
-        _keep(Path(j["dest"]))
+    if not hand:
+        for j in todo:
+            _keep(Path(j["dest"]))
     rc, n = _draw(deck, todo, parallel, retries)
     for s in slots:
         s["exists"] = s["exists"] or bool(s["path"] and Path(s["path"]).is_file())
@@ -359,7 +372,7 @@ def pick(deck, slots: list[dict], page: str, slot: str | None) -> dict:
         raise DeckError(f"ページ {pid} の絵の枠の書き方に誤りがある。先に直す（check で見る）")
     if len(mine) > 1:
         raise DeckError(f"ページ {pid} には枠が {len(mine)} つある。--slot で選ぶ（{' / '.join(s['slot'] + ROLE[s['role']] for s in mine)}）")
-    if mine[0]["origin"] != "generated":
+    if mine[0]["origin"] != "generated" and not (mine[0]["origin"] == "placed" and PT.chosen(PL.load_config(SKILL)) == PT.HAND):
         raise DeckError(f"{pid} の {mine[0]['slot']} は持ち込みの絵。直せるのは Codex で描いた絵だけ（差し替えるなら、ファイルか src を替える）")
     return mine[0]
 

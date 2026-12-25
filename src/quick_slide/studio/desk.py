@@ -1,0 +1,446 @@
+"""いまの状態と、頼みごとを 1 つずつ片付ける係。画面はここの `state` をそのまま映す。"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import threading
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+from . import make as M
+from . import say as S
+from .engine import Engine, EngineFailed, deckio, edit, gallery, newest, out_of, painter, places, report, sources, stamp
+from .writer import Writer, WriterFailed
+
+WAITING = 5                       # 順番待ちの上限
+POLL, SETTLE = 0.6, 1.5
+MODE_NAMES = {"html": "図解", "image": "1 枚の絵", "motion": "動き"}
+HANDS = {painter.CODEX: "Codex", painter.HAND: "手で置く（注文だけを書く）"}
+
+
+class Busy(Exception):
+    pass
+
+
+class Desk:
+    def __init__(self, work: Path, writer: str = "auto", hand: str = "") -> None:
+        self.work = work.resolve()
+        self.halt = threading.Event()                      # サーバを終える
+        self.stop = threading.Event()                      # いまの仕事を止める
+        self.hand = hand or painter.chosen(places.load_config("slide"))
+        self.engine = Engine(self.tell, self.stop, self.hand)
+        self.writer = Writer(writer, self.stop)
+        self.cond = threading.Condition()
+        self.v, self.line, self.busy, self.plan, self.told = 1, "", "", [], []
+        self.root: Path | None = None
+        self.page = ""
+        self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
+        self.stops = (0, 1)
+        self.jobs: queue.Queue = queue.Queue(WAITING)
+        self.seen: tuple = ()
+        self._cache: tuple = ()
+        found = self.decks()
+        if len(found) == 1:
+            self._open(found[0])
+        self.threads = [threading.Thread(target=t, daemon=True) for t in (self._work, self._watch)]
+        for t in self.threads:
+            t.start()
+
+    # --- 状態 ---
+
+    def bump(self) -> None:
+        with self.cond:
+            self.v += 1
+            self.cond.notify_all()
+
+    def tell(self, line: str, plan: list[str] | None = None) -> None:
+        """進みの 1 行。端末にも同じ文を出す。"""
+        self.line = line
+        if plan is not None:
+            self.plan = plan
+        print(line, flush=True)
+        self.bump()
+
+    def answer(self, asked: str, line: str, ok: bool = True) -> None:
+        self.told = [*self.told[-7:], {"asked": asked, "said": line, "ok": ok}]
+        self.tell(line)
+
+    def decks(self) -> list[Path]:
+        """作業フォルダの中の資料（3 段まで）。"""
+        out = []
+        for base, dirs, files in os.walk(self.work):
+            here = Path(base)
+            depth = len(here.relative_to(self.work).parts)
+            if "deck.json" in files:
+                out.append(here)
+                dirs[:] = []
+                continue
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "out")) if depth < 3 else []
+        return sorted(out, key=lambda p: -(p / "deck.json").stat().st_mtime)[:50]
+
+    def key(self, root: Path) -> str:
+        """画面と URL での名前（作業フォルダから見た場所）。作業フォルダそのものが資料なら「_」。"""
+        return root.relative_to(self.work).as_posix() if root != self.work else "_"
+
+    def find(self, key: str) -> Path:
+        root = next((d for d in self.decks() if self.key(d) == key), None)
+        if root is None:
+            raise deckio.DeckError(f"資料「{key}」が無い")
+        return root
+
+    def wait(self, since: int, timeout: float) -> dict:
+        with self.cond:
+            self.cond.wait_for(lambda: self.v != since or self.halt.is_set(), timeout)
+        return self.state()
+
+    def state(self) -> dict:
+        v, rows = self.v, []
+        for n, d in enumerate(self.decks(), 1):
+            try:
+                title = json.loads((d / "deck.json").read_text(encoding="utf-8")).get("title")
+            except (OSError, ValueError, AttributeError):
+                title = None
+            rows.append({"no": n, "key": self.key(d), "title": str(title or d.name), "open": d == self.root})
+        return {"v": v, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
+                "deck": self._deck(), "writer": self.writer.name(), "painter": HANDS.get(self.hand, Path(self.hand).name),
+                "tastes": [{"name": n, "title": _taste_title(n)} for n in M.TASTES], "modes": [{"name": k, "title": t} for k, t in MODE_NAMES.items()]}
+
+    def _deck(self) -> dict | None:
+        root = self.root
+        if root is None:
+            return None
+        base = {"key": self.key(root), "title": root.name, "pages": [], "stamp": str(stamp(root)), "page": self.page, "stop": self.stops[0], "stops": self.stops[1]}
+        try:
+            deck = deckio.load(root)
+        except deckio.DeckError as e:
+            return {**base, "wrong": str(e)}
+        rep = report(root)
+        found = {p["id"]: p for p in rep["pages"]}
+        url = "/d/" + quote(self.key(root)) + "/"
+        drawn = {s["id"] for s in rep["scenes"]}
+        fresh = self.engine.fresh(root)                       # 直したあと、まだ描いていない間の検査は、前の形のもの
+        pages = []
+        for row in edit.listing(deck):
+            f = found.get(row["id"], {}).get("findings", [])
+            looked = row["id"] in drawn and fresh
+            shot = out_of(root) / "slides" / f"slide-{row['no']:02d}.png"
+            pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
+                          "findings": [{"level": x["level"], "text": S.sentence(row["no"], x)} for x in f if x["level"] in ("error", "warn")],
+                          "image": f"{url}slides/slide-{row['no']:02d}.png?v={shot.stat().st_mtime_ns}" if row["id"] in drawn and shot.is_file() else ""})
+        if self.page not in {p["id"] for p in pages}:
+            self.page = pages[0]["id"]
+        ideas = self._ideas()
+        return {**base, "title": deck.title, "page": self.page, "pages": pages, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
+                "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "undo": edit.last(root),
+                "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
+                "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx") if (out_of(root) / n).is_file()],
+                "ideas": {"asked": ideas["asked"], "chosen": ideas["chosen"], "options": [{"no": i, "title": o["title"]} for i, o in enumerate(ideas["options"], 1)]} if ideas else None}
+
+    # --- 案 ---
+
+    def _ideas(self) -> dict | None:
+        try:
+            got = json.loads((places.work(self.root) / "proposals.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return got if got.get("at") == edit.count(self.root) else None          # そのあとに別の直しが入ったら、古い案は出さない
+
+    def _keep_ideas(self, asked: str, options: list[dict], chosen: int | None) -> None:
+        f = places.work(self.root) / "proposals.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"asked": asked, "options": options, "chosen": chosen, "at": edit.count(self.root)}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    # --- 頼みごと ---
+
+    def ask(self, name: str, **more) -> None:
+        """順番待ちに入れる。止める・ページを開く・資料を開くは、待たせない。"""
+        if name == "stop":
+            self.stop.set()
+            return
+        with self.cond:
+            self.todo += 1
+            root = self.root
+        try:
+            self.jobs.put_nowait((name, more, root))
+        except queue.Full:
+            with self.cond:
+                self.todo -= 1
+            raise Busy(f"順番待ちがいっぱい（{WAITING} つ）。前の頼みごとが終わるのを待つ") from None
+        self.bump()
+
+    def open(self, key: str) -> None:
+        root = self.find(key)
+        with self.cond:
+            if self.todo:                                     # 待っている頼みごとは、いま開いている資料へのもの
+                raise Busy(f"いまは「{self.busy or '頼みごと'}」の途中なので、終わってから開く")
+            self._open(root)
+        self.bump()
+
+    def _open(self, root: Path) -> None:
+        self.root, self.page, self.seen, self.plan, self.stops = root, "", (), [], (0, 1)
+
+    def look(self, page: str, stop: int = 0, stops: int = 1) -> None:
+        if self.root is None:
+            raise deckio.DeckError("資料を開いていない")
+        to = (deckio.pick(deckio.load(self.root), page).id, (stop, stops))
+        if to != (self.page, self.stops):
+            self.page, self.stops = to
+            self.bump()
+
+    def _work(self) -> None:
+        while not self.halt.is_set():
+            try:
+                name, more, root = self.jobs.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            asked = more.get("text") or more.pop("label", "") or name
+            self.stop.clear()
+            self.busy = asked[:80]
+            try:
+                if name != "new" and root != self.root:       # 待っている間に、新しい資料が開いた
+                    raise deckio.DeckError(f"頼まれたときに開いていた資料（{self.key(root) if root else '無し'}）と、いまの資料が違うので、当てなかった。資料を開き直して、もう一度頼む")
+                said = getattr(self, "do_" + name)(**more)
+                self.answer(asked, said or "できた")
+            except (deckio.DeckError, WriterFailed, EngineFailed) as e:
+                self.answer(asked, str(e), ok=False)
+            except Exception as e:  # noqa: BLE001 - 1 つの失敗で係を止めない
+                self.answer(asked, f"思わぬ失敗: {type(e).__name__}: {str(e)[:160]}", ok=False)
+            finally:
+                self.busy, self.plan = "", []
+                with self.cond:
+                    self.todo -= 1
+                self.bump()
+
+    def _need(self) -> Path:
+        if self.root is None:
+            raise deckio.DeckError("資料を開いていない。左の一覧から開くか、「〇〇の資料を作って」と頼む")
+        return self.root
+
+    def do_say(self, text: str) -> str:
+        deck = deckio.load(self.root) if self.root else None
+        how = S.read(text, deck, self.page or None)
+        kind = how["kind"]
+        if kind == "stop":
+            return "止めるものが無い"
+        if kind == "new":
+            return self.do_new(text)
+        if kind == "go":
+            self.look(how["page"])
+            return f"{deckio.pick(deck, how['page']).no} ページ目を開いた"
+        if kind == "export":
+            return self.do_export(how["format"])
+        if kind == "fill":
+            return self.do_fill()
+        if kind == "undo":
+            return self.do_undo()
+        if kind == "pick":
+            return self.do_pick(how["no"])
+        if kind == "op":
+            return self.do_op(how["op"])
+        if kind == "redraw":
+            return self._redraw(deck, how)
+        return self._write(deck, how, text)
+
+    def do_new(self, text: str, material: str = "") -> str:
+        if (self.work / "deck.json").is_file():
+            raise deckio.DeckError("この画面は 1 冊の資料のフォルダを開いている。新しい資料は、その上のフォルダを開いた画面で頼む")
+        self.tell("頼みごとを読んでいる")
+        root, rep, notes = M.make(self.work, self.writer.ask, self.engine.build, self.tell, text, material)
+        self._open(root)
+        self.seen = self.engine.drew[2]
+        n = len(rep["pages"])
+        pics = [p["no"] for p in rep["pages"] if any(f["rule"] == "empty-slot" for f in p["findings"])]
+        said = [f"{n} ページの資料「{deckio.load(root).title}」を作った。{self._checked(rep)}", *notes]
+        if pics:
+            said.append(self.do_fill())
+        return "。".join(s.rstrip("。") for s in said)
+
+    def do_op(self, op: dict) -> str:
+        root = self._need()
+        got = edit.apply_all(root, [op])
+        return self._after(got, {p for g in got for p in g["pages"]})
+
+    def do_undo(self) -> str:
+        root = self._need()
+        ideas = self._ideas()
+        said = edit.undo(root)
+        if ideas and ideas["chosen"]:                         # 案を当てた直しを戻したら、案はまだ選べる
+            self._keep_ideas(ideas["asked"], ideas["options"], None)
+        self.engine.build(root)
+        self.seen = self.engine.drew[2]
+        return f"戻した（{said}）"
+
+    def do_pick(self, no: int) -> str:
+        root, ideas = self._need(), self._ideas()
+        if not ideas:
+            raise deckio.DeckError("選べる案が無い（案を出したあとに、別の直しが入った）。もう一度頼む")
+        if not 1 <= no <= len(ideas["options"]):
+            raise deckio.DeckError(f"案は {len(ideas['options'])} 番まで")
+        if ideas["chosen"] == no:
+            return f"{no} 番は、いま入っている案"
+        if ideas["chosen"]:
+            edit.undo(root)
+        got = edit.apply_all(root, ideas["options"][no - 1]["ops"])
+        self._keep_ideas(ideas["asked"], ideas["options"], no)
+        return f"{no} 番の案にした。" + self._after(got, {p for g in got for p in g["pages"]})
+
+    def do_fill(self, pages: list[str] | None = None) -> str:
+        root = self._need()
+        rc, said = self.engine.run("fill", str(root), "--here", "--progress", *(x for p in pages or [] for x in ("--page", p)))
+        rep = self.engine.build(root)
+        self.seen = self.engine.drew[2]
+        left = sum(any(f["rule"] == "empty-slot" for f in p["findings"]) for p in rep["pages"])
+        if self.hand == painter.HAND and left:
+            return f"絵の注文を {self.key(root)}/.slide/orders に書いた。描いた絵を、注文に書いた場所へ置くと画面に入る"
+        if rc:
+            why = next((t.split(":", 1)[-1].strip() for t in said.splitlines() if t.startswith(("NG:", "警告:"))), "")
+            return f"描けていない絵が {left} ページにある" + (f"（{why[:160]}）" if why else "") if left else "絵を描いた"
+        return "絵を描いた" if not left else f"描けていない絵が {left} ページにある"
+
+    def do_export(self, format: str) -> str:  # noqa: A002 - 画面からの名前のまま
+        root = self._need()
+        fmts = {"pdf": "pdf", "png": "png,thumbs", "pptx": "pptx"}.get(format)
+        if fmts is None:
+            raise deckio.DeckError("書き出せるのは pdf・png・pptx")
+        rep = self.engine.build(root, "--format", ",".join(dict.fromkeys(["png", "thumbs", *fmts.split(",")])))
+        self.seen = self.engine.drew[2]
+        name = {"pdf": "deck.pdf", "png": "slides/", "pptx": "deck.pptx"}[format]
+        if format != "png" and not (out_of(root) / name).is_file():
+            raise EngineFailed(f"{name} を作れなかった")
+        return f"書き出した: {self.key(root)}/out/{name}。{self._checked(rep)}"
+
+    def do_refresh(self) -> str:
+        """外で変わった資料を描き直す。"""
+        root = self._need()
+        rep = self.engine.build(root)
+        self.seen = self.engine.drew[2]
+        return f"変わった所を描き直した。{self._checked(rep)}"
+
+    def _write(self, deck, how: dict, text: str) -> str:
+        root, single, skipped = deck.root, len(how["pages"]) == 1, []
+        nos = "・".join(str(deckio.pick(deck, x).no) for x in how["pages"]) if len(how["pages"]) < len(deck.pages) or single else "全部の"
+        self.tell(f"{nos} ページ目の直し方を考えている" if nos != "全部の" else "全部のページの直し方を考えている")
+        if single or how["order"]:
+            ideas = S.options(self.writer.ask, deck, how, text)
+        else:                                                # 何ページにもわたる直しは、1 ページずつ並べて考える
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(M.PARALLEL) as ex:
+                each = list(ex.map(lambda x: _one(self.writer.ask, deck, {**how, "pages": [x]}, text), how["pages"]))
+            ops = [o for got, _ in each if got for o in got[0]["ops"]]
+            if not ops:
+                raise deckio.DeckError(each[0][1] or "直す所が見つからなかった")
+            skipped = [str(deckio.pick(deck, x).no) for x, (got, _) in zip(how["pages"], each) if not got]
+            ideas = [{"title": text[:40], "ops": ops}]
+        if how["ask_only"]:
+            self._keep_ideas(text, ideas, None)
+            return "案を出した。" + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas, 1)) + "番号で選ぶ"
+        before = report(root)
+        got = edit.apply_all(root, ideas[0]["ops"])
+        hit = {p for g in got for p in g["pages"]}
+        said = self._after(got, hit, before, how["layer"] if how["layer"] in edit.L.ALLOW else "whole" if how["whole"] else "look")
+        if skipped:
+            said += f"。{'・'.join(skipped)} ページ目は、直す所が無いか、直せなかった"
+        if len(ideas) > 1:
+            self._keep_ideas(text, ideas, 1)
+            said += "。ほかの案: " + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas[1:], 2))
+        return said
+
+    def _redraw(self, deck, how: dict) -> str:
+        page = deckio.pick(deck, how["page"])
+        rc, said = self.engine.run("revise", str(deck.root), "--here", "--progress", "--page", page.id, "--note", how["note"])
+        if self.hand == painter.HAND and "描く注文" in said:
+            return f"{page.no} ページ目の絵の注文を {self.key(deck.root)}/.slide/orders に書いた。描いた絵を置くと画面に入る"
+        if rc:
+            raise EngineFailed(next((t.split(":", 1)[-1].strip() for t in said.splitlines() if t.startswith(("NG:", "警告:"))), "絵を直せなかった"))
+        self.engine.build(deck.root)
+        self.seen = self.engine.drew[2]
+        return f"{page.no} ページ目の絵を直した"
+
+    def _after(self, got: list[dict], hit: set[str], before: dict | None = None, layer: str = "whole") -> str:
+        """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
+        root = self.root
+        deck = deckio.load(root)
+        if len(hit) == 1:
+            self.look(next(iter(hit)))
+        rep = self.engine.build(root)
+        failed = ""
+        if before is not None:
+            was = {p["id"]: p for p in before["pages"]}
+            worse = {p["id"] for p in rep["pages"] if p["id"] in hit and len(M.errors(p)) > len(M.errors(was.get(p["id"], {"findings": []})))}
+            if worse:
+                n = edit.count(root)
+                try:
+                    rep, _ = M.repair(root, self.writer.ask, self.engine.build, self.tell, rep, worse, layer)
+                except WriterFailed as e:                     # 頼まれた直しは入っている。後始末だけができなかった
+                    failed = f"。誤りの直しは考えられなかった（{e}）"
+                edit.join(root, n)                            # 誤りを直した分も、undo 1 回で一緒に戻る
+        self.seen = self.engine.drew[2]
+        said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
+        pics = [p.id for p in deck.pages if p.id in hit and p.mode == "image"] if any("mode" in g["layers"] or "picture" in g["layers"] for g in got) else []
+        if pics:
+            return f"{said}。{self.do_fill(pics)}"
+        return f"{said}。{self._checked(rep, hit)}{failed}"
+
+    def _checked(self, rep: dict, hit: set[str] | None = None) -> str:
+        bad = [S.sentence(p["no"], f) for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
+        bad += [f["detail"] for f in rep.get("doc", []) if f["level"] == "error"] if hit is None else []
+        lost = f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
+        return ("検査の誤りは無い" if not bad else f"検査の誤りが {len(bad)} 件ある。{bad[0]}") + lost
+
+    # --- 見張り ---
+
+    def _watch(self) -> None:
+        """開いている資料が外で変わったら、描き直しを頼む。ほかの人（会話のエージェント）が自分で描いていれば、画面だけを新しくする。"""
+        shown, names = 0, ()
+        while not self.halt.wait(POLL):
+            try:
+                root = self.root
+                now = tuple(self.key(d) for d in self.decks())
+                if now != names:
+                    names = now
+                    self.bump()
+                if root is None or self.busy or not self.jobs.empty():
+                    continue
+                if not (root / "deck.json").is_file():
+                    self.root = None
+                    self.bump()
+                    continue
+                if stamp(root) != shown:
+                    shown = stamp(root)
+                    self.bump()
+                rows = sources(root)
+                if rows == self.seen:
+                    continue
+                if time.time_ns() - newest(rows) < SETTLE * 1e9 and self.seen:       # 書いている途中かもしれない
+                    continue
+                if sources(root) != rows:
+                    continue
+                self.seen = rows
+                if not self.engine.fresh(root) and not self.busy:
+                    self.ask("refresh", label="資料のファイルが変わった")
+            except (OSError, Busy, ValueError):
+                continue
+
+    def close(self) -> None:
+        self.halt.set()
+        self.stop.set()
+        self.bump()
+
+
+def _one(ask, deck, how: dict, text: str) -> tuple[list[dict] | None, str]:
+    try:
+        return S.options(ask, deck, how, text), ""
+    except deckio.DeckError as e:                             # 直す所の無いページは飛ばす
+        return None, str(e)
+    except WriterFailed as e:
+        if e.stops:
+            raise
+        return None, str(e)
+
+
+def _taste_title(name: str) -> str:
+    f = gallery.T.ROOT / name / "taste.md"
+    return f.read_text(encoding="utf-8").splitlines()[0].split("—")[-1].strip() if f.is_file() else name

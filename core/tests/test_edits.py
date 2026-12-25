@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from common import CORE, ROOT, check, cli, deck, tmp
-from test_pictures import Studio
+from test_pictures import Studio, runnable
 from slidecore import deckio as D
 from slidecore import edit as E
 from slidecore import layers as L
@@ -55,6 +55,20 @@ def t_edit_one_place():
         check(False, "戻すものが無いのに戻した")
     except D.DeckError:
         pass
+
+
+def t_edit_together():
+    """まとめて当てた直しは、undo 1 回で全部戻る。途中で断られたら、どれも当てない"""
+    root = deck(THREE)
+    was = digest(root)
+    got = E.apply_all(root, [{"do": "words", "page": 1, "item": 1, "to": "短い題"}, {"do": "words", "page": 1, "item": 2, "to": "短い文"}, {"do": "words", "page": 3, "item": 1, "to": "始める"}, {"do": "set", "key": "taste", "value": "pitch"}])
+    check(len(got) == 4 and E.count(root) == 1 and digest(root) != was, str(got))
+    check("短い題" in E.undo(root) and digest(root) == was and not E.last(root), "1 回で戻らない")
+    try:
+        E.apply_all(root, [{"do": "words", "page": 1, "item": 1, "to": "短い題"}, {"do": "move", "page": 1, "to": 9}])
+        check(False, "通した")
+    except D.DeckError:
+        check(digest(root) == was and not E.last(root), "断ったのに、途中まで当てた")
 
 
 def t_edit_title_follows():
@@ -232,3 +246,79 @@ def t_undo_picture():
     check(f.read_bytes() == was, "絵が戻らない")
     cli("revise", root, "--here", "--page", 1, "--note", "夜にする", ok=4)
     cli("undo", root, ok=2)
+
+
+def t_painter():
+    """描き手を差し替えられる: hand は注文だけを書いて、置いた絵が入る。Codex の中では、言わなくても hand。コマンドには注文を渡して描かせる"""
+    from slidecore import painter as PT
+    pic = '<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'
+    root, st = deck({"a": pic}), Studio()
+    for env in ({"SLIDE_PAINTER": "hand"}, {"CODEX_THREAD_ID": "x"}):
+        said = st("fill", root, "--here", ok=1, env=env)
+        check(not st.calls and "描く注文" in said, said)
+    order = (root / ".slide" / "orders" / "a-m.md").read_text(encoding="utf-8")
+    check("朝の受付" in order and "`assets/gen/a-m.png`" in order, order)
+    st("fill", root, "--here", env={"CODEX_THREAD_ID": "x", "SLIDE_PAINTER": "codex"})
+    check(len(st.calls) == 1, "codex と名指ししたのに、描いていない")
+    root = deck({"a": pic})
+    exe = tmp() / "paint.py"
+    exe.write_text("#!/usr/bin/env python3\nimport json, sys\nfrom PIL import Image\na = json.load(sys.stdin)\nassert '朝の受付' in a['text'] and a['shape']\nImage.effect_noise((1200, 800), 90).convert('RGB').save(a['out'], 'PNG')\n", encoding="utf-8")
+    exe.chmod(0o755)
+    said = st("fill", root, "--here", env={"SLIDE_PAINTER": runnable(exe)})
+    check(not st.calls and "fill: 1 枚描いた" in said and len(list((root / ".slide" / "pictures").glob("gen-*.png"))) == 1, said)
+    check(PT.chosen({"painter": "hand"}) == "hand", "設定の painter を読まない")
+
+
+def t_spill():
+    """図・絵・地の直しに紛れて、文字を消す指定・見出しの見た目を変える指定が入っていれば断る。図の箱の寸法を変えるのは通す"""
+    src = '<section><style>.bar{width:300px}.t{font-size:var(--t-body)}</style><h2 class="t">題</h2><div class="bar">10 分</div><p class="t">注記</p></section>'
+    ok = [src.replace("300px", "500px"), src.replace(".bar{", ".bar{margin-left:40px;"), src.replace("</style>", ".bar:hover{opacity:.9}</style>"), src.replace("</style>", ".bar h2{color:red}.bar > p{display:none}</style>"), src.replace("</style>", ".bar{transform:scale(0.8);line-height:0.9}</style>")]
+    for new in ok:
+        check(L.broken(src, new, "figure") == [], new)
+    for css in ("h2{display:none}", "section h2.t{visibility:hidden}", ".t{opacity:0}", "*{font-size:0}", "@media screen{p{display: none}}", "section{opacity:0}", "p{transform: scale(0)}", ".t{height:0;overflow:hidden}"):
+        for layer in ("figure", "look", "ground"):
+            check("文字が見えるかどうか" in L.broken(src, src.replace("</style>", css + "</style>"), layer), f"{layer}: {css}")
+    check(L.broken(src, src.replace('<p class="t">', '<p class="t" hidden>'), "look") == ["文字が見えるかどうか"], "hidden")
+    big = src.replace("</style>", "h2{font-size:90px}</style>")
+    check(L.broken(src, big, "figure") == ["見出しの見た目"] and L.broken(src, big, "look") == [], str(L.broken(src, big, "figure")))
+    check(L.broken(src, src.replace("題</h2>", "題</h2>").replace('<h2 class="t">', '<h2 class="t" style="color:red">'), "figure") == ["見出しの見た目"], "見出しの style")
+
+
+def t_hand_each_slot():
+    """手で置くときは、同じ指示の絵でも、枠の数だけ注文を書く"""
+    pic = '<section><h2>{}の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'
+    root, st = deck({"a": pic.format("一"), "b": pic.format("二")}), Studio()
+    st("fill", root, "--here", ok=1, env={"SLIDE_PAINTER": "hand"})
+    check(sorted(p.name for p in (root / ".slide" / "orders").glob("*.md")) == ["a-m.md", "b-m.md"], "注文が足りない")
+
+
+def t_stop_painting():
+    """描いている途中で止められたら、描く子も止まって、待たずに終わる"""
+    import signal, threading, time
+    if os.name == "nt":                         # Windows は組（Job）ごと止まる。合図は届かない
+        return
+    root = deck({"a": '<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'})
+    exe, mark = tmp() / "slow.py", tmp() / "pid"
+    exe.write_text(f"#!/usr/bin/env python3\nimport os, time\nopen({str(mark)!r}, 'w', encoding='utf-8').write(str(os.getpid()))\ntime.sleep(120)\n", encoding="utf-8")
+    exe.chmod(0o755)
+    p = subprocess.Popen([sys.executable, str(ROOT / "skills" / "quick-slide" / "scripts" / "slide.py"), "fill", str(root), "--here"], env={**os.environ, "SLIDE_PAINTER": str(exe)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(300):
+        if mark.is_file() and mark.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.1)
+    p.send_signal(signal.SIGTERM)
+    check(p.wait(20) == 143, str(p.returncode))
+    try:
+        os.kill(int(mark.read_text(encoding="utf-8")), 0)
+        check(False, "描く子が残っている")
+    except ProcessLookupError:
+        pass
+
+
+def t_build_turns():
+    """同じ資料を 2 つが同時に書き出しても、順番に書いて、どちらも通る"""
+    from concurrent.futures import ThreadPoolExecutor
+    root = deck(THREE)
+    with ThreadPoolExecutor(2) as ex:
+        got = [f.result() for f in [ex.submit(cli, "build", root, "--here", "--format", "png,thumbs", "--no-fill", "--progress") for _ in range(2)]]
+    check([g[0] for g in got] == [0, 0] and len(list((root / "out" / "slides").glob("*.png"))) == 3, str([g[2][-300:] for g in got]))

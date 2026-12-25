@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
@@ -60,6 +61,7 @@ class Deck:
     raw: dict
     title: str
     pages: list
+    began: int = 0                                 # 読み始めた時刻（ns）。これより後に変わった元のファイルは、読んでいないかもしれない
 
 
 def bad(rule: str, target: str, detail: str, fix: str = "", level: str = "error") -> dict:
@@ -106,6 +108,7 @@ def pick(deck: Deck, page) -> Page:
 
 
 def load(path) -> Deck:
+    began = time.time_ns()
     file = deck_file(path)
     root = file.parent
     try:
@@ -148,7 +151,7 @@ def load(path) -> Deck:
     pages, seen = [], set()
     for no, s in enumerate(specs, 1):
         pages.append(_page(root, no, s, seen, mode))
-    return Deck(root, raw, title, pages)
+    return Deck(root, raw, title, pages, began)
 
 
 def _page(root: Path, no: int, s, seen: set, mode: str = M.DEFAULT) -> Page:

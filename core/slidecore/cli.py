@@ -21,11 +21,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html
 import json
 import os
 import re
 import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -45,6 +47,7 @@ from . import places as PL  # noqa: E402
 from . import pptx_pages as PP  # noqa: E402
 from . import progress as PR  # noqa: E402
 from . import modes as M  # noqa: E402
+from . import oscompat as OS  # noqa: E402
 from . import render as R  # noqa: E402
 from . import review as V  # noqa: E402
 from . import tastes as T  # noqa: E402
@@ -139,7 +142,30 @@ def cmd_build(a) -> int:
     return make(deck, taste, out, fmts, slots, fill_rc, wanted=wanted if part else None)
 
 
+@contextlib.contextmanager
+def alone(out: Path):
+    """同じ出力先へ 2 つが同時に書かない（会話のエージェントと画面が、同じ資料を同時に描くことがある）。"""
+    out.mkdir(parents=True, exist_ok=True)
+    fd = os.open(out / ".build.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        if not OS.lock_nowait(fd):
+            PR.say("ほかの書き出しが終わるのを待っている")
+            until = time.monotonic() + R.TIMEOUT
+            while not OS.lock_nowait(fd):
+                if time.monotonic() > until:
+                    raise R.RenderError(f"ほかの書き出しが終わらない（{out}）")
+                time.sleep(0.2)
+        yield
+    finally:
+        os.close(fd)
+
+
 def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
+    with alone(out):
+        return _make(deck, taste, out, fmts, slots, fill_rc, review, wanted)
+
+
+def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
     """検査して、頼まれた形で書き出す。wanted があれば、そこと変わったページだけを描き、残りは前の回のものを使う。"""
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -196,7 +222,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
     info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
-            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
+            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
     PR.say(f"できた。誤り {rep['errors']} 件・警告 {rep['warnings']} 件")
@@ -350,8 +376,7 @@ def ops_of(a) -> list[dict]:
 
 
 def cmd_edit(a) -> int:
-    for op in ops_of(a):
-        got = E.apply(a.deck, op)
+    for got in E.apply_all(a.deck, ops_of(a)):
         print(got["say"])
     print("見るには: build --changed --no-fill（変わったページだけを描く。--here で作った資料なら --here も）。戻すには: undo", file=sys.stderr)
     return 0
@@ -592,4 +617,5 @@ def run(skill: str, argv=None) -> int:
     HOME_MODE = {"image-slide": "image", "motion-slide": "motion"}.get(skill, "html")
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
+    signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))     # 止められたら、後始末（描いている子を止める・錠を外す）を通って終わる
     return main(argv)
