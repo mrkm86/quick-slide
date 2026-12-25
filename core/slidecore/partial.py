@@ -34,7 +34,7 @@ def _material(root: Path, out: Path | None) -> list:
     found = []
     for at, dirs, files in os.walk(root):
         here = Path(at)
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (here / d / "deck-info.json").is_file()
+        dirs[:] = sorted(d for d in dirs if d not in (".slide", ".git") and not (here / d / "deck-info.json").is_file()
                          and here / d != root / "assets" / "gen" and (out is None or (here / d).resolve() != out.resolve()))
         found += [((here / f).relative_to(root).as_posix(), *_mark(here / f)) for f in sorted(files) if Path(f).suffix.lower() in MATERIAL]
     return found

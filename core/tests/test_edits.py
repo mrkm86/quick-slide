@@ -134,9 +134,10 @@ def t_changed_only():
 
 
 def t_changed_materials():
-    """ページの隣に置いた画像を差し替えたら描き直す。`--page` でも、一緒に描き直すページの絵を描く"""
-    pic = lambda w: subprocess.run([sys.executable, "-c", f"from PIL import Image; Image.new('RGB', (900, 500), {w!r}).save({str(root / 'pages' / 'photo.png')!r})"], check=True)
-    root, out = deck({"a": '<section><h2>朝が静かになる</h2><img src="photo.png" alt="受付" style="width:900px"></section>', "b": "<section><h2>次の題</h2></section>"}, ), tmp()
+    """資料の中のどこに置いた画像でも、差し替えたら描き直す。`--page` でも、一緒に描き直すページの絵を描く"""
+    pic = lambda w: subprocess.run([sys.executable, "-c", f"from PIL import Image; Image.new('RGB', (900, 500), {w!r}).save({str(root / '.media' / 'photo.png')!r})"], check=True)
+    root, out = deck({"a": '<section><h2>朝が静かになる</h2><img src=".media/photo.png" alt="受付" style="width:900px"></section>', "b": "<section><h2>次の題</h2></section>"}, ), tmp()
+    (root / ".media").mkdir()
     pic("#123456")
     st = Studio()
     st("build", root, "--out", out, "--format", "png")
@@ -146,6 +147,18 @@ def t_changed_materials():
     (root / "pages" / "b.html").write_text('<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>', encoding="utf-8")
     said = st("build", root, "--out", out, "--page", 1)
     check("描いたページ: 1・2" in said and "まだ描いていない" not in said, said)
+    for i in "ab":                                   # 同じ注文の絵を 2 ページで使う
+        (root / "pages" / f"{i}.html").write_text('<section><h2>次の題</h2><img data-gen="夕方の受付" data-slot="m" alt="受付" style="width:900px"></section>', encoding="utf-8")
+    st("build", root, "--out", out, "--changed", "--no-fill", ok=1)
+    said = st("build", root, "--out", out, "--page", 1)
+    check("描いたページ: 1・2" in said and "まだ描いていない" not in said and len(st.calls) == 1, said)
+
+
+def t_fill_one_page():
+    """`fill --page` は、そのページの絵だけを描く"""
+    pic = '<section><h2>次の題</h2><img data-gen="%s" data-slot="m" alt="受付" style="width:900px"></section>'
+    root, st = deck({"a": pic % "朝の受付", "b": pic % "夕方の受付"}), Studio()
+    check("fill: 1 枚描いた" in st("fill", root, "--page", 2) and len(st.calls) == 1 and "夕方の受付" in json.dumps(st.calls, ensure_ascii=False), str(st.calls)[:300])
 
 
 def t_check_json():

@@ -67,7 +67,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 4. **`build <フォルダ> --here --progress --format png,thumbs --no-fill`** → `NG:` を全部直す → もう一度。直したあとは `--changed` を付けると速い
 5. **画像を自分の目で見る**（`out/thumbs.png` と `out/slides/`）。主役が弱い・片側が空いている・図の長さが数字と合わない、は検査に出ない
 6. 絵のページがあれば `fill <フォルダ> --here`（枠を使う。Codex のログインが要る）。描けたら **`build <フォルダ> --here --changed --no-fill`** で資料に入れ直し、絵の中の文字が一字一句合っているかを見る
-7. **見せる。** `out/deck.html` の場所を伝え、「何を・何ページで・どんな調子で作ったか」を 2 文で言う
+7. **見せる。** `build <フォルダ> --here --no-fill --format pdf,png,thumbs` で渡す形までそろえ（`rc=0` か、絵が仮の面なら 1）、`out/deck.html` と `out/deck.pdf` の場所を伝え、「何を・何ページで・どんな調子で作ったか」を 2 文で言う
 
 - `--here` は、書き込みを資料のフォルダの中だけにする（`out/` と `.slide/`）。付け忘れると、出力も描いた絵も別の場所に行くので、**この資料では最後まで付ける**
 - 時間のかかる処理の間は、進みの文（`進み: 5 ページ中 3 ページ目を確かめている`）を短く伝える
@@ -84,7 +84,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
    | 見出しを短く・言い換えて | `layers <フォルダ> --page 3` で番号を見て、`edit <フォルダ> --page 3 --item 1 --to "…"` |
    | 図・見た目・余白・順番 | ページの HTML を写して直し、`edit <フォルダ> --page 3 --layer figure --html <直したファイル>`（層のほかが変わっていれば断られる） |
    | 全体をピッチ向けに | `edit <フォルダ> --taste pitch` |
-   | 表紙だけ絵に | `edit <フォルダ> --page 1 --mode image --scene "描く場面"` |
+   | 表紙だけ絵に | `edit <フォルダ> --page 1 --mode image --scene "描く場面"` のあと、`fill <フォルダ> --here --page 1` で描く |
    | この絵を夜に | `revise <フォルダ> --here --page 1 --note "夜にする"` |
    | 元に戻して | `undo <フォルダ>` |
 
@@ -100,7 +100,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 - `out/deck.html` は 1 枚で開ける（←→ で送る。`?check` で検査を重ねる）。動きのあるページは HTML で見せる。PDF は出し切った形になる
 - 動画は `video <フォルダ>/out/deck.html`（`ffmpeg` が要る）
-- 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）
+- 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）。**台本は、PPTX のノートと、`player.notes` を入れた資料の `deck.html` にも入る。** 台本を渡さないなら、PPTX でなく PDF にし、`deck.json` の `player` から `notes` を外して作り直す
 - 使ってもらった言い方が辞書に無かったら、`phrases <フォルダ> --add "…" --layer … --how "…"` で足しておく
 
 ## 道具が足りないとき

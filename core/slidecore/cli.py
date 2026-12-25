@@ -134,6 +134,8 @@ def cmd_build(a) -> int:
         fill_rc, _ = I.fill(deck, mine, a.parallel, a.retries)
         if fill_rc == 4:               # 前の出力には触らない
             return 4
+        for s in slots:                # 同じ注文の絵は、ほかのページの分も一緒に描けている
+            s["exists"] = s["exists"] or bool(s["path"] and Path(s["path"]).is_file())
     return make(deck, taste, out, fmts, slots, fill_rc, wanted=wanted if part else None)
 
 
@@ -266,7 +268,8 @@ def cmd_images(a) -> int:
 def cmd_fill(a) -> int:
     deck, taste = load(a)
     slots = I.find(deck, taste)
-    rc, n = I.fill(deck, slots, a.parallel, a.retries, a.restyle)
+    mine = {D.pick(deck, x).id for x in a.page or []}
+    rc, n = I.fill(deck, [s for s in slots if not mine or s["page"] in mine], a.parallel, a.retries, a.restyle)
     print(f"fill: {n} 枚描いた")
     return rc
 
@@ -505,6 +508,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_images)
     p = sub.add_parser("fill", help="まだ無い絵を Codex で描く")
     deck_args(p, out=False)
+    p.add_argument("--page", action="append", metavar="番号かid", help="このページの絵だけを描く（並べて書ける）")
     p.add_argument("--restyle", action="store_true", help="別のテイストのときに描いた絵も、今のテイストの画風で描き直す")
     drawing(p)
     p.set_defaults(func=cmd_fill)
