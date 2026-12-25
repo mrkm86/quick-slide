@@ -1,4 +1,4 @@
-"""自動再生を動画（mp4）にする。`motion_slide.py video` の中身。
+"""自動再生を動画（mp4）にする。`build --format mp4`（既定の設定で全部）と、`motion_slide.py video`（途中から・コマ数・時刻表）の中身。
 
     python3 motion_slide.py video <build した deck.html（か資料のフォルダ）> [--out <mp4>] [--fps 30] [--from 3.1] [--seconds N] [--no-sound] [--overwrite] [--times]
 

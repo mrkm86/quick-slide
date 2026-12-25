@@ -1,9 +1,9 @@
 """出力の選び方（--format）とサムネイル（html-slide の ADR 0012・image-slide の ADR 0013）。
 
-- 出力は4つ: pptx（deck.pptx）／pdf（deck.pdf）／png（slides/slide-NN.png・1920×1080・渡せる見た目のまま）／
+- いつも選べる出力は4つ: pptx（deck.pptx）／pdf（deck.pdf）／png（slides/slide-NN.png・1920×1080・渡せる見た目のまま）／
   thumbs（thumbs.png・全ページを縮めて並べた一覧）。--format で選び、省けば4つとも作る
 - thumbs はページの画像を縮めて作るので、png を選ばなくてもページの画像は残る
-- このファイルは html-slide と image-slide で同じもの（片方を直したら、もう片方へ写す。テストで見比べる）
+- 描き方が足す出力（動画 mp4）は、呼ぶ側が more で許す。時間がかかるので、書いたときだけ作る（docs/adr/0045）
 """
 from __future__ import annotations
 
@@ -20,15 +20,16 @@ GAP, MARGIN, HEAD_H = 24, 40, 80
 FONTS = OS.japanese_fonts("bold")   # 在りかは OS で違う（oscompat）
 
 
-def formats_of(spec: str | None) -> tuple[str, ...]:
-    """--format の値（pptx,pdf,png,thumbs をカンマで並べる）。省けば4つとも。誤りは ValueError。"""
+def formats_of(spec: str | None, more: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """--format の値（pptx,pdf,png,thumbs をカンマで並べる）。省けば4つとも。more は、書いたときだけ作る形。誤りは ValueError。"""
+    known = FORMATS + more
     if not spec:
         return FORMATS
     got = [w.strip().lower() for w in spec.split(",") if w.strip()]
-    bad = [w for w in got if w not in FORMATS]
+    bad = [w for w in got if w not in known]
     if bad or not got:
-        raise ValueError(f"--format は {' / '.join(FORMATS)} をカンマで並べる（{spec!r}）")
-    return tuple(f for f in FORMATS if f in got)
+        raise ValueError(f"--format は {' / '.join(known)} をカンマで並べる（{spec!r}）")
+    return tuple(f for f in known if f in got)
 
 
 def label_of(spec: dict) -> str:

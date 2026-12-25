@@ -26,6 +26,7 @@ import html
 import json
 import os
 import re
+import shutil
 import signal
 import sys
 import time
@@ -53,7 +54,7 @@ from . import tastes as T  # noqa: E402
 
 SKILL = "slide"
 HOME_MODE = "html"          # `new` の雛形の描き方（run が、呼んだスキルに合わせる）
-MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png", "review.html")
+MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png", "review.html")
 
 
 def err(msg: str) -> None:
@@ -117,13 +118,16 @@ def clean(out: Path) -> None:
 def cmd_build(a) -> int:
     part = bool(a.page or a.changed)
     try:
-        fmts = OUT.formats_of(a.format or ("png,thumbs" if part else None))
+        fmts = OUT.formats_of(a.format or ("png,thumbs" if part else None), ("mp4",))
     except ValueError as e:
         err(f"NG: {e}")
         return 2
     deck, taste = load(a)
     out = out_dir(a, deck)
-    lack = R.lacking()
+    if "mp4" in fmts and not M.moves(deck):
+        err("NG: 動画にできるのは、順に出るページ（mode: motion）がある資料だけ（deck.json に player を書けば、止まったページだけの資料でもできる）")
+        return 2
+    lack = " ".join(x for x in (R.lacking(), "動画には ffmpeg が要る。" if "mp4" in fmts and not shutil.which("ffmpeg") else "") if x)
     if lack:
         err(f"NG: {lack}")
         return 4
@@ -185,14 +189,14 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
         if only is None:
             print("前の出力をそのまま使えないので、全部のページを描く", file=sys.stderr)
     job["only"] = only
+    gone = [n for n in ("deck.pdf", "deck.pptx", "deck.mp4") if (out / n).is_file() and n.split(".")[1] not in fmts] if wanted is not None else []
+    if gone:
+        print(f"前の回の {'・'.join(gone)} は古くなったので消した。渡す前に build --format {','.join(n.split('.')[1] for n in gone)} で出し直す", file=sys.stderr)
     if only is None:
         clean(out)
     else:                                              # 前の回の画像は使う。作り直さない出力は、古いまま残さない
-        gone = [n for n in ("deck.pdf", "deck.pptx") if (out / n).is_file() and n.split(".")[1] not in fmts]
-        for n in ("deck.pdf", "deck.pptx", "review.html"):
+        for n in ("deck.pdf", "deck.pptx", "deck.mp4", "review.html"):
             (out / n).unlink(missing_ok=True)
-        if gone:
-            print(f"前の回の {'・'.join(gone)} は古くなったので消した。渡す前に build --format {','.join(n.split('.')[1] for n in gone)} で出し直す", file=sys.stderr)
         for i in only:
             for p in (shots / "steps").glob(f"slide-{i + 1:02d}-*.png"):
                 p.unlink()
@@ -219,6 +223,12 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
             except Exception as e:  # noqa: BLE001 - 1 つの出力の失敗で、ほかの出力を捨てない
                 failed.append(name)
                 err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
+    if "mp4" in fmts:                                  # 書き終えた deck.html を撮る（錠はもう持っているので、資料のフォルダは渡さない）
+        PR.say("動画を撮っている（動画の長さの 2〜4 倍かかる）")
+        if M.video().main([str(out / "deck.html"), "--out", str(out / "deck.mp4"), "--overwrite"]) == 0:
+            made["mp4"] = "deck.mp4"
+        else:
+            failed.append("mp4")
     if images and not review and wanted is None and not {"png", "thumbs"} & set(fmts):
         OUT.prune_pages(shots, 0)                     # PPTX だけのとき、途中の絵は残さない（ほかの人のファイルには触らない）
         with contextlib.suppress(OSError):
@@ -527,7 +537,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("build", help="検査 → 出力")
     deck_args(p)
-    p.add_argument("--format", help="pptx,pdf,png,thumbs から選ぶ（省けば全部。deck.html はいつも出す）")
+    p.add_argument("--format", help="pptx,pdf,png,thumbs・mp4 から選ぶ（省けば mp4 のほか全部。deck.html はいつも出す。mp4 は順に出るページのある資料だけ）")
     p.add_argument("--page", action="append", help="このページ（id か番号。何度でも）と、前の回から変わったページだけを描く。ほかは前の回のものを使う（省いたときの形は png,thumbs）")
     p.add_argument("--changed", action="store_true", help="前の回から変わったページだけを描く")
     p.add_argument("--no-fill", action="store_true", help="Codex で描かない。まだ無い絵は仮の面にする（rc=1）")

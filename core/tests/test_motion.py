@@ -144,6 +144,33 @@ def t_motion_review():
     check(got["shown"] == ["slide-01-2.png", True, "true"] and got["back"] == ["slide-01-3.png", False] and got["wide"] and not got["errors"], str(got))
 
 
+def t_motion_mp4():
+    """動画は build --format mp4 でも出る。省いたときは撮らない。動くページの無い資料・ffmpeg の無い機械では、前の出力に触らずに断る。古くなった動画は消える"""
+    moving = deck({"a": ("<section data-times=\"400,400\"><h2>題が決まる</h2><p data-step=\"1\">一</p></section>", {"mode": "motion"})})
+    out = tmp()
+    cli("build", deck({"a": "<section><h2>題が決まる</h2></section>"}), "--out", out, "--format", "png", ok=0)
+    before = {p: p.stat().st_mtime_ns for p in out.rglob("*") if p.is_file() and p.name != ".build.lock"}
+    check("順に出るページ" in cli("build", deck({"a": "<section><h2>題が決まる</h2></section>"}), "--out", out, "--format", "mp4", ok=2)[2], "動かない資料を通した")
+    check("ffmpeg" in cli("build", moving, "--out", out, "--format", "pdf,mp4", env={"PATH": str(tmp())}, ok=4)[2], "ffmpeg が無いと言わない")
+    check(before == {p: p.stat().st_mtime_ns for p in out.rglob("*") if p.is_file() and p.name != ".build.lock"}, "断ったのに、前の出力に触った")
+    check("mp4" in cli("build", moving, "--out", out, "--format", "mov", ok=2)[2], "選べる形を言わない")
+    from slidecore import outputs as OUT
+    check("mp4" not in OUT.formats_of(None, ("mp4",)) and OUT.formats_of("mp4,pdf", ("mp4",)) == ("pdf", "mp4"), "省いたのに撮る")
+    try:
+        OUT.formats_of("mp4")
+        raise AssertionError("前からの口が mp4 を受けた")
+    except ValueError as e:
+        check("mp4 /" not in str(e) and "/ mp4" not in str(e), str(e))
+    if not shutil.which("ffmpeg"):
+        return
+    out = tmp()
+    _, o, _ = cli("build", moving, "--out", out, "--format", "pdf,mp4", ok=0)
+    check("mp4: deck.mp4" in o and (out / "deck.mp4").stat().st_size > 1000 and (out / "deck.pdf").is_file(), o)
+    page = moving / "pages" / "a.html"
+    page.write_text(page.read_text(encoding="utf-8").replace("一", "二"), encoding="utf-8")
+    check("deck.mp4" in cli("build", moving, "--out", out, "--changed", ok=0)[2] and not (out / "deck.mp4").exists(), "古い動画が残った")
+
+
 def t_motion_still():
     """時間の指定を消しても、最後の段と同じ 1 枚になる（線・丸・消し線・強めるを除く）"""
     import re
