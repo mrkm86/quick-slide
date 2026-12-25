@@ -1,4 +1,4 @@
-"""tests/test_*.py の t_ で始まる関数を、別々のプロセスで 4 本ずつ走らせる。引数を渡すと、名前にその字を含むものだけ。"""
+"""tests/test_*.py の t_ で始まる関数を、別々のプロセスで 8 本まで（CPU の数まで）同時に走らせる。引数を渡すと、名前にその字を含むものだけ。"""
 import ast
 import os
 import subprocess
@@ -32,7 +32,7 @@ def main() -> int:
     want = sys.argv[1:]
     todo = [c for c in cases() if not want or any(w in f"{c[0]}.{c[1]}" for w in want)]
     bad = 0
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(min(8, os.cpu_count() or 4)) as ex:
         for (mod, fn, name), rc, out, sec in ex.map(one, todo):
             print(f"  {'✅' if rc == 0 else '❌'} {name}（{mod}.{fn}・{sec:.1f}秒）", flush=True)
             if rc:

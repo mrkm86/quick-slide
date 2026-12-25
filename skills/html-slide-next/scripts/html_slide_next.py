@@ -4,6 +4,10 @@
     new      資料のフォルダの雛形を作る
     check    検査だけ（全ページ・inspect.json と inspect.md）
     build    検査 → 出力。誤りがあっても全部出し、rc=2 を返す（見ながら直せるように）
+    review   全ページを縦に並べ、メモと検査の結果を添えた review.html（--watch で保存のたびに作り直す）
+    images   絵の枠の一覧（背景・部品・1 枚絵、描いてあるか）
+    fill     まだ無い絵を Codex で描く（build も先にこれをする）
+    revise   絵を 1 枚だけ直す（部品だけを直しても、背景はそのまま）
     catalog  組み見本の一覧（合う中身・合わない中身と、並べた画像）
     tastes   テイストの一覧
 
@@ -23,17 +27,20 @@ HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True   # 置いた場所（配る物の中・ほかの環境からのリンク先）に __pycache__ を残さない
 sys.path.insert(0, str(HERE))
 
+import cache as K  # noqa: E402
 import checks as C  # noqa: E402
 import deckio as D  # noqa: E402
 import gallery as G  # noqa: E402
+import imagegen as I  # noqa: E402
 import outputs as OUT  # noqa: E402
 import places as PL  # noqa: E402
 import pptx_pages as PP  # noqa: E402
 import render as R  # noqa: E402
+import review as V  # noqa: E402
 import tastes as T  # noqa: E402
 
 SKILL = "html-slide-next"
-MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png")
+MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png", "review.html")
 
 
 def err(msg: str) -> None:
@@ -62,7 +69,7 @@ def load(a) -> tuple[D.Deck, T.Taste]:
 def cmd_check(a) -> int:
     deck, taste = load(a)
     out = out_dir(a, deck)
-    job, notes = R.job_of(deck, taste)
+    job, notes = R.job_of(deck, taste, gen=I.gen_map(I.find(deck, taste)))
     rep = C.collect(deck, R.run(job), notes)
     C.write(rep, out)
     C.say(rep, sys.stderr)
@@ -92,10 +99,21 @@ def cmd_build(a) -> int:
     if lack:
         err(f"NG: {lack}")
         return 4
+    slots = I.find(deck, taste)
+    fill_rc = 0
+    if not a.no_fill:
+        fill_rc, _ = I.fill(deck, slots, a.parallel, a.retries)
+        if fill_rc == 4:               # 前の出力には触らない
+            return 4
+    return make(deck, taste, out, fmts, slots, fill_rc)
+
+
+def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False) -> int:
+    """検査して、頼まれた形で書き出す。"""
     out.mkdir(parents=True, exist_ok=True)
     clean(out)
     started = time.monotonic()
-    images = any(f in fmts for f in ("png", "thumbs", "pptx"))
+    images = review or any(f in fmts for f in ("png", "thumbs", "pptx"))
     shots = out / "slides"
     if images:
         shots.mkdir(exist_ok=True)
@@ -104,7 +122,7 @@ def cmd_build(a) -> int:
         want["shots"] = str(shots)
     if "pdf" in fmts:
         want["pdf"] = str(out / "deck.pdf")
-    job, notes = R.job_of(deck, taste, out=want)
+    job, notes = R.job_of(deck, taste, out=want, gen=I.gen_map(slots))
     result = R.run(job)
     rep = C.collect(deck, result, notes)
     made, failed = {"html": "deck.html"}, []
@@ -121,8 +139,10 @@ def cmd_build(a) -> int:
             except Exception as e:  # noqa: BLE001 - 1 つの出力の失敗で、ほかの出力を捨てない
                 failed.append(name)
                 err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
-    if images and not {"png", "thumbs"} & set(fmts):
+    if images and not review and not {"png", "thumbs"} & set(fmts):
         shutil.rmtree(shots, ignore_errors=True)      # PPTX だけのとき、途中の絵は残さない
+    if review:
+        made["review"] = V.write(deck, rep, out, slots).name
     C.write(rep, out, made)
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
     info = {"title": deck.title, "taste": taste.name, "brand": taste.brand, "pages": len(deck.pages), "outputs": made, "failed": failed,
@@ -130,11 +150,85 @@ def cmd_build(a) -> int:
             "chrome": result.get("chrome"), "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
-    print(f"build: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
+    print(f"{'review' if review else 'build'}: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
     for k, v in made.items():
         print(f"  {k}: {v}")
     print(out)
-    return rc_of(2 if rep["errors"] else 0, 1 if failed else 0)
+    empty = [s for s in slots if not s["exists"]]
+    if empty and not review:
+        err(f"まだ描いていない絵が {len(empty)} 枚ある（仮の面で出した）: " + "・".join(f"{s['page']}/{s['slot']}" for s in empty[:8]))
+    return rc_of(2 if rep["errors"] else 0, fill_rc, 1 if failed or (empty and not review) else 0)
+
+
+def cmd_review(a) -> int:
+    """絵は描かない（保存のたびに枠を使わないように）。--watch の間は、資料の誤りでも止めずに待つ。"""
+    lack = R.lacking()
+    if lack:
+        err(f"NG: {lack}")
+        return 4
+
+    def once() -> int:
+        try:
+            deck, taste = load(a)
+            return make(deck, taste, review_out(a), (), I.find(deck, taste), review=True)
+        except D.DeckError as e:
+            err(f"NG: {e}")
+            return 2
+        except R.RenderError as e:
+            err(f"NG: {e}")
+            return e.rc
+
+    if not a.watch:
+        return once()
+    root = D.deck_file(a.deck).parent
+    print("見張っている（Ctrl+C で終わる）", flush=True)
+
+    def roots() -> list[Path]:
+        try:
+            t = load(a)[1].dir
+            pics = K.area_path(K.root(SKILL, PL.load_config(SKILL)), root)          # 描いた絵の置き場（別の窓で fill・revise したら映す）
+            return [root, *([] if t.is_relative_to(root) else [t]), *([pics] if pics.is_dir() else [])]
+        except D.DeckError:
+            return [root]
+    return V.watch(once, roots, review_out(a))
+
+
+def review_out(a) -> Path:
+    root = D.deck_file(a.deck).parent
+    return out_dir(a, D.Deck(root, {}, "", [])) if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / root.name / "review"
+
+
+def cmd_images(a) -> int:
+    deck, taste = load(a)
+    slots = [s for s in I.find(deck, taste) if not (a.missing and s["exists"])]
+    where = {"own": "持ち込み", "placed": "置いた絵", "generated": "生成"}
+    for s in slots:
+        role = {"background": "背景", "object": "部品"}.get(s["role"], "1 枚絵")
+        state = ("別のテイストで描いた絵" if s["other_style"] else "あり") if s["exists"] else "まだ"
+        print(f"{s['no']}枚目 {s['page']} / {s['slot']}（{role}{'・場面 ' + s['scene'] if s['scene'] else ''}・{where[s['origin']]}・{state}）: {s['prompt']}" + (f"\n  {s['path']}" if s["path"] and s["exists"] else ""))
+    if a.json:
+        keep = ("no", "page", "slot", "role", "scene", "clear", "origin", "exists", "other_style", "key", "path", "rect", "shape", "prompt", "text")
+        Path(a.json).write_text(json.dumps([{k: s.get(k) for k in keep} for s in slots], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"絵の枠 {len(slots)}")
+    return 0
+
+
+def cmd_fill(a) -> int:
+    deck, taste = load(a)
+    slots = I.find(deck, taste)
+    rc, n = I.fill(deck, slots, a.parallel, a.retries, a.restyle)
+    print(f"fill: {n} 枚描いた")
+    return rc
+
+
+def cmd_revise(a) -> int:
+    deck, taste = load(a)
+    slots = I.find(deck, taste)
+    s = I.pick(deck, slots, a.page, a.slot)
+    rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
+    if rc == 0:
+        print(s["path"])
+    return rc
 
 
 STARTER = {"cover": """<section data-role="cover">
@@ -191,10 +285,15 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    def deck_args(p):
+    def drawing(p):
+        p.add_argument("--parallel", type=int, help=f"同時に描く本数（既定 {I.PARALLEL}）")
+        p.add_argument("--retries", type=int, default=1, help="描けなかったときのやり直しの回数（既定 1）")
+
+    def deck_args(p, out=True):
         p.add_argument("deck", help="資料のフォルダ（deck.json のある所）")
         p.add_argument("--taste", help="テイストの名前か、持ち込みのフォルダ（deck.json より優先）")
-        p.add_argument("--out", help="出力先のフォルダ")
+        if out:
+            p.add_argument("--out", help="出力先のフォルダ")
 
     p = sub.add_parser("new", help="雛形を作る")
     p.add_argument("dir")
@@ -207,7 +306,32 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("build", help="検査 → 出力")
     deck_args(p)
     p.add_argument("--format", help="pptx,pdf,png,thumbs から選ぶ（省けば全部。deck.html はいつも出す）")
+    p.add_argument("--no-fill", action="store_true", help="Codex で描かない。まだ無い絵は仮の面にする（rc=1）")
+    drawing(p)
     p.set_defaults(func=cmd_build)
+    p = sub.add_parser("review", help="全ページを並べて見る review.html")
+    deck_args(p)
+    p.add_argument("--watch", action="store_true", help="資料が変わるたびに作り直す（ブラウザは再読み込み・Ctrl+C で終わる）")
+    p.set_defaults(func=cmd_review)
+    p = sub.add_parser("images", help="絵の枠の一覧")
+    deck_args(p, out=False)
+    p.add_argument("--missing", action="store_true", help="まだ無い枠だけ")
+    p.add_argument("--json", help="一覧（描く指示の全文つき）を書き出す先")
+    p.set_defaults(func=cmd_images)
+    p = sub.add_parser("fill", help="まだ無い絵を Codex で描く")
+    deck_args(p, out=False)
+    p.add_argument("--restyle", action="store_true", help="別のテイストのときに描いた絵も、今のテイストの画風で描き直す")
+    drawing(p)
+    p.set_defaults(func=cmd_fill)
+    p = sub.add_parser("revise", help="絵を 1 枚だけ直す")
+    deck_args(p, out=False)
+    p.add_argument("--page", required=True, help="ページの id か番号")
+    p.add_argument("--slot", help="枠の名前（1 ページに枠が複数あるとき）")
+    p.add_argument("--note", help="直す指示")
+    p.add_argument("--attach", action="append", help="参考画像（何度でも）")
+    p.add_argument("--remake", action="store_true", help="いまの絵を土台にせず描き直す")
+    p.add_argument("--retries", type=int, default=1, help="描けなかったときのやり直しの回数（既定 1）")
+    p.set_defaults(func=cmd_revise)
     for name, func, what in (("catalog", cmd_catalog, "組み見本の一覧"), ("tastes", cmd_tastes, "テイストの一覧")):
         p = sub.add_parser(name, help=what)
         if name == "catalog":

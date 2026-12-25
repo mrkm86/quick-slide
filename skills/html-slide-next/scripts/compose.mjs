@@ -109,21 +109,35 @@ export function composeInPage({ page, map, gen }) {
       bad("external-ref", say(el), `${el.localName} が外を参照している: ${v.slice(0, 100)}`, "形をこのページの SVG の中に書き、#id で参照する");
       el.removeAttributeNode(a);
     }
+    // 絵の層: 役（background＝背景・object＝透過の部品）。持ち込みの絵にも付けられる
+    const role = (el.getAttribute("data-gen-role") || "").trim();
+    if (el.hasAttribute("data-gen-role") && (el.localName !== "img" || !/^(background|object)$/.test(role))) {
+      bad("slot", say(el), el.localName === "img" ? `data-gen-role「${role}」は無い` : "data-gen-role は <img> に付ける", "background（背景）か object（透過の部品）にする。1 枚で済む絵には付けない");
+      el.removeAttribute("data-gen-role");
+    }
     // 絵の枠
-    if (el.localName === "img" && el.hasAttribute("data-gen")) {
+    if (el.localName === "img" && (el.hasAttribute("data-gen") || el.hasAttribute("data-gen-scene"))) {      // 場面に入れた持ち込みの絵は、ほかの部品の画風の見本になる
       auto++;
-      const slot = (el.getAttribute("data-slot") || `image${auto}`).trim();
-      if (slotNames.has(slot)) bad("slot-name", `img[data-slot=${slot}]`, `絵の枠の名前「${slot}」が、このページに 2 つある`, "data-slot を別の名前にする");
+      const get = (k) => (el.getAttribute(k) || "").trim();
+      const slot = get("data-slot") || `image${auto}`;
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/.test(slot)) bad("slot", `img[data-slot=${slot.slice(0, 40)}]`, `絵の枠の名前「${slot.slice(0, 40)}」が使えない`, "data-slot は英数字とハイフンで書く（person・desk など）");
+      if (slotNames.has(slot)) bad("slot", `img[data-slot=${slot}]`, `絵の枠の名前「${slot}」が、このページに 2 つある`, "data-slot を別の名前にする");
       slotNames.add(slot);
       el.setAttribute("data-slot", slot);
-      const own = !!(el.getAttribute("src") || "").trim();
-      slots.push({ page: page.id, slot, prompt: el.getAttribute("data-gen").trim(), space: (el.getAttribute("data-space") || "").trim(), look: (el.getAttribute("data-look") || "").trim(), aspect: (el.getAttribute("data-aspect") || "").trim(), own });
+      const own = !!get("src");
+      const clear = role === "object" || el.hasAttribute("data-gen-clear");
+      slots.push({ page: page.id, slot, prompt: get("data-gen") || (own ? get("alt") : ""), src: own ? get("src") : "", space: get("data-space"), look: get("data-look"), aspect: get("data-aspect"), role, scene: get("data-gen-scene"), clear, own });
       if (!own) {
         const g = gen && gen[`${page.id}/${slot}`];
         if (g) el.setAttribute("src", g);
-        else { el.setAttribute("data-qs-empty", ""); el.classList.add("qs-slot"); el.setAttribute("src", "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'/%3E"); }
+        else {
+          const m = /^(\d+(?:\.\d+)?)\s*[:/x×]\s*(\d+(?:\.\d+)?)$/.exec(get("data-aspect")), w = 1600, h = m && +m[1] && +m[2] ? Math.round((w * m[2]) / m[1]) : 900;
+          el.setAttribute("data-qs-empty", ""); el.classList.add("qs-slot");
+          el.setAttribute("src", `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'/%3E`);
+          findings.push({ level: "warn", rule: "empty-slot", target: `img[data-slot=${slot}]`, detail: `絵がまだ無いので、仮の面で描いた: ${get("data-gen").slice(0, 40)}`, fix: `fill で描くか、assets/gen/${page.id}-${slot}.png を置く` });
+        }
       }
-      for (const k of ["data-gen", "data-space"]) el.removeAttribute(k);   // 描く指示は、配る HTML に残さない
+      for (const k of ["data-gen", "data-space", "data-look", "data-gen-scene", "data-gen-clear"]) el.removeAttribute(k);   // 描く指示は、配る HTML に残さない
     }
     for (const k of ["src", "poster", "background"]) {
       if (!el.hasAttribute(k) || el.hasAttribute("data-qs-empty")) continue;
