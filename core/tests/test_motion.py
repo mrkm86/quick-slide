@@ -154,6 +154,8 @@ def t_motion_new_video():
     check(".mp4" in run("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
     quiet = run("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
     check("   14.2  終わり" in quiet, f"語りの字数が、自動再生の長さに効かない: {quiet}")
+    run("build", src, "--here", "--no-fill", "--format", "png")
+    check("終わり" in run("video", src, "--times"), "--here の出力を、資料のフォルダから見つけられない")
     if shutil.which("ffmpeg"):
         (out / "mine.mp4").write_bytes(b"x")
         check("--overwrite" in run("video", out / "deck.html", "--out", out / "mine.mp4", ok=2) and (out / "mine.mp4").read_bytes() == b"x", "別のファイルを黙って置き換えた")

@@ -66,12 +66,15 @@ def rc_of(*codes: int) -> int:
 
 
 def out_dir(a, deck: D.Deck) -> Path:
-    out = Path(a.out).expanduser().resolve() if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / deck.root.name
+    out = Path(a.out).expanduser().resolve() if a.out else PL.default_out(SKILL, PL.load_config(SKILL), deck.root)
     if out == deck.root or deck.root.is_relative_to(out):
         raise D.DeckError("--out は、資料のフォルダそのものや、その親にはできない（資料の中なら out/ のような別のフォルダにする）")
     for p in ("pages", "assets"):
         if out.is_relative_to(deck.root / p):
             raise D.DeckError(f"--out を資料の {p}/ の中にはできない")
+    mine = next((p for p in deck.pages if p.file and p.file.is_relative_to(out)), None)
+    if mine:
+        raise D.DeckError(f"--out の中に {mine.no}枚目のページのファイルがある（{mine.file.relative_to(deck.root).as_posix()}）。出力で消えるので、別のフォルダにする")
     return out
 
 
@@ -215,12 +218,14 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
                 failed.append(name)
                 err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
     if images and not review and wanted is None and not {"png", "thumbs"} & set(fmts):
-        shutil.rmtree(shots, ignore_errors=True)      # PPTX だけのとき、途中の絵は残さない
+        OUT.prune_pages(shots, 0)                     # PPTX だけのとき、途中の絵は残さない（ほかの人のファイルには触らない）
+        with contextlib.suppress(OSError):
+            shots.rmdir()
     if review:
         made["review"] = V.write(deck, rep, out, slots).name
     C.write(rep, out, made)
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
-    info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
+    info = {"from": PL.out_mark(deck.root), "title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
             "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -273,7 +278,7 @@ def cmd_review(a) -> int:
 
 def review_out(a) -> Path:
     root = D.deck_file(a.deck).parent
-    return out_dir(a, D.Deck(root, {}, "", [])) if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / root.name / "review"
+    return out_dir(a, D.Deck(root, {}, "", [])) if a.out else PL.default_out(SKILL, PL.load_config(SKILL), root) / "review"
 
 
 def cmd_images(a) -> int:

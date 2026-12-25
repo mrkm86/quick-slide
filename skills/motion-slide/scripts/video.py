@@ -40,10 +40,12 @@ def source(arg: str) -> Path:
     if p.is_file() and p.suffix == ".html":
         return p
     root = D.deck_file(arg).parent
-    made = PL.out_root("slide", PL.load_config("slide")) / root.name / "deck.html"
-    if not made.is_file():
-        raise D.DeckError(f"まだ書き出していない: {made}。先に build を流すか、書き出した deck.html を渡す")
-    return made
+    made = [f for f in (PL.here(root)[0] / "deck.html", PL.default_out("slide", PL.load_config("slide"), root) / "deck.html") if f.is_file()]      # --here の出力と、既定の置き場
+    if not made:
+        raise D.DeckError(f"まだ書き出していない: {root}。先に build を流すか、書き出した deck.html を渡す")
+    if len(made) > 1:
+        raise D.DeckError(f"書き出したものが 2 か所にある。どちらかの deck.html を渡す: {'／'.join(map(str, made))}")
+    return made[0]
 
 
 def main(argv: list[str]) -> int:

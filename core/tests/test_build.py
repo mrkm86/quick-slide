@@ -1,6 +1,7 @@
 """組み立てと出力。"""
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -201,6 +202,40 @@ def t_deck_errors():
     cli("check", root / "none", ok=2)
     cli("build", root, "--out", root, ok=2)
     cli("build", root, "--format", "docx", ok=2)
+
+
+def t_outputs_keep_others():
+    """書き出しは、ほかの人のファイル・ページの正本・同じ名前の別の資料の出力を消さない。ページを減らせば、3 けたの番号の絵も残さない"""
+    from slidecore import outputs as OUT
+    page = "<section><h2>会議は {} 時間減る</h2><p>理由</p></section>"
+    root = deck({"a": page.format(1)})
+    out = tmp() / "o"
+    (out / "slides").mkdir(parents=True)
+    (out / "slides" / "mine.png").write_bytes(b"x")
+    rc, o, e = cli("build", root, "--out", out, "--format", "pptx")
+    check(rc == 0 and [p.name for p in (out / "slides").iterdir()] == ["mine.png"], f"{rc} {e}")
+    (root / "draft").mkdir()
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    (root / raw["pages"][0]["file"]).rename(root / "draft" / "deck.html")
+    raw["pages"][0]["file"] = "draft/deck.html"
+    (root / "deck.json").write_text(json.dumps(raw), encoding="utf-8")
+    rc, _, e = cli("build", root, "--out", root / "draft")
+    check(rc == 2 and "draft/deck.html" in e and "会議は" in (root / "draft" / "deck.html").read_text(encoding="utf-8"), e)
+    two, made = [], tmp()
+    for n in (1, 2):
+        at = tmp() / "report"
+        shutil.copytree(deck({"a": page.format(n)}), at)
+        rc, o, e = cli("build", at, env={"QUICK_SLIDE_HOME": str(made)})
+        check(rc == 0, e)
+        two.append(at)
+    htmls = sorted(made.rglob("deck.html"))
+    check(len(htmls) == 2 and {t for t in ("会議は 1 ", "会議は 2 ") for h in htmls if t in h.read_text(encoding="utf-8")} == {"会議は 1 ", "会議は 2 "}, str(htmls))
+    cli("build", two[1], env={"QUICK_SLIDE_HOME": str(made)})
+    check(len(list(made.rglob("deck.html"))) == 2, "書き出すたびに増える")
+    for n in (7, 99, 100, 120):
+        (out / "slides" / f"slide-{n:02d}.png").write_bytes(b"x")
+    OUT.prune_pages(out / "slides", 99)
+    check(sorted(p.name for p in (out / "slides").iterdir()) == ["mine.png", "slide-07.png", "slide-99.png"], "古い絵")
 
 
 def t_rc4_without_browser():

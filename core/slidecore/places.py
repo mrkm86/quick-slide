@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import pathlib
 import sys
@@ -48,6 +50,21 @@ def work(root: pathlib.Path) -> pathlib.Path:
 def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     """`--here`: 書き込みを資料のフォルダの中だけにするときの (出力, 描いた絵)。"""
     return pathlib.Path(root) / "out", work(root) / "pictures"
+
+
+def out_mark(root: pathlib.Path) -> str:
+    """どの資料の出力かの印（deck-info.json の from）。場所そのものは書かない。"""
+    return hashlib.sha256(str(pathlib.Path(root).resolve()).encode("utf-8")).hexdigest()[:12]
+
+
+def default_out(skill: str, cfg: dict, root: pathlib.Path) -> pathlib.Path:
+    """--out を省いたときの、この資料の出力。同じ名前の別の資料が先に使っていれば、名前に印を足して分ける。"""
+    to = out_root(skill, cfg) / pathlib.Path(root).name
+    try:
+        owner = json.loads((to / "deck-info.json").read_text(encoding="utf-8")).get("from")
+    except (OSError, ValueError, AttributeError):
+        owner = None
+    return to if owner in (None, out_mark(root)) else to.with_name(f"{to.name}-{out_mark(root)[:6]}")
 
 
 def out_root(skill: str, cfg: dict) -> pathlib.Path:
