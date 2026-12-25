@@ -26,7 +26,7 @@ WARN = {
                       '<div style="border-left:8px solid var(--key);padding:0 24px;width:600px">角も地も無い引用の線</div>'),
     "numbering": ('<div style="display:grid;grid-template-columns:120px 1fr"><b>01</b><p>一つめの話</p><b>02</b><p>二つめの話</p><b>03</b><p>三つめの話</p></div>',
                   '<div data-ordered style="display:grid;grid-template-columns:120px 1fr"><b>01</b><p>はじめにする</p><b>02</b><p>次にする</p><b>03</b><p>最後にする</p></div>'),
-    "emoji": ("<p>できました🎉</p>", "<p>できました → 次へ ✓ ©</p>"),
+    "emoji": ("<p>できました🎉</p><p>ありがとう❤️👨‍👩‍👧</p><p>⚠️</p>", "<p>できました → 次へ ✓ ©</p>"),
     "too-much-text": ("<p style='font-size:var(--t-body);line-height:1.4'>" + "長い文が続くと読み切れない。" * 32 + "</p>", "<p>" + "短く言い切る。" * 6 + "</p>"),
 }
 
@@ -131,6 +131,9 @@ def t_lists():
     """catalog と tastes は、文字の一覧と並べた画像を出す"""
     from PIL import Image
     out = tmp()
+    shutil.copytree(SKILL / "tastes" / "quiet", out / "my-taste")
+    cli("catalog", "--out", out, "--taste", out / "my-taste", ok=0)
+    check((out / "catalog-my-taste.png").is_file(), "持ち込みのテイストで一覧を作れない")
     _, o, _ = cli("catalog", "--out", out, "--taste", "pitch", ok=0)
     check((out / "catalog-pitch.png").is_file() and "合わない:" in o and "area-grid" in o, o)
     _, o, _ = cli("tastes", "--out", out, ok=0)
