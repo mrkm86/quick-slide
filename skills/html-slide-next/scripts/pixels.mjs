@@ -1,7 +1,7 @@
 // 描いた画素で確かめる検査（ADR 0003）。ブラウザの中（何も無いページ）で動く関数。
 // a = 普通に描いた画面、b = 文字だけを消した画面（どちらも PNG の data URI・1920×1080）。
 // 差の出た画素が字の芯。その場所の b が「実際に描かれた地」なので、写真・グラデーション・透過・blend の上でも同じ測り方で済む。
-export async function pixelsInPage({ a, b, runs, crossings, empties, limits }) {
+export async function pixelsInPage({ a, b, runs, crossings, empties, limits, never }) {
   const load = async (src) => {
     const bmp = await createImageBitmap(await (await fetch(src)).blob());
     const c = new OffscreenCanvas(1920, 1080).getContext("2d", { willReadFrequently: true });
@@ -15,7 +15,13 @@ export async function pixelsInPage({ a, b, runs, crossings, empties, limits }) {
   const hex = (r, g, bl) => "#" + [r, g, bl].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
   const clip = ([x, y, w, h]) => [Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y)), Math.min(1920, Math.ceil(x + w)), Math.min(1080, Math.ceil(y + h))];
   const inside = (c, r) => c[0] < r[0] + r[2] && c[0] + c[2] > r[0] && c[1] < r[1] + r[3] && c[1] + c[3] > r[1];
-  const out = { contrast: [], hidden: [], crossings: [] };
+  const out = { contrast: [], hidden: [], crossings: [], flood: 0 };
+  if (never) {                                             // 主役の色で全面を覆わない決まり: その色の画素の割合
+    const q = [1, 3, 5].map((k) => parseInt(never.slice(k, k + 2), 16));
+    let n = 0;
+    for (let i = 0; i < B.length; i += 64) if (Math.abs(B[i] - q[0]) < 4 && Math.abs(B[i + 1] - q[1]) < 4 && Math.abs(B[i + 2] - q[2]) < 4) n++;
+    out.flood = n / (B.length / 64);
+  }
 
   runs.forEach((run, ri) => {
     if (run.chrome === "mark") return;

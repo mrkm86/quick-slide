@@ -21,8 +21,8 @@ RULES = {
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
     "same-boxes": "同じ箱の横並び", "nested-boxes": "箱の中の箱", "icon-cards": "アイコンの箱のくり返し", "side-line-box": "片側だけの色の線",
     "numbering": "順番の無い番号", "emoji": "絵文字", "too-much-text": "文字が多い", "title-not-claim": "主張になっていない見出し",
-    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ",
-    "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
+    "same-layout": "同じ組み方の連続", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "characters": "キャラ", "talk-steps": "語りの段の数",
+    "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 TOPIC = re.compile(r"(について|とは|概要|背景|目次|まとめ|はじめに|課題|現状|目的|結果|結論|提案|効果|計画|スケジュール|体制|今後)$")
 FREE_ROLES = {"cover", "section", "quote", "closing", "agenda"}
@@ -40,7 +40,7 @@ def claims(title: str) -> bool:
     return bool(re.search(r"[はがをもへにで]", t))   # 体言で終わっても、助詞があれば文とみなす
 
 
-def collect(deck, result: dict, notes: list[str]) -> dict:
+def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -> dict:
     pages = []
     for p, r in zip(deck.pages, result["pages"]):
         fs = list(p.findings)
@@ -52,6 +52,8 @@ def collect(deck, result: dict, notes: list[str]) -> dict:
                 ls = [x for x in r["literals"] if x["kind"] == kind]
                 if ls:
                     fs.append({"level": "warn", "rule": rule, "target": ls[0]["where"], "detail": f"テイストの変数から来ていない{what}が {len(ls)} か所: " + " ／ ".join(x["text"] for x in ls[:3]), "fix": fix})
+            if len(p.talks) > 1 and len(p.talks) != r.get("steps", 0) + 1:
+                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {r.get('steps', 0) + 1} 段（最初の画面＋data-step の {r.get('steps', 0)} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
             exempt = p.no == 1 or r.get("role") in FREE_ROLES or r.get("title_ok")
             if p.title and not exempt and not claims(p.title):
                 fs.append({"level": "warn", "rule": "title-not-claim", "target": p.title, "detail": f"見出し「{p.title}」が主張の文になっていない", "fix": "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）"})
@@ -65,7 +67,7 @@ def collect(deck, result: dict, notes: list[str]) -> dict:
     for i in range(2, len(pages)):
         if like(pages[i]["cells"], pages[i - 1]["cells"]) >= 0.8 and like(pages[i - 1]["cells"], pages[i - 2]["cells"]) >= 0.8:
             pages[i]["findings"].append({"level": "warn", "rule": "same-layout", "target": "", "detail": "同じ組み方のページが 3 枚続いている", "fix": "中身に合わせて、見せ方（図・数字・絵・文）を変える"})
-    doc = list(result["doc"])
+    doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
         generic = {"serif", "sans-serif", "monospace", "system-ui"}
         if want not in generic and used and not any(want.replace(" ", "").lower() in u.replace(" ", "").lower() for u in used):

@@ -2,7 +2,7 @@
 
 deck.json:
     title（必須）・taste（同梱の名前かフォルダ。既定 quiet）・footer・page_numbers（既定 true）・watermark・
-    logo・logo_white・logo_position（bottom-right 既定・bottom-left・top-right）・brand（{primary, accent, ink, theme}。色だけの上書き）・
+    logo・logo_white・logo_position（bottom-right 既定・bottom-left・top-right）・brand（色・ロゴ・字体。"#rrggbb"・YAML のパス・{primary, accent, …}。brands.py）・
     pages（[{id, file, title, talk, _memo, _ok, _wish, _characters}]）
 - パスは deck.json のあるフォルダから。資料のフォルダの外は、ロゴ・テイスト・キャラの絵だけ指せる（ページの中の参照は中だけ）
 - 知らないキーは誤り（書き間違いに気づけるように）。`_` で始まるキーは見ない
@@ -36,6 +36,7 @@ class Page:
     file: Path | None
     html: str
     talk: str = ""
+    talks: list = field(default_factory=list)      # 段ごとの語り。0 番目が最初の画面、n 番目が data-step の n 段目
     memo: str = ""
     wish: str = ""
     ok: bool = False
@@ -77,14 +78,14 @@ def _text(raw: dict, key: str, where: str) -> str:
     return v.strip()
 
 
-def _talk(v) -> str:
+def _talk(v) -> list:
     if v is None:
-        return ""
+        return []
     if isinstance(v, str):
-        return v.strip()
+        return [v.strip()] if v.strip() else []
     if isinstance(v, list) and all(isinstance(x, str) for x in v):
-        return "\n\n".join(x.strip() for x in v if x.strip())
-    raise ValueError("talk は文字か、文字の配列で書く")
+        return [x.strip() for x in v]
+    raise ValueError("talk は文字か、文字の配列（段ごと）で書く")
 
 
 def load(path) -> Deck:
@@ -109,8 +110,8 @@ def load(path) -> Deck:
     if not isinstance(raw.get("page_numbers", True), bool):
         raise DeckError("page_numbers は true か false で書く")
     brand = raw.get("brand")
-    if brand is not None and not isinstance(brand, dict):
-        raise DeckError("brand は {primary, accent, ink, theme} で書く")
+    if brand is not None and not isinstance(brand, (dict, str)):
+        raise DeckError("brand は色（#rrggbb）・YAML のパス・{primary, accent, …} のどれかで書く")
     specs = raw.get("pages")
     if not isinstance(specs, list) or not specs:
         raise DeckError("deck.json の pages は [{id, file, title}] の配列で書く（1 ページ以上）")
@@ -147,7 +148,8 @@ def _page(root: Path, no: int, s, seen: set) -> Page:
     else:
         errs.append(bad("deck", f"{no}枚目", "title（このページの主張の 1 文）が無い", "目次・サムネイル・代替テキストに使うので書く"))
     try:
-        p.talk = _talk(s.get("talk"))
+        p.talks = _talk(s.get("talk"))
+        p.talk = "\n\n".join(x for x in p.talks if x)
     except ValueError as e:
         errs.append(bad("deck", f"{no}枚目", str(e)))
     for key, attr in (("_memo", "memo"), ("_wish", "wish")):

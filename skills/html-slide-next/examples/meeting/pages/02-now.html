@@ -5,10 +5,10 @@
     /* 週40時間を 40 マスで。塗った面積が会議 */
     .week { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; align-content: start; }
     .week i { aspect-ratio: 1.18; background: var(--surface); }
-    .week i:nth-child(-n+11) { background: var(--key); }
+    .week i:nth-child(-n+11) { background: var(--key); box-shadow: inset 0 0 0 var(--hair) var(--key-edge); }
     .week i:nth-child(12) { background: linear-gradient(90deg, var(--key) 50%, var(--surface) 50%); }
     .cap { margin-top: var(--space-2); }
-    .figure { font-family: var(--font-num); font-weight: var(--weight-num); font-size: calc(var(--t-giant) * .86); line-height: .9; letter-spacing: -.04em; color: var(--key); white-space: nowrap; }
+    .figure { font-family: var(--font-num); font-weight: var(--weight-num); font-size: calc(var(--t-giant) * .86); line-height: .9; letter-spacing: -.04em; color: var(--key-text); white-space: nowrap; }
     .unit { font-size: var(--t-lead); margin-top: var(--space-2); }
     dl { margin-top: var(--space-3); }
     dl div { display: grid; grid-template-columns: calc(var(--t-figure) * 2.5) 1fr; align-items: center; border-top: var(--hair) solid var(--hair-color); padding: 14px 0; }

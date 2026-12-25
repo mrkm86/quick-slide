@@ -8,7 +8,7 @@
     .cause { left: 5.5%; top: 9%; width: 30%; text-align: center; }
     .issue { left: 5.5%; top: 66%; width: 30%; text-align: center; }
     .rule { left: 47%; top: 6%; width: 21%; }
-    .rule b { color: var(--key); }
+    .rule b { color: var(--key-text); }
     .goal { left: 74%; top: 57%; width: 26%; }
     .goal b { font-size: var(--t-head); line-height: 1.25; }
   </style>
@@ -19,10 +19,10 @@
       <defs><marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sub)" /></marker></defs>
       <path d="M600 190 C735 260 735 520 610 590" fill="none" stroke="var(--sub)" stroke-width="var(--line)" marker-end="url(#tip)" />
       <path d="M70 590 C-20 520 -20 260 60 195" fill="none" stroke="var(--sub)" stroke-width="var(--line)" marker-end="url(#tip)" />
-      <line x1="752" y1="40" x2="752" y2="740" stroke="var(--key)" stroke-width="var(--line-strong)" />
-      <path d="M752 400 H1180" fill="none" stroke="var(--key)" stroke-width="var(--line-strong)" />
+      <line x1="752" y1="40" x2="752" y2="740" stroke="var(--key-edge)" stroke-width="var(--line-strong)" />
+      <path d="M752 400 H1180" fill="none" stroke="var(--key-edge)" stroke-width="var(--line-strong)" />
       <rect x="1240" y="376" width="440" height="48" fill="var(--surface)" />
-      <rect x="1240" y="376" width="220" height="48" fill="var(--key)" />
+      <rect x="1240" y="376" width="220" height="48" fill="var(--key)" stroke="var(--key-edge)" stroke-width="var(--line)" />
     </svg>
     <div class="at cause"><b>定例が見直されない</b><span>始めた理由が忘れられ、<br>やめる人がいない</span></div>
     <div class="at issue"><b>会議が長く、多い</b><span>週11.5時間。資料を作る時間も<br>含めるとさらに増える</span></div>

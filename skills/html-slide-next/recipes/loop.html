@@ -1,18 +1,24 @@
 <!--
-見せ方: 悪循環の輪
-合う: 原因と結果が回って戻る仕組み。どこを 1 か所直せば止まるかを言いたい
-合わない: 一度きりの順番の手順（branch や timeline）、原因が並列に複数あるだけの話
-替える所: 輪の上の 4 つの言葉、直す 1 か所（切れ目の位置）、左の打ち手
+title: 悪循環の輪
+choose: 原因と結果が回って戻る仕組み。どこを 1 か所直せば止まるかを言いたい
+avoid: 一度きりの順番の手順（branch や timeline）、原因が並列に複数あるだけの話
+composition: 右に回る輪、左に打ち手。打ち手の線が輪を 1 か所で切る
+applications: 客離れ・残業・在庫の悪循環
+final: 主役は輪の切れ目と打ち手。輪も、切る前の形のまま残る
+max_parts: 輪の言葉 4 つ・打ち手 1 つ
+order: 輪を 1 周 → 切れ目 → 打ち手
+on_page: 打ち手の下（どこを、なぜ切るか）
+replace: 輪の上の 4 つの言葉、直す 1 か所（切れ目の位置）、左の打ち手
 -->
 <section>
   <style>
     h2 { width: 800px; }
     .ring { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
     .n { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); line-height: 1.4; }
-    .n.hit { color: var(--key); }
+    .n.hit { color: var(--key-text); }
     .mid { color: var(--sub); font-family: var(--font-body); font-weight: 400; font-size: var(--t-body); }
-    .fix { position: absolute; left: var(--pad-x); width: calc(700px + var(--line) / 2 - var(--pad-x)); top: 504px; border-top: var(--rule) solid var(--key); padding-top: var(--space-2); }
-    .fix b { display: block; font-family: var(--font-head); font-size: var(--t-head); line-height: 1.35; color: var(--key); }
+    .fix { position: absolute; left: var(--pad-x); width: calc(700px + var(--line) / 2 - var(--pad-x)); top: 504px; border-top: var(--rule) solid var(--key-edge); padding-top: var(--space-2); }
+    .fix b { display: block; font-family: var(--font-head); font-size: var(--t-head); line-height: 1.35; color: var(--key-text); }
     .fix p { margin-top: var(--space-2); }
     .src { position: absolute; left: var(--pad-x); bottom: 110px; }
   </style>
@@ -25,8 +31,8 @@
       <path d="M973.2 446.3 A340 340 0 0 1 1130.0 245.6" marker-end="url(#tip)" />
     </g>
     <!-- 切れ目。輪を止める所 -->
-    <path d="M1066.7 357.8 L997.4 303.6" fill="none" stroke="var(--key)" stroke-width="calc(var(--line-strong) * 2)" />
-    <path d="M1032.1 330.7 L700 330.7 V504" fill="none" stroke="var(--key)" stroke-width="var(--line)" />
+    <path d="M1066.7 357.8 L997.4 303.6" fill="none" stroke="var(--key-edge)" stroke-width="calc(var(--line-strong) * 2)" />
+    <path d="M1032.1 330.7 L700 330.7 V504" fill="none" stroke="var(--key-edge)" stroke-width="var(--line)" />
   </svg>
   <h2>町のバスは、<br>便を減らすほど客が減る</h2>
   <p class="n hit" style="left:1300px;top:200px">便を減らす</p>

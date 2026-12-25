@@ -1,5 +1,7 @@
 {
+  "colors": {"--bg": "ground", "--ink": "tone 0.98 0.01", "--sub": "tone 0.86 0.05", "--surface": "veil 0.12", "--key": "pop", "--accent": "tone 0.86 0.07", "--rule-color": "tone 0.98 0.01", "--hair-color": "veil 0.35"},
+  "default_brand": "#1a1547,#ffb21a",
   "limits": {"min_text": 28, "min_note": 20, "max_chars": 240},
   "fonts": [{"family": "Noto Sans JP", "weight": 400}, {"family": "Noto Sans JP", "weight": 700}],
-  "image_style": "大きな形で見せる力強いポスター風の絵。濃い藍の地に、琥珀色の光を 1 つ。物は少なく、輪郭をはっきり。細かい模様は描かない"
+  "image_style": "大きな形で見せる力強いポスター風の絵。濃い地に、目立つ色の光を 1 つ。物は少なく、輪郭をはっきり。細かい模様は描かない"
 }

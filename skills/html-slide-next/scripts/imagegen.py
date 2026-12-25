@@ -6,7 +6,7 @@
 - 場面（data-gen-scene="名前"）: 同じ名前の絵は 1 つの場面。ほかの部品を「この絵には入れない」と伝え、先に描いた 1 枚を画風の見本に添える
 - 生成した絵はキャッシュの区画（資料のフォルダごと）の gen-<鍵>.png。鍵は「何を描くか」から作る。ページ・枠の名前・位置・テイストは入れない
   （並べ替えても、部品を動かしても、テイストを替えても描き直さない。同じ文なら、ほかのページでも同じ絵を使う）。
-  テイストを替えたあとで絵の画風もそろえたいときは fill --restyle
+  テイストやブランドを替えたあとで、絵の画風と色もそろえたいときは fill --restyle
 - 直し（revise）は同じ鍵の場所へ上書きし、前の絵を history/ に残す。data-gen の文やキャラを変えると鍵が変わり、直しは引き継がない
 """
 from __future__ import annotations
@@ -99,7 +99,7 @@ def _shape(r: float) -> tuple[str, str]:
 
 
 def _style(taste: T.Taste) -> tuple[str, dict]:
-    return taste.image_style or "平らな面と細い線の挿絵", {k: T.var_of(taste.css, k) for k in ("--bg", "--key", "--accent")}
+    return taste.image_style or "平らな面と細い線の挿絵", {k: taste.colors[k] for k in ("--bg", "--key", "--accent")}
 
 
 def slots_of(deck, taste: T.Taste, raw_slots: list[dict]) -> list[dict]:
@@ -301,7 +301,7 @@ def fill(deck, slots: list[dict], parallel: int | None = None, retries: int = 1,
         log(f"絵の枠 {len(slots)}（描く {len(todo)}）")
     old = sum(s["other_style"] for s in slots)
     if old and not restyle:
-        log(f"情報: {old} 枚は、別のテイストのときに描いた絵のまま（画風もそろえて描き直すなら fill --restyle）")
+        log(f"情報: {old} 枚は、別のテイストかブランドのときに描いた絵のままで、色や画風が今と違う（そろえて描き直すなら fill --restyle）")
     wrong = sorted({s["page"] for s in slots if s["wrong"]})
     if wrong:
         log(f"NG: 絵の枠の書き方に誤りがあるページは描かない: {'・'.join(wrong)}（check で見る）")

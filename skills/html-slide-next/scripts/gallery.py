@@ -14,20 +14,60 @@ import tastes as T
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 RECIPES = SKILL_ROOT / "recipes"
 EXAMPLE = SKILL_ROOT / "examples" / "meeting"
-KEYS = ("見せ方", "合う", "合わない", "替える所")
+# 見本の先頭のコメントの項目名。title〜applications は動画の演出辞書（items[]）と同じ名前にして、互いの見本を読めるようにする。
+# final〜on_page は止まった紙面のための項目で、辞書の側にはまだ無い（ADR 0009）
+KEYS = ("title", "choose", "avoid", "composition", "applications", "final", "max_parts", "order", "on_page", "replace")
+OPTIONAL = ("motion_orders",)           # 辞書だけの項目（秒の入った動きの並び）
+LABEL = {"choose": "合う", "avoid": "合わない", "composition": "組み", "applications": "使い所", "final": "最後に残る形", "max_parts": "要素の上限", "order": "出る順",
+         "on_page": "紙面に足す一文", "motion_orders": "動き", "replace": "替える所"}
 # 一覧に並べる順（見せ方の近いものを隣に）。ここに無い名前は後ろに名前順で並べる
 ORDER = ("cover", "section", "area-grid", "length-bars", "big-number", "contrast-table", "loop", "branch", "timeline",
          "cross-section", "place-map", "picture-and-figure", "full-picture", "quote", "closing")
 
 
+def _comment(f: Path) -> dict:
+    m = re.match(r"\s*<!--(.*?)-->", f.read_text(encoding="utf-8"), re.S)
+    said = dict(re.findall(r"^\s*(%s)\s*[:：]\s*(.+?)\s*$" % "|".join(KEYS + OPTIONAL), m.group(1) if m else "", re.M))
+    return {"name": f.stem, "file": str(f), "from": "", **{k: said.get(k, "") for k in KEYS + OPTIONAL}}
+
+
 def recipes() -> list[dict]:
-    """[{name, file, 見せ方, 合う, 合わない, 替える所}]。説明は、見本の先頭のコメントから読む。"""
-    out = []
-    for f in RECIPES.glob("*.html"):
-        m = re.match(r"\s*<!--(.*?)-->", f.read_text(encoding="utf-8"), re.S)
-        said = dict(re.findall(r"^\s*(%s)\s*[:：]\s*(.+?)\s*$" % "|".join(KEYS), m.group(1) if m else "", re.M))
-        out.append({"name": f.stem, "file": str(f), **{k: said.get(k, "") for k in KEYS}})
-    return sorted(out, key=lambda r: (ORDER.index(r["name"]) if r["name"] in ORDER else len(ORDER), r["name"]))
+    """同梱の見本 [{name, file, from, title, choose, …}]。説明は、見本の先頭のコメントから読む。"""
+    return sorted((_comment(f) for f in RECIPES.glob("*.html")), key=lambda r: (ORDER.index(r["name"]) if r["name"] in ORDER else len(ORDER), r["name"]))
+
+
+def outside(cfg: dict) -> tuple[list[dict], list[str]]:
+    """設定の recipes（フォルダか .json の並び）にある、外の見本と辞書。(見本, 読めなかったこと)。読むだけで、写さない。
+
+    *.html は同梱と同じ先頭のコメント、*.json は動画の演出辞書の形（{items: [{title, choose, avoid, …}]}）。
+    """
+    out, notes = [], []
+    places = cfg.get("recipes") or []
+    for x in [places] if isinstance(places, str) else places:
+        root = Path(str(x)).expanduser()
+        files = [root] if root.is_file() else sorted([*root.glob("*.html"), *root.glob("*.json")]) if root.is_dir() else []
+        if not files:
+            notes.append(f"設定の recipes に書いた所に、見本（.html・.json）が無い: {x}")
+        for f in files:
+            try:
+                if f.suffix == ".html":
+                    r = _comment(f)
+                    out += [{**r, "from": root.name}] if r["title"] else []        # 説明の無い HTML は見本とみなさない
+                    continue
+                raw = json.loads(f.read_text(encoding="utf-8"))
+                items = raw.get("items") if isinstance(raw, dict) else None
+                for i, it in enumerate(items if isinstance(items, list) else []):
+                    if isinstance(it, dict) and isinstance(it.get("title"), str):
+                        text = {k: "・".join(map(str, v)) if isinstance(v := it.get(k) or "", list) else str(v) for k in KEYS + OPTIONAL}
+                        out.append({"name": str(it.get("id") or i + 1), "file": str(f), "from": root.stem, **text})
+            except (OSError, ValueError) as e:
+                notes.append(f"見本を読めない: {f}（{str(e)[:80]}）")
+    return out, notes
+
+
+def describe(r: dict) -> str:
+    head = f"{r['name']}（{r['title']}）" + (f" ［{r['from']}］" if r["from"] else "")
+    return "\n".join([head, *(f"  {LABEL[k]}: {r[k]}" for k in LABEL if r[k]), f"  {r['file']}"])
 
 
 def recipe_deck(taste: str, root: Path) -> D.Deck:
@@ -38,7 +78,7 @@ def recipe_deck(taste: str, root: Path) -> D.Deck:
         html = Path(r["file"]).read_text(encoding="utf-8")
         (root / "pages" / f"{r['name']}.html").write_text(html, encoding="utf-8")
         head = re.search(r"<h[12][^>]*>(.*?)</h[12]>", html, re.S)
-        title = re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", head.group(1))) if head else r["見せ方"]
+        title = re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", head.group(1))) if head else r["title"]
         pages.append({"id": r["name"], "file": f"pages/{r['name']}.html", "title": title})
     (root / "deck.json").write_text(json.dumps({"title": f"組み見本（{taste}）", "taste": taste, "pages": pages}, ensure_ascii=False), encoding="utf-8")
     return D.load(root)
@@ -51,12 +91,12 @@ def _shoot(deck: D.Deck, taste: T.Taste, to: Path) -> list[Path]:
     return [to / f"slide-{p.no:02d}.png" for p in deck.pages]
 
 
-def catalog(name: str | None, out: Path) -> Path:
+def catalog(name: str | None, out: Path, brand=None) -> Path:
     """組み見本の一覧の画像（テイスト 1 つにつき 1 枚）。"""
     with tempfile.TemporaryDirectory(prefix="html-slide-next-") as tmp:
-        t = T.load(name, Path.cwd())
+        t = T.load(name, Path.cwd(), brand)
         deck = recipe_deck(name or D.DEFAULT_TASTE, Path(tmp))
-        ims = OUT.sheets(_shoot(deck, t, Path(tmp) / "shots"), [f"{r['name']}｜{r['見せ方']}" for r in recipes()], deck.title)
+        ims = OUT.sheets(_shoot(deck, t, Path(tmp) / "shots"), [f"{r['name']}｜{r['title']}" for r in recipes()], deck.title)
         out.mkdir(parents=True, exist_ok=True)
         path = out / f"catalog-{t.name}.png"
         for i, im in enumerate(ims):
@@ -64,13 +104,13 @@ def catalog(name: str | None, out: Path) -> Path:
     return path
 
 
-def tastes(out: Path) -> Path:
+def tastes(out: Path, brand=None) -> Path:
     """同じ 4 ページを、同梱のテイストごとに並べた画像。"""
     pngs, labels = [], []
     with tempfile.TemporaryDirectory(prefix="html-slide-next-") as tmp:
         deck = D.load(EXAMPLE)
         for name in T.bundled():
-            shots = _shoot(deck, T.load(name, EXAMPLE), Path(tmp) / name)[:4]
+            shots = _shoot(deck, T.load(name, EXAMPLE, brand), Path(tmp) / name)[:4]
             pngs += shots
             labels += [f"{name}｜{p.title}" for p in deck.pages[:4]]
         out.mkdir(parents=True, exist_ok=True)

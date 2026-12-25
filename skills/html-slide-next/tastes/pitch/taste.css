@@ -1,8 +1,6 @@
-/* pitch: 濃い藍の地に大きな字。ピッチ向け。方針は taste.md */
+/* pitch: 濃い地に大きな字。ピッチ向け。方針は taste.md */
 :root{
-  --bg:#1a1547; --ink:#f7f5ff; --sub:#c3bdea; --surface:#2a2463;
-  --key:#ffb21a; --on-key:#1a1547; --accent:#7fd8e8;
-  --rule-color:#f7f5ff; --hair-color:#564d94; --texture:none;
+  --texture:none;
   --font-head:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
   --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
   --font-num:"Avenir Next","Helvetica Neue","Arial","Noto Sans JP",sans-serif;

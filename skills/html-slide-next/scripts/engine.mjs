@@ -203,6 +203,7 @@ try {
   // 1 回目: 枠の無い地を見て、フッタ・ページ番号の色とロゴの置き場を決める
   const lg = job.chrome.logo;
   let decisions = pages.map(() => ({}));
+  const plated = [];
   const wantsChrome = pages.some((p) => p.chrome) && (job.chrome.footer || job.chrome.page_numbers || lg);
   const needSlots = result.slots.length > 0;
   if (wantsChrome || needSlots) {
@@ -257,12 +258,14 @@ try {
           d.logo = { ...c, white: false, plate: null };
           if (lg.lum != null && ratio(lg.lum, ground) < 3) {
             if (lg.white && ratio(lg.white_lum, ground) >= 3) d.logo.white = true;
-            else d.logo.plate = ratio(lg.lum, 1) >= 3 ? "#ffffff" : "#000000";
+            else { d.logo.plate = ratio(lg.lum, 1) >= 3 ? "#ffffff" : "#000000"; plated.push(i + 1); }
           }
         }
       }
     }
   }
+
+  if (plated.length && !lg.white) result.doc.push({ level: "warn", rule: "logo", target: `${plated.join("・")}枚目`, detail: "地の色の上でロゴが見えないので、板を敷いて載せた", fix: "地に直に載せるなら、白いロゴを渡す（deck.json かブランドの logo_white）" });
 
   if (job.want.slots_only) { fs.writeFileSync(process.argv[3], JSON.stringify(result)); }
   else {
@@ -283,10 +286,11 @@ try {
       await view.evaluate(hideText);
       const b = await shoot();
       await view.evaluate(restoreText);
-      const px = await tool.evaluate(pixelsInPage, { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits });
+      const px = await tool.evaluate(pixelsInPage, { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits, never: job.taste.never_flood });
       const R = (r) => m.runs[r].box.map(Math.round);
       for (const h of px.hidden) if (!m.runs[h.run].chrome) rp.findings.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
-      for (const c of px.contrast) rp.findings.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、濃い地の上なら --on-key・--bg にする。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
+      for (const c of px.contrast) rp.findings.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
+      if (px.flood > 0.6) rp.findings.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
       const by = new Map();
       for (const c of px.crossings) { const k = `${c.run}|${c.what}`; if (!by.has(k)) by.set(k, c); }
       const perRun = new Map();
@@ -297,7 +301,7 @@ try {
           fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
       }
       rp.findings.push(...m.findings);
-      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk });
+      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
       for (let r = 0; r < m.runs.length; r++) {

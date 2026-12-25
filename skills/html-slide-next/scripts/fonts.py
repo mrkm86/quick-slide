@@ -1,6 +1,6 @@
 """字体のファイルを探し、使う字だけのサブセットにして data URI にする（ADR 0004）。
 
-探す順: テイストのフォルダ（taste.json の fonts[].file）→ 設定の fonts → Quick Slide の置き場（<home>/fonts/<名前>/）。
+探す順: ブランドの font_files・テイストのフォルダ（taste.json の fonts[].file）→ 設定の fonts → Quick Slide の置き場（<home>/fonts/<名前>/）。
 どこにも無ければ、描く機体に入っている字体（CSS の並びの次の候補）で描き、そのことを結果に残す。
 サブセットには fontTools を使う（任意の依存）。無ければ埋め込まず、検査と PDF・画像はファイルを直に読んで描き、deck.html には名前だけを書く。
 """
@@ -31,6 +31,8 @@ def _weight_name(weight: int) -> tuple[str, str]:
 
 def find(face: dict, taste_dir: Path, cfg: dict) -> Path | None:
     family, weight = face["family"], int(face.get("weight", 400))
+    if face.get("path"):                     # ブランドの font_files
+        return Path(face["path"]) if Path(face["path"]).is_file() else None
     if face.get("file"):
         f = (taste_dir / face["file"]).resolve()
         return f if f.is_file() and f.is_relative_to(taste_dir.resolve()) else None

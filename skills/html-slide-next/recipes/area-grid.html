@@ -1,8 +1,14 @@
 <!--
-見せ方: 入れ子の正方形
-合う: 全体の中の一部、さらにその一部。桁の違う量を面積で実感させる
-合わない: 割合の差が小さいとき、足して全体になる内訳（帯で見る length-bars）
-替える所: 3 つの量と、正方形の一辺（量の平方根の比にする）
+title: 入れ子の正方形
+choose: 全体の中の一部、さらにその一部。桁の違う量を面積で実感させる
+avoid: 割合の差が小さいとき、足して全体になる内訳（帯で見る length-bars）
+composition: 左に入れ子の正方形、右に数字と名前。罫で 1 段ずつ結ぶ
+applications: 利用率・到達率・在庫のうち動く分
+final: 主役は一番小さい色の正方形。3 つの正方形と、それぞれの数字が残る
+max_parts: 正方形 3 つ・数字 3 つ
+order: 全体 → 中の正方形 → 色の正方形と数字
+on_page: 一番上の数字の下（面積が何に比例するか・出どころ）
+replace: 3 つの量と、正方形の一辺（量の平方根の比にする）
 -->
 <section>
   <style>
@@ -17,14 +23,14 @@
     /* 罫は正方形の段の右端まで延ばして 1 本にする（720px の 4 割・8 割） */
     .l.mid { left: -288px; padding-left: calc(288px + var(--space-3)); }
     .l.hit { left: -576px; padding-left: calc(576px + var(--space-3)); }
-    .l.hit b { color: var(--key); font-weight: 700; }
+    .l.hit b { color: var(--key-text); font-weight: 700; }
   </style>
   <h2>蔵書1万冊のうち、毎月借りられる本は400冊だけ</h2>
   <div class="body">
     <svg class="sq" viewBox="0 0 1000 1000" role="img" aria-label="蔵書1万冊、1年に借りられた3600冊、毎月借りられる400冊の面積比">
       <rect x="0" y="0" width="1000" height="1000" fill="var(--surface)" />
       <rect x="0" y="400" width="600" height="600" fill="color-mix(in srgb, var(--sub) 55%, var(--bg))" />
-      <rect x="0" y="800" width="200" height="200" fill="var(--key)" />
+      <rect x="0" y="800" width="200" height="200" fill="var(--key)" stroke="var(--key-edge)" stroke-width="var(--line)" />
     </svg>
     <div class="list">
       <div class="l" style="top:0"><b>10,000</b><p>蔵書のすべて（冊）<br><small>面積が冊数に比例（架空の数値）</small></p></div>
