@@ -4,6 +4,8 @@
     new      資料のフォルダの雛形を作る
     check    検査だけ（全ページ・inspect.json と inspect.md）
     build    検査 → 出力。誤りがあっても全部出し、rc=2 を返す（見ながら直せるように）
+    catalog  組み見本の一覧（合う中身・合わない中身と、並べた画像）
+    tastes   テイストの一覧
 
 終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
 同時に起きたら 4 → 2 → 1 の順に強いものを返す。
@@ -23,6 +25,7 @@ sys.path.insert(0, str(HERE))
 
 import checks as C  # noqa: E402
 import deckio as D  # noqa: E402
+import gallery as G  # noqa: E402
 import outputs as OUT  # noqa: E402
 import places as PL  # noqa: E402
 import pptx_pages as PP  # noqa: E402
@@ -164,6 +167,26 @@ def cmd_new(a) -> int:
     return 0
 
 
+def list_out(a) -> Path:
+    return Path(a.out).expanduser().resolve() if a.out else PL.out_root(SKILL, PL.load_config(SKILL))
+
+
+def cmd_catalog(a) -> int:
+    for r in G.recipes():
+        print(f"{r['name']}（{r['見せ方']}）\n  合う: {r['合う']}\n  合わない: {r['合わない']}\n  替える所: {r['替える所']}\n  {r['file']}")
+    if not a.text:
+        print(G.catalog(a.taste, list_out(a)))
+    return 0
+
+
+def cmd_tastes(a) -> int:
+    for n in T.bundled():
+        print(f"{n}: {G.taste_line(n)}\n  {T.ROOT / n / 'taste.md'}")
+    if not a.text:
+        print(G.tastes(list_out(a)))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -185,6 +208,13 @@ def parser() -> argparse.ArgumentParser:
     deck_args(p)
     p.add_argument("--format", help="pptx,pdf,png,thumbs から選ぶ（省けば全部。deck.html はいつも出す）")
     p.set_defaults(func=cmd_build)
+    for name, func, what in (("catalog", cmd_catalog, "組み見本の一覧"), ("tastes", cmd_tastes, "テイストの一覧")):
+        p = sub.add_parser(name, help=what)
+        if name == "catalog":
+            p.add_argument("--taste", help="どのテイストで描くか（既定は quiet）")
+        p.add_argument("--text", action="store_true", help="文字の一覧だけ（画像を作らない）")
+        p.add_argument("--out", help="画像を置くフォルダ")
+        p.set_defaults(func=func)
     return ap
 
 

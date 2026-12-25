@@ -269,7 +269,8 @@ export function measureInPage(L) {
   if (lined.length) add("warn", "side-line-box", lined[0], `片側だけに色の線を引いた角丸の箱がある（${lined.length} か所）`, "線か箱のどちらかだけにする。強調は字の大きさと余白で付ける", rectOf(lined[0]));
   const nums = own.filter((r) => /^0[1-9]$/.test(r.text) && !r.el.closest("ol,[data-ordered]")).map((r) => r.text);
   if (["01", "02", "03"].every((k) => nums.includes(k))) add("warn", "numbering", own.find((r) => r.text === "01").el, "01・02・03 の番号が付いている", "順番に意味があるなら <ol> か data-ordered を付ける。無ければ番号を外す", null);
-  const emoji = own.filter((r) => /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u.test(r.text));
+  const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;      // 絵文字は字の色で塗られないので、画素の検査（コントラスト）からは外す
+  const emoji = own.filter((r) => EMOJI.test(r.text));
   if (emoji.length) add("warn", "emoji", emoji[0].el, "絵文字を使っている", "外すか、SVG の線画にする", emoji[0].box);
   const total = own.reduce((n, r) => n + r.text.replace(/\s/g, "").length, 0);
   if (total > L.max_chars) add("warn", "too-much-text", section, `文字が ${total} 字ある（目安は ${L.max_chars} 字まで）`, "言い切れる所を削るか、ページを分ける", null, { chars: total, max: L.max_chars });
@@ -280,13 +281,14 @@ export function measureInPage(L) {
   own.forEach((r) => put(r.box, r.fs >= 48 ? 2 : 1));
   shapes.forEach((q) => { if (q.box[2] * q.box[3] < 1920 * 1080 * 0.8) put(q.box, 4); });
   images.forEach((q) => put(q.rect, 8));
+  htmlEls.filter(painted).map(rectOf).forEach((b) => { if (b[2] >= 60 && b[3] >= 60 && b[2] * b[3] < 1920 * 1080 * 0.8) put(b, 4); });
   const heads = [...section.querySelectorAll("h1,h2")].filter(visible).map((e) => e.textContent.replace(/\s+/g, "").trim()).filter(Boolean);
 
   // 実際に使った字体（代わりの字体になったかは CDP で見る）
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
   return {
     findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
-    runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
+    runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !EMOJI.test(c[4])).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
   };
 }
 

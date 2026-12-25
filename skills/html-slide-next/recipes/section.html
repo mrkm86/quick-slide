@@ -1,0 +1,21 @@
+<!--
+見せ方: 大きな章番号
+合う: 話題が切り替わる所。いま何章目かを示したいとき
+合わない: 章に分かれていない短い資料（章扉を置かない）
+替える所: 章の番号、章の題、右上の全体の章の数
+-->
+<section data-role="section">
+  <style>
+    :scope { justify-content: flex-end; }
+    .field { position: absolute; left: 0; top: 0; width: 100%; height: 62%; background: var(--key); }
+    .no { position: absolute; left: var(--pad-x); top: 0; height: 62%; display: flex; align-items: center; font-family: var(--font-num); font-variant-numeric: lining-nums; font-weight: var(--weight-num); font-size: calc(var(--t-giant) * 2.15); line-height: 1; color: var(--on-key); }
+    .of { position: absolute; right: var(--pad-x); top: var(--pad-top); color: var(--on-key); font-size: var(--t-lead); }
+    h2 { position: relative; font-size: calc(var(--t-cover) * .9); }
+    p.lead { position: relative; margin-top: var(--space-2); margin-bottom: var(--space-3); font-size: var(--t-lead); color: var(--sub); }
+  </style>
+  <div class="field"></div>
+  <div class="no" aria-label="第2章">2</div>
+  <p class="of">全3章のうち</p>
+  <h2>まず土を整える</h2>
+  <p class="lead">苗を選ぶ話の次は、植える前の畑の準備</p>
+</section>
