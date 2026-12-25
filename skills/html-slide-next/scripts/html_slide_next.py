@@ -153,7 +153,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
     info = {"title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
-            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r.get("steps", 0), "talk": p.talks} for p, r in zip(deck.pages, result["pages"])], "seconds": round(time.monotonic() - started, 1)}
+            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r.get("steps", []), "talk": p.talks} for p, r in zip(deck.pages, result["pages"])], "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
     print(f"{'review' if review else 'build'}: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
@@ -254,7 +254,12 @@ def cmd_new(a) -> int:
         err(f"NG: もう資料がある: {root}（上書きしない）")
         return 2
     taste = T.load(a.taste, root, brand_of(a))
-    brand = a.brand if not a.brand or a.brand.strip().startswith("#") else str(Path(a.brand).expanduser().resolve())
+    brand = a.brand
+    if brand and not brand.strip().startswith("#"):
+        f = Path(brand).expanduser().resolve()
+        brand = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
+        if not f.is_relative_to(root):
+            err("注: ブランドのファイルが資料のフォルダの外にあるので、deck.json にはこの機械での場所を書いた。人に渡す資料なら、ファイルを資料のフォルダに写して deck.json の brand を書き換える")
     (root / "pages").mkdir(parents=True, exist_ok=True)
     (root / "assets").mkdir(exist_ok=True)
     page = root / "pages" / "01-cover.html"
@@ -279,7 +284,7 @@ def cmd_catalog(a) -> int:
     for n in notes:
         err(f"警告: {n}")
     if not a.text:
-        print(G.catalog(a.taste, list_out(a), brand_of(a)))
+        print(G.catalog(a.taste, list_out(a), brand_of(a), more))
     return 0
 
 

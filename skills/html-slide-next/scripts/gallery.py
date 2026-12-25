@@ -66,20 +66,21 @@ def outside(cfg: dict) -> tuple[list[dict], list[str]]:
 
 
 def describe(r: dict) -> str:
-    head = f"{r['name']}（{r['title']}）" + (f" ［{r['from']}］" if r["from"] else "")
+    head = f"{r['name']}（{r['title']}）" + (f" ［{r['from']}" + ("］" if r["file"].endswith(".html") else "・文字だけ］") if r["from"] else "")
     return "\n".join([head, *(f"  {LABEL[k]}: {r[k]}" for k in LABEL if r[k]), f"  {r['file']}"])
 
 
-def recipe_deck(taste: str, root: Path) -> D.Deck:
-    """全部の見本を 1 冊に並べた資料（使い捨てのフォルダに作る）。"""
+def recipe_deck(taste: str, root: Path, rs: list[dict] | None = None) -> D.Deck:
+    """見本（省けば同梱の全部）を 1 冊に並べた資料（使い捨てのフォルダに作る）。"""
     (root / "pages").mkdir(parents=True, exist_ok=True)
     pages = []
-    for r in recipes():
+    for i, r in enumerate(recipes() if rs is None else rs, 1):
+        pid = r["name"] if D.ID.fullmatch(r["name"]) and not r["from"] else f"outside-{i}"       # 外の見本は、名前が使えない字だったり同じだったりする
         html = Path(r["file"]).read_text(encoding="utf-8")
-        (root / "pages" / f"{r['name']}.html").write_text(html, encoding="utf-8")
+        (root / "pages" / f"{pid}.html").write_text(html, encoding="utf-8")
         head = re.search(r"<h[12][^>]*>(.*?)</h[12]>", html, re.S)
         title = re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", head.group(1))) if head else r["title"]
-        pages.append({"id": r["name"], "file": f"pages/{r['name']}.html", "title": title})
+        pages.append({"id": pid, "file": f"pages/{pid}.html", "title": title})
     (root / "deck.json").write_text(json.dumps({"title": f"組み見本（{taste}）", "taste": taste, "pages": pages}, ensure_ascii=False), encoding="utf-8")
     return D.load(root)
 
@@ -91,12 +92,13 @@ def _shoot(deck: D.Deck, taste: T.Taste, to: Path) -> list[Path]:
     return [to / f"slide-{p.no:02d}.png" for p in deck.pages]
 
 
-def catalog(name: str | None, out: Path, brand=None) -> Path:
-    """組み見本の一覧の画像（テイスト 1 つにつき 1 枚）。"""
+def catalog(name: str | None, out: Path, brand=None, more: list[dict] = ()) -> Path:
+    """組み見本の一覧の画像（テイスト 1 つにつき 1 枚）。more は外の見本（HTML のあるものだけ並べる）。"""
+    rs = recipes() + [r for r in more if r["file"].endswith(".html")]
     with tempfile.TemporaryDirectory(prefix="html-slide-next-") as tmp:
         t = T.load(name, Path.cwd(), brand)
-        deck = recipe_deck(name or D.DEFAULT_TASTE, Path(tmp))
-        ims = OUT.sheets(_shoot(deck, t, Path(tmp) / "shots"), [f"{r['name']}｜{r['title']}" for r in recipes()], deck.title)
+        deck = recipe_deck(name or D.DEFAULT_TASTE, Path(tmp), rs)
+        ims = OUT.sheets(_shoot(deck, t, Path(tmp) / "shots"), [f"{r['name']}｜{r['title']}" for r in rs], deck.title)
         out.mkdir(parents=True, exist_ok=True)
         path = out / f"catalog-{t.name}.png"
         for i, im in enumerate(ims):

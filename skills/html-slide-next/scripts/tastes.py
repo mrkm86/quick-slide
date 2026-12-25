@@ -57,10 +57,15 @@ def _colors(css: str, meta: dict, name: str, brand: BR.Brand | None) -> tuple[BR
     if not isinstance(exprs, dict) or not all(k in P.ROLES and isinstance(v, str) and P.EXPR.fullmatch(v.strip()) for k, v in exprs.items()):
         raise DeckError(f"taste.json の colors が使えない（{name}）。役割（{' '.join(P.ROLES)}）→ 式（#rrggbb・brand・accent・ground・pop・tone 明るさ 鮮やかさ・veil 割合）で書く")
     exprs = {k: v.strip() for k, v in exprs.items()}
+    for r in ("--bg", "--ink"):                # ほかの色のもとになる色。まだ無い色からは作れない
+        if exprs.get(r, "").split(" ")[0] in ("veil", "pop", "accent"):
+            raise DeckError(f"taste.json の colors の {r} に「{exprs[r]}」は使えない（{name}）。#rrggbb・brand・ground・tone のどれかで書く")
     for r in P.ROLES + P.DERIVED:
         v = var_of(css, r)
         if v is None:
             continue
+        if r in P.DERIVED:
+            raise DeckError(f"taste.css に {r} は書けない（{name}。読めるかを確かめて、エンジンが計算で作る色）")
         if not P.HEX.fullmatch(v):
             raise DeckError(f"taste.css の {r} は #rrggbb で書く（{name}。ブランドの色から作るなら、taste.json の colors に式で書く）")
         exprs[r] = v
@@ -68,8 +73,7 @@ def _colors(css: str, meta: dict, name: str, brand: BR.Brand | None) -> tuple[BR
     if brand is None:
         d = meta.get("default_brand")
         brand = BR.load(d, Path()) if d else BR.Brand(exprs["--key"]) if P.HEX.fullmatch(exprs.get("--key", "")) else PLAIN
-    colors, notes = P.derive({k: v for k, v in exprs.items() if k in P.ROLES}, brand.primary, brand.accent, brand.primary_ground)
-    colors |= {k: v for k, v in exprs.items() if k in P.DERIVED}
+    colors, notes = P.derive(exprs, brand.primary, brand.accent, brand.primary_ground)
     if given and P.HEX.fullmatch(exprs.get("--key", "")):
         notes.insert(0, f"テイスト「{name}」は主役の色を {exprs['--key']} に決めているので、ブランドの色 {brand.primary} を図や字に使っていない")
     return brand, colors, notes
@@ -78,7 +82,8 @@ def _colors(css: str, meta: dict, name: str, brand: BR.Brand | None) -> tuple[BR
 def _font(brand: BR.Brand, css: str, fonts: list) -> tuple[str, list, list[str]]:
     """ブランドの字体。テイストが使う太さのファイルが全部そろうときだけ採る。(足す CSS, 字体の列, 知らせること)"""
     fam = brand.font
-    if not fam or all(re.match(rf"""\s*["']?{re.escape(fam)}["']?\s*(,|$)""", var_of(css, v)) for v in ("--font-head", "--font-body")):
+    same = fam and all(re.match(rf"""\s*["']?{re.escape(fam)}["']?\s*(,|$)""", var_of(css, v)) for v in ("--font-head", "--font-body"))
+    if not fam or (same and not brand.font_files):
         return "", fonts, []
     cfg = PL.load_config(SKILL)
     faces, lack = [], []
@@ -90,7 +95,8 @@ def _font(brand: BR.Brand, css: str, fonts: list) -> tuple[str, list, list[str]]
             lack.append(str(w))
     if lack:
         return "", fonts, [f"ブランドの字体 {fam} は、太さ {'・'.join(lack)} のファイルが無いので使わず、テイストの字体のままにした（設定の fonts か、ブランドの font_files に書く）"]
-    return ";".join(f'{v}:"{fam}",{var_of(css, v)}' for v in ("--font-head", "--font-body")), [*fonts, *faces], []
+    fonts = [f for f in fonts if f["family"] != fam] + faces             # 同じ名前なら、ブランドのファイルに差し替える
+    return "" if same else ";".join(f'{v}:"{fam}",{var_of(css, v)}' for v in ("--font-head", "--font-body")), fonts, []
 
 
 def load(name: str | None, root: Path, brand=None) -> Taste:

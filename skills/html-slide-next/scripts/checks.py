@@ -52,8 +52,9 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
                 ls = [x for x in r["literals"] if x["kind"] == kind]
                 if ls:
                     fs.append({"level": "warn", "rule": rule, "target": ls[0]["where"], "detail": f"テイストの変数から来ていない{what}が {len(ls)} か所: " + " ／ ".join(x["text"] for x in ls[:3]), "fix": fix})
-            if len(p.talks) > 1 and len(p.talks) != r.get("steps", 0) + 1:
-                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {r.get('steps', 0) + 1} 段（最初の画面＋data-step の {r.get('steps', 0)} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
+            screens = len(r.get("steps", [])) + 1
+            if p.staged and p.talks and len(p.talks) != screens:
+                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {screens} 段（最初の画面＋data-step の {screens - 1} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
             exempt = p.no == 1 or r.get("role") in FREE_ROLES or r.get("title_ok")
             if p.title and not exempt and not claims(p.title):
                 fs.append({"level": "warn", "rule": "title-not-claim", "target": p.title, "detail": f"見出し「{p.title}」が主張の文になっていない", "fix": "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）"})

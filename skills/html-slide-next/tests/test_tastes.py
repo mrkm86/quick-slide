@@ -112,8 +112,10 @@ def t_own_taste():
     check(rc == 2 and "--track-head" in e, e)
     css.write_text(keep + ":root{--bg:white}", encoding="utf-8")
     fails("--bg")
+    css.write_text(keep + ":root{--key-text:#ffff00}", encoding="utf-8")
+    fails("--key-text")
     css.write_text(keep, encoding="utf-8")
-    for bad, word in (({"limits": {"min_texts": 10}}, "min_texts"), ({"colors": {"--bg": "white"}}, "colors"), ({"colors": {"--back": "brand"}}, "colors")):
+    for bad, word in (({"limits": {"min_texts": 10}}, "min_texts"), ({"colors": {"--bg": "white"}}, "colors"), ({"colors": {"--back": "brand"}}, "colors"), ({"colors": {"--ink": "veil 0.1"}}, "--ink")):
         meta.write_text(json.dumps(bad), encoding="utf-8")
         fails(word)
 
@@ -159,6 +161,13 @@ def t_brand():
     check("Test Face" not in t.css and "太さ 700" in str(t.notes), str(t.notes))
     t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Test Face", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
     check(T.var_of(t.css, "--font-head").startswith('"Test Face",') and "Test Face" not in T.var_of(t.css, "--font-num"), t.css[-300:])
+    t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Noto Sans JP", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
+    check([f.get("path", "")[-9:] for f in t.fonts] == ["gular.ttf", "/Bold.ttf"], str(t.fonts))
+    made = tmp() / "new-deck"
+    made.mkdir()
+    (made / "brand.yaml").write_text('primary: "#0a6b4f"\n', encoding="utf-8")
+    cli("new", made, "--brand", made / "brand.yaml", ok=0)
+    check(json.loads((made / "deck.json").read_text(encoding="utf-8"))["brand"] == "brand.yaml", "資料の中のブランドは相対パスで書く")
     for wrong in ("none.yaml", "green.yaml", "#12", "#1c4fd6,#12", {"primary": "green"}, {"accent": "#000000"}, {"primary": "#000000", "background": "#ffffff"}, {"primary": "#000000", "primary_ground": "no"}, ["#000000"]):
         try:
             T.load("quiet", root, wrong)
@@ -221,13 +230,13 @@ def t_brand_ground_and_logo():
 def t_talk_steps():
     """語り: 文字か、段ごとの配列。配列は最初の画面＋data-step の段の数と合わせる。段ごとのまま deck-info.json に出る"""
     page = '<section><h2>順に見せて話す</h2><p data-step="1">一つ目</p><p data-step="3">二つ目</p></section>'
-    root = deck({"ok": (page, {"talk": ["始め", "", "終わり"]}), "short": (page, {"talk": ["始め", "終わり"]}), "one": (page, {"talk": "まとめて話す"})})
+    root = deck({"ok": (page, {"talk": ["始め", "", "終わり"]}), "short": (page, {"talk": ["始め", "終わり"]}), "one": (page, {"talk": "まとめて話す"}), "only": (page, {"talk": ["始めだけ"]})})
     out = tmp()
     cli("build", root, "--out", out, "--format", "png", ok=0)
     rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
-    check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one")} == {"ok": False, "short": True, "one": False}, str(rep["pages"]))
+    check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one", "only")} == {"ok": False, "short": True, "one": False, "only": True}, str(rep["pages"]))
     s = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["scenes"]
-    check([x["steps"] for x in s] == [2, 2, 2] and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
+    check([x["steps"] for x in s] == [[1, 3]] * 4 and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
 
 
 def t_outside_recipes():
@@ -242,6 +251,9 @@ def t_outside_recipes():
     _, o, e = cli("catalog", "--text", env={"HTML_SLIDE_NEXT_CONFIG": str(cfg)}, ok=0)
     check("mine（自作の見せ方）" in o and "007（外の演出）" in o and "動き: 線・字" in o and "見本ではない" not in o, o[-600:])
     check("broken.json" in e and "none" in e, e)
+    made = Path(tempfile.mkdtemp())
+    with_img = gallery.recipe_deck("quiet", made, [r for r in gallery.outside({"recipes": [str(d)]})[0] if r["file"].endswith(".html")])
+    check([p.id for p in with_img.pages] == ["outside-1"], str(with_img.pages))
 
 
 def t_lists():

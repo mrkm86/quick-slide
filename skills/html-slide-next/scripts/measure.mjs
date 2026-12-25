@@ -333,7 +333,7 @@ export function measureInPage(L) {
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
   return {
     findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
-    steps: new Set([...section.querySelectorAll("[data-step]")].map((e) => parseInt(e.getAttribute("data-step"), 10)).filter((v) => v > 0)).size,
+    steps: [...new Set([...section.querySelectorAll("[data-step]")].map((e) => parseInt(e.getAttribute("data-step"), 10)).filter((v) => v > 0))].sort((a, b) => a - b),
     runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
   };
 }

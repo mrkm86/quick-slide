@@ -36,7 +36,8 @@ class Page:
     file: Path | None
     html: str
     talk: str = ""
-    talks: list = field(default_factory=list)      # 段ごとの語り。0 番目が最初の画面、n 番目が data-step の n 段目
+    talks: list = field(default_factory=list)      # 段ごとの語り。0 番目が最初の画面、n 番目が n 番目に出る段（data-step の小さい順）
+    staged: bool = False                           # talk を段ごとの配列で書いた
     memo: str = ""
     wish: str = ""
     ok: bool = False
@@ -149,6 +150,7 @@ def _page(root: Path, no: int, s, seen: set) -> Page:
         errs.append(bad("deck", f"{no}枚目", "title（このページの主張の 1 文）が無い", "目次・サムネイル・代替テキストに使うので書く"))
     try:
         p.talks = _talk(s.get("talk"))
+        p.staged = isinstance(s.get("talk"), list)
         p.talk = "\n\n".join(x for x in p.talks if x)
     except ValueError as e:
         errs.append(bad("deck", f"{no}枚目", str(e)))
