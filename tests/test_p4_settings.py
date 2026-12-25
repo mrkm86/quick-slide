@@ -27,7 +27,7 @@ from test_worker import fake_skills_dir
 from quick_slide import palette
 from quick_slide.engines import ENGINES
 from quick_slide.ids import PRESET_STYLE_INFOGRAPHIC_ID, PRESET_STYLE_STANDARD_ID, PRESET_STYLE_VISUAL_ID
-from quick_slide.paths import SKILLS_DIR
+from quick_slide.paths import SKILLS_DIR, engine_path
 from quick_slide.render import look as LOOK
 from quick_slide.settings import Settings, WorkerSettings
 from quick_slide.writer.prompt import build_prompt
@@ -159,7 +159,7 @@ class ThemeMappingTests(unittest.TestCase):
     def test_the_default_brand_is_the_engine_default_theme(self) -> None:
         from quick_slide.store.presets import PRESET_BRAND_CONFIG
 
-        engine_default = (SKILLS_DIR / "html-slide" / "themes" / "default.yaml").read_text(encoding="utf-8")
+        engine_default = (engine_path("html-slide/themes/default.yaml")).read_text(encoding="utf-8")
         theme = self.theme(PRESET_BRAND_CONFIG["colors"])
         self.assertEqual(theme, {"background": "#FFFFFF", "ink": "#333333", "primary": "#0DB4F2"})
         # 地と文字の色は、エンジンの既定のテーマ（DADS の白の地・Gray-800）と同じ（元の厳しさ）
@@ -202,7 +202,7 @@ class ThemeMappingTests(unittest.TestCase):
             (tmp / "deck.json").write_text(json.dumps({"slides": [
                 {"type": "statement", "headline": "テーマを確かめる"}]}, ensure_ascii=False), encoding="utf-8")
             for skill, entry in (("html-slide", "html_slide.py"), ("image-slide", "image_slide.py")):
-                r = subprocess.run([sys.executable, str(SKILLS_DIR / skill / "scripts" / entry), "check", "--script",
+                r = subprocess.run([sys.executable, str(engine_path(f"{skill}/scripts/{entry}")), "check", "--script",
                                     str(tmp / "deck.json"), "--theme", str(tmp / "theme.yaml")],
                                    capture_output=True, text=True, timeout=120,
                                    env={**__import__("os").environ, "PYTHONDONTWRITEBYTECODE": "1"}, encoding="utf-8")

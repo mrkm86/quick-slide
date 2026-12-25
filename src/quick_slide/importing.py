@@ -21,7 +21,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .paths import DataRoot
+from .paths import DataRoot, engine_path
 
 log = logging.getLogger("quick_slide.importing")
 
@@ -113,7 +113,7 @@ def to_script(raw: dict[str, Any]) -> dict[str, Any]:
 def run_engine(python: str, skills_dir: Path, source: Path, out: Path, *, env: dict[str, str],
                timeout: float = IMPORT_TIMEOUT_SECONDS, log_path: Path | None = None) -> tuple[int, str]:
     """エンジンの `import` を流す。(終了コード, stderr の最後) を返す。"""
-    entry = skills_dir / "html-slide" / "scripts" / "html_slide.py"
+    entry = engine_path("html-slide/scripts/html_slide.py", skills_dir)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)

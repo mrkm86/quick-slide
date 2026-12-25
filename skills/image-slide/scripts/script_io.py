@@ -17,8 +17,8 @@ import json
 import pathlib
 import re
 
-import oscompat as OS
-import places as PL
+from slidecore import oscompat as OS
+from slidecore import places as PL
 
 SKILL = pathlib.Path(__file__).resolve().parent.parent
 THEMES = SKILL / "themes"

@@ -1,4 +1,4 @@
-"""エンジン（`skills/html-slide`・`skills/image-slide`・`skills/motion-slide`）の呼び方の正本。モード → スキル・入口・スタイル・引数。
+"""エンジン（`legacy/html-slide`・`skills/image-slide`・`legacy/motion-slide`）の呼び方の正本。モード → スキル・入口・スタイル・引数。
 
 サーバはエンジンの中身を持たない。台本の決まり（`references/deck-format.md` など）は実行時にここから読み、
 検査（`check`）と描くこと（`deck`）は子プロセスで呼ぶ。エンジンの終了コードは
@@ -16,6 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from .paths import engine_path
 
 IMAGE_LOOKS = ("photo", "illustration", "handdrawn")
 # 描いた回で作る出力（エンジンの `--format`）。画面に出すのは `slides/slide-NN.png`
@@ -72,7 +73,7 @@ class Engine:
     takes_keep: bool = False
 
     def entry_path(self, skills_dir: Path) -> Path:
-        return skills_dir / self.skill / self.entry
+        return engine_path(f"{self.skill}/{self.entry}", skills_dir)
 
     def style_args(self, args: dict[str, Any]) -> list[str]:
         """スタイル・画風・一言・テーマ（ブランドの配色。P4 の回は `args.look.theme`）。"""
@@ -198,13 +199,14 @@ _MARKER_SKIP = {"tests", "docs", "examples", "__pycache__"}
 
 
 def engine_marker(skills_dir: Path, engine: Engine) -> dict[str, Any]:
-    """どのエンジンで描いたかの印（再現の記録）。スキルのフォルダの中身（試験・文書・見本を除く）の sha256 と、
+    """どのエンジンで描いたかの印（再現の記録）。スキルのフォルダと共通の芯（`core/slidecore`）の中身（試験・文書・見本を除く）の sha256 と、
     取れればリポジトリの HEAD と手を入れた跡（dirty）。配った先に .git が無ければ HEAD は None。"""
-    base = skills_dir / engine.skill
+    base = engine_path(engine.skill, skills_dir)
     h = hashlib.sha256()
     files = 0
-    for path in sorted(base.rglob("*")):
-        rel = path.relative_to(base)
+    core = skills_dir.parent / "core" / "slidecore"
+    for root, path in [(base, p) for p in sorted(base.rglob("*"))] + [(core.parent, p) for p in sorted(core.rglob("*"))]:
+        rel = path.relative_to(root)
         if any(part in _MARKER_SKIP or part.startswith(".") for part in rel.parts) or not path.is_file():
             continue
         if path.suffix in (".pyc", ".pyo"):

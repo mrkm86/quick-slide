@@ -14,7 +14,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from .paths import SKILLS_DIR
+from .paths import SKILLS_DIR, engine_path
 
 AUTO = "auto"
 DOC = "html-slide/references/deck-format.md"
@@ -52,7 +52,7 @@ def _parse(path: str, mtime_ns: int) -> tuple[tuple[str, str], ...]:
 
 def engine_types(skills_dir: Path = SKILLS_DIR) -> list[dict[str, str]]:
     """[{value, label, use}]（文書の並び）。文書が読めなければ空（呼ぶ側が「おまかせ」だけにする）。"""
-    path = skills_dir / DOC
+    path = engine_path(DOC, skills_dir)
     try:
         rows = _parse(str(path), path.stat().st_mtime_ns)
     except OSError:

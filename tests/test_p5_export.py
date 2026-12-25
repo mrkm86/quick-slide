@@ -23,7 +23,7 @@ from test_engines_e2e import html_slide_ready
 from test_p4_settings import Base, engine_calls
 
 from quick_slide.oscompat import yu_gothic_files
-from quick_slide.paths import SKILLS_DIR, DataRoot
+from quick_slide.paths import DataRoot, engine_path
 from quick_slide.render import look as LOOK
 from quick_slide.render.caches import deck_cache_areas
 from quick_slide.server.export_routes import content_disposition, safe_filename
@@ -287,8 +287,8 @@ class BrandFontTests(unittest.TestCase):
         theme.write_text('background: "#FFFFFF"\nink: "#404040"\nprimary: "#0DB4F2"\n' + LOOK.font_yaml(font),
                          encoding="utf-8")
         env = {**os.environ, "QUICK_SLIDE_HOME": str(self.root.root), "PYTHONDONTWRITEBYTECODE": "1"}
-        r = subprocess.run([sys.executable, str(SKILLS_DIR / "html-slide" / "scripts" / "html_slide.py"), "check",
-                            "--script", str(SKILLS_DIR / "html-slide" / "examples" / "sample-deck.json"),
+        r = subprocess.run([sys.executable, str(engine_path("html-slide/scripts/html_slide.py")), "check",
+                            "--script", str(engine_path("html-slide/examples/sample-deck.json")),
                             "--theme", str(theme)], capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
 

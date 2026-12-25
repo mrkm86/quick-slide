@@ -2,7 +2,7 @@
 
 ## 台本は html-slide と同じ
 
-台本の書き方は html-slide の [`deck-format.md`](../../html-slide/references/deck-format.md) が正本。image-slide は**同じ JSON をそのまま読む**（[ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
+台本の書き方は html-slide の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) が正本。image-slide は**同じ JSON をそのまま読む**（[ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
 
 | 台本のキー | image-slide での扱い |
 |---|---|

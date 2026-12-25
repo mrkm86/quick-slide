@@ -96,7 +96,7 @@ class SettingsApiTests(unittest.TestCase):
     def test_layout_patterns_are_auto_then_the_engine_types(self):
         values = [p["value"] for p in self.catalog["layout_patterns"]]
         self.assertEqual(values[0], "auto")
-        deck_format = (REPO / "skills/html-slide/references/deck-format.md").read_text(encoding="utf-8")
+        deck_format = (REPO / "legacy/html-slide/references/deck-format.md").read_text(encoding="utf-8")
         table = deck_format[deck_format.index("## 型の一覧"):deck_format.index("## 型ごとのキー")]
         self.assertEqual(values[1:], re.findall(r"^\| `([a-z-]+)` \|", table, re.M), "エンジンの型の一覧と同じ並び")
         self.assertEqual(len(values), 32)   # おまかせ＋エンジンの型 31

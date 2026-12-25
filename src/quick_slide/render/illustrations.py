@@ -72,7 +72,7 @@ class _Boxes(HTMLParser):
     文字の箱は、中の並び（段落の字の大きさ・行の高さ・余白・字下げ・そろえ方・行ごとの文字の幅の見積もり、空の段落の高さ）も
     控える。PowerPoint の文字の箱は、中の文字よりずっと大きく取ってあることが多い（3 行だけの本文の枠がページの下まである）。
     空いている所を見るときは、箱の大きさでなく、文字が実際に占める範囲を使う（`_tight`）。読むのは、エンジンの取り込み
-    （`skills/html-slide/scripts/pptx_text.py`）が出す形。その形でないもの（縦書き・回した箱・表・段落の外の文字）は詰めない。"""
+    （`legacy/html-slide/scripts/pptx_text.py`）が出す形。その形でないもの（縦書き・回した箱・表・段落の外の文字）は詰めない。"""
 
     _NUM = re.compile(r"(left|top|width|height)\s*:\s*(-?[\d.]+)px")
     _VOID = {"img", "br", "hr", "input", "meta", "link"}

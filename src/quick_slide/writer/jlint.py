@@ -24,7 +24,7 @@ log = logging.getLogger("quick_slide.jlint")
 NG_RULES = frozenset({"emoji_prohibited", "meta_filler"})
 NOTE_RULES = frozenset({"sentence_end_repetition"})   # 話す台本だけ
 
-# 表示される文字のキー（`skills/html-slide/scripts/deck_types.py` の `TYPES` と deck-format.md の型ごとのキー）。
+# 表示される文字のキー（`legacy/html-slide/scripts/deck_types.py` の `TYPES` と deck-format.md の型ごとのキー）。
 # 文字列の値、またはその配列・入れ子（items の中身・表の行・series の name など）が対象
 VISIBLE_KEYS = frozenset({
     "headline", "kicker", "sub", "subtitle", "title", "body", "text", "term", "label", "note", "value", "unit",

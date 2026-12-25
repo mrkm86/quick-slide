@@ -18,7 +18,7 @@ from helpers import FAKES, fake_tools, intake_payload, start_server, temp_dir, w
 
 from quick_slide.childenv import API_KEY_VARS, child_env
 from quick_slide.engines import ENGINES
-from quick_slide.paths import SKILLS_DIR, DataRoot
+from quick_slide.paths import SKILLS_DIR, DataRoot, engine_path
 from quick_slide.settings import Settings, WorkerSettings
 from quick_slide.store import Store
 from quick_slide.writer.backends import WriterFailed, choose_backend, extract_json
@@ -43,7 +43,7 @@ def fake_skills_dir(testcase) -> Path:
     for rel in ("html-slide/references/deck-format.md", "image-slide/references/intake.md",
                 "motion-slide/references/deck-format.md", "motion-slide/references/authoring.md",
                 "illust/references/authoring.md"):
-        shutil.copyfile(SKILLS_DIR / rel, root / rel)
+        shutil.copyfile(engine_path(rel), root / rel)
     return root
 
 
@@ -435,7 +435,7 @@ class StoreLevelTests(unittest.TestCase):
 
 class WriterPartsTests(unittest.TestCase):
     def test_prompt_reads_the_engine_contract_at_runtime(self) -> None:
-        deck_format = (SKILLS_DIR / "html-slide/references/deck-format.md").read_text(encoding="utf-8")
+        deck_format = engine_path("html-slide/references/deck-format.md").read_text(encoding="utf-8")
         intake_md = (SKILLS_DIR / "image-slide/references/intake.md").read_text(encoding="utf-8")
         args = {"mode": "presentation", "style": "visual", "images": True, "image_look": "photo", "page_count": 7,
                 "purpose": "試行の提案", "audience": "部長会", "style_note": "落ち着いた調子"}

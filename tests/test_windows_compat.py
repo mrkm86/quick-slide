@@ -20,7 +20,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = [ROOT / "src", *sorted((ROOT / "skills").glob("*/scripts"))]
+# エンジンのプログラムと試験の置き場（スキル・前の版・共通の芯）
+SCRIPT_DIRS = [*sorted((ROOT / "skills").glob("*/scripts")), *sorted((ROOT / "legacy").glob("*/scripts")), ROOT / "core" / "slidecore"]
+TEST_DIRS = [*sorted((ROOT / "skills").glob("*/tests")), *sorted((ROOT / "legacy").glob("*/tests")), ROOT / "core" / "tests"]
+SOURCES = [ROOT / "src", *SCRIPT_DIRS]
 
 
 def python_files() -> list[Path]:
@@ -71,7 +74,7 @@ BARE_FAKE = re.compile(r'str\([^()\n]*(?:fake_[a-z_]+|refuse)\.py"\)|str\(FAKE_C
 class FakeCommandTests(unittest.TestCase):
     def test_fakes_are_passed_through_runnable(self) -> None:
         """偽物は `runnable()` で包んで渡す。Windows は `.py` を直接起こせない（`shutil.which` も見つけない）。"""
-        bases = [ROOT / "tests", *sorted((ROOT / "skills").glob("*/tests"))]
+        bases = [ROOT / "tests", *TEST_DIRS]
         bare = [f"{p.relative_to(ROOT).as_posix()}:{n}" for base in bases for p in sorted(base.rglob("test_*.py"))
                 + sorted(base.rglob("helpers.py")) if p != Path(__file__).resolve()   # 下の試験の見本は除く
                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if BARE_FAKE.search(line)]
@@ -89,17 +92,13 @@ if __name__ == "__main__":
 
 # OS を見分けて書く呼び出し。`oscompat.py` の外に書かない（ADR 0006）
 POSIX_ONLY = re.compile(r"^\s*import fcntl|os\.killpg\(|os\.kill\([^)]*,\s*0\)|start_new_session\s*=|signal\.SIGKILL")
-OSCOMPAT_COPIES = [ROOT / "src" / "quick_slide" / "oscompat.py",
-                   ROOT / "skills" / "html-slide" / "scripts" / "oscompat.py",
-                   ROOT / "skills" / "image-slide" / "scripts" / "oscompat.py",
-                   ROOT / "skills" / "illust" / "scripts" / "oscompat.py"]
 
 
 class OsCompatTests(unittest.TestCase):
-    def test_the_copies_are_the_same(self) -> None:
-        first = OSCOMPAT_COPIES[0].read_bytes()
-        for path in OSCOMPAT_COPIES[1:]:
-            self.assertEqual(path.read_bytes(), first, f"{path.relative_to(ROOT).as_posix()} がサーバの写しとずれた")
+    def test_the_server_reads_the_core(self) -> None:
+        from quick_slide import oscompat as OS
+
+        self.assertEqual(Path(OS.__file__).resolve(), ROOT / "core" / "slidecore" / "oscompat.py", "正本は芯の 1 つ（ADR 0040）")
 
     def test_posix_only_calls_live_in_oscompat(self) -> None:
         found = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in python_files() if p.name != "oscompat.py"
@@ -162,14 +161,14 @@ class OsCompatTests(unittest.TestCase):
 class FakeEncodingAndShellTests(unittest.TestCase):
     def test_fakes_read_stdin_as_utf8(self) -> None:
         """偽物は本物と同じく stdin を UTF-8 で読む（`sys.stdin.read()` は Windows の既定の cp932 で読む）。"""
-        fakes = sorted((ROOT / "tests" / "fakes").glob("*.py")) + sorted((ROOT / "skills").glob("*/tests/fake_*.py"))
+        fakes = sorted((ROOT / "tests" / "fakes").glob("*.py")) + [p for d in TEST_DIRS for p in sorted(d.glob("fake_*.py"))]
         found = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in fakes
                  for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if "sys.stdin.read()" in line]
         self.assertEqual(found, [], "sys.stdin.buffer.read().decode(\"utf-8\") で読む")
 
     def test_bash_is_not_called_by_name(self) -> None:
         """Windows は名前の "bash" を PATH より先に System32 で探し、WSL の bash.exe に当たる。"""
-        bases = [ROOT / "tests", *sorted((ROOT / "skills").glob("*/tests"))]
+        bases = [ROOT / "tests", *TEST_DIRS]
         found = [f"{p.relative_to(ROOT).as_posix()}:{n}" for base in bases for p in sorted(base.rglob("*.py"))
                  if p != Path(__file__).resolve()
                  for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if '["bash",' in line]
@@ -257,8 +256,8 @@ class LineEndingTests(unittest.TestCase):
 
 
 # 文字の読み書きで encoding を書かないもの（Windows の既定は cp932。B4・W2）
-CODE_AND_TESTS = [ROOT / "src", *sorted((ROOT / "skills").glob("*/scripts")), ROOT / "tests",
-                  *sorted((ROOT / "skills").glob("*/tests"))]
+CODE_AND_TESTS = [ROOT / "src", *SCRIPT_DIRS, ROOT / "tests",
+                  *TEST_DIRS]
 
 
 def _kw(call: ast.Call, name: str) -> bool:
@@ -303,11 +302,11 @@ class EncodingTests(unittest.TestCase):
 
     def test_entry_scripts_write_utf8(self) -> None:
         """スクリプトの入口は stdout・stderr を UTF-8・改行 \\n にする（読むのはエージェントとサーバ。Windows の既定は cp932・\\r\\n）。"""
-        entries = [p for base in [*sorted((ROOT / "skills").glob("*/scripts"))] for p in sorted(base.glob("*.py"))
+        entries = [p for base in SCRIPT_DIRS for p in sorted(base.glob("*.py"))
                    if "dads" not in p.parts and 'if __name__ == "__main__":' in p.read_text(encoding="utf-8")]
         entries.append(ROOT / "src" / "quick_slide" / "server" / "__main__.py")
         missing = [p.relative_to(ROOT).as_posix() for p in entries
-                   if '.reconfigure(encoding="utf-8", newline="\\n")' not in p.read_text(encoding="utf-8")]
+                   if not any(w in p.read_text(encoding="utf-8") for w in ('.reconfigure(encoding="utf-8", newline="\\n")', "cli.run("))]   # cli.run は芯の入口（中で同じことをする）
         self.assertGreater(len(entries), 10)
         self.assertEqual(missing, [])
 

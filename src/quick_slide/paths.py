@@ -1,7 +1,7 @@
 """データ置き場（サーバの置き場はここ 1 か所で決める）。
 
 既定は `~/.quick-slide/`。環境変数 `QUICK_SLIDE_HOME` で差し替える（テストは一時ディレクトリ）。
-エンジン（`skills/*/scripts/places.py`）と同じ根っこを同じ規則で読む。エンジンが使う
+エンジン（芯の `core/slidecore/places.py`）と同じ根っこを同じ規則で読む。エンジンが使う
 `<home>/engines/<スキル>/` はエンジンの持ち物なので、ここでは作らない・触らない。
 コードの cwd に依存せず、常に絶対パスで扱う。
 """
@@ -20,8 +20,23 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WEB_APP_DIR = REPO_ROOT / "web" / "app"
 # エンジン（html-slide・image-slide）。サーバは呼ぶだけで、中身は持たない（台本の決まりも実行時にここから読む）
 SKILLS_DIR = REPO_ROOT / "skills"
+# スライドのスキルの共通の芯（`slidecore`。置き場・Chrome の探し方・配色など。docs/adr/0040-one-core-three-modes.md）
+CORE_DIR = REPO_ROOT / "core"
+# いまサーバが呼ぶ前の版のエンジンの置き場（`skills/` の隣）
+LEGACY_NAME = "legacy"
 # 同梱の見本（モードごとに 1 冊。最初の起動で入れる。docs/adr/0007-bundled-samples.md）
 SAMPLES_DIR = REPO_ROOT / "samples"
+
+
+def engine_path(rel: str, skills_dir: Path = SKILLS_DIR) -> Path:
+    """エンジンのフォルダ・ファイルの在りか（`<スキル>/…` で渡す）。サーバがエンジンの場所を決めるのは、ここ 1 か所。
+
+    前の版の html-slide・motion-slide は `skills/` の隣の `legacy/` にある（ADR 0040）。`legacy/` にそのスキルが無ければ
+    `skills/` を見る（試験の偽物のエンジンは `skills/` だけに置く）。"""
+    skill, _, rest = rel.partition("/")
+    legacy = skills_dir.parent / LEGACY_NAME / skill
+    base = legacy if legacy.is_dir() else skills_dir / skill
+    return base / rest if rest else base
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 """ブランドの配色 → プレゼン（html-slide）が実際に塗る色の役。設定画面の見本が使う。
 
-色の役の作り方の正本はエンジンの `skills/html-slide/scripts/deck_palette.py`（DADS のキーカラーの作り方・ADR 0020）。
+色の役の作り方の正本はエンジンの `legacy/html-slide/scripts/deck_palette.py`（DADS のキーカラーの作り方・ADR 0020）。
 ここは写しを持たず、そのファイルを読み込んで呼ぶだけ。ブランドからエンジンのテーマへの写しは `palette.engine_theme`
 （描く回と同じ道）を通すので、見本の色と描いた資料の色は同じになる。
 
@@ -14,9 +14,9 @@ import types
 from typing import Any
 
 from . import palette
-from .paths import SKILLS_DIR
+from .paths import SKILLS_DIR, engine_path
 
-DECK_PALETTE = SKILLS_DIR / "html-slide" / "scripts" / "deck_palette.py"
+DECK_PALETTE = engine_path("html-slide/scripts/deck_palette.py")
 KEYCOLORS = SKILLS_DIR / "dads" / "scripts" / "keycolors.py"
 
 # 「他の要素の色」で人が変えられる色: ブランドの colors のキー → エンジンの色の役

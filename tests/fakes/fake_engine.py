@@ -54,7 +54,7 @@ def write_html(out: pathlib.Path, slides: list, skip: set) -> None:
 
 def motion_scenes_html(scenes: list) -> str:
     """本物の motion-slide のエンジン（engine.js・engine.css）を埋めた、場面だけの HTML 1枚（発表の画面の橋渡しを本物のエンジンで確かめる）。"""
-    skill = pathlib.Path(__file__).resolve().parents[2] / "skills" / "motion-slide" / "engine"
+    skill = pathlib.Path(__file__).resolve().parents[2] / "legacy" / "motion-slide" / "engine"
     css = (skill / "engine.css").read_text(encoding="utf-8")
     js = (skill / "engine.js").read_text(encoding="utf-8")
     sections = []

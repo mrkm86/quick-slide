@@ -3,7 +3,7 @@
 // 動く場所: <iframe sandbox="allow-scripts">（allow-same-origin なし）。API・セッションには触れず、外へは何も取りに行かない
 // （サーバが付ける CSP は default-src 'none'）。外枠（present.js）とは postMessage だけでつながる。
 //
-// html-slide の出力の決まり（skills/html-slide/references/contract.md）を再生する:
+// html-slide の出力の決まり（legacy/html-slide/references/contract.md）を再生する:
 //   section[data-slide]（1920×1080）を 1 枚ずつ出す・data-step の段ごとに要素を出す（0 は入ったら自動）・
 //   data-fx（rise・fade・pop・wipe-*・wheel）と data-delay・data-transition（fade・none。morph は fade として扱う）・
 //   data-keep（ページをまたいで残る要素。fade は新しいページを前のページの上に重ねるので、同じ位置の要素は動かず残る）・aside.notes は出さない。

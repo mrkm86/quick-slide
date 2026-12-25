@@ -11,7 +11,7 @@ from __future__ import annotations
 import pathlib
 
 import layout as L
-import oscompat as OS
+from slidecore import oscompat as OS
 
 # 太い字の候補（游ゴシック → OS の日本語の字体）。在りかは OS で違う（oscompat）
 BOLD_FONTS = OS.japanese_fonts("bold")

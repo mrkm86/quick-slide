@@ -7,6 +7,8 @@ Codex のサンドボックスの中から起こされたサーバは、利用�
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,8 +18,6 @@ from helpers import REPO, temp_dir
 from quick_slide import clidirs
 from quick_slide.childenv import child_env
 from quick_slide.worker.tools import Tools
-
-COPIES = [REPO / "src" / "quick_slide" / "clidirs.py", REPO / "skills" / "quick-slide" / "scripts" / "clidirs.py"]
 
 
 def put_command(folder: Path, name: str) -> Path:
@@ -33,11 +33,14 @@ def put_command(folder: Path, name: str) -> Path:
     return path
 
 
-class CopiesTest(unittest.TestCase):
-    def test_the_two_copies_are_the_same(self) -> None:
-        first = COPIES[0].read_bytes()
-        for path in COPIES[1:]:
-            self.assertEqual(path.read_bytes(), first, f"{path.relative_to(REPO).as_posix()} がサーバの写しとずれた")
+class OneSourceTest(unittest.TestCase):
+    def test_the_server_and_the_setup_read_the_core(self) -> None:
+        core = REPO / "core" / "slidecore" / "clidirs.py"
+        self.assertEqual(Path(clidirs.__file__).resolve(), core)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import clidirs; print(clidirs.__file__)"
+        out = subprocess.run([sys.executable, "-B", "-c", code, str(REPO / "skills" / "quick-slide" / "scripts")],
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+        self.assertEqual(Path(out).resolve(), core)
 
 
 class SearchPathTest(unittest.TestCase):

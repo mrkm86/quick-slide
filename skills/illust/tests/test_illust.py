@@ -11,6 +11,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 import illust  # noqa: E402
 import svgclean  # noqa: E402
 

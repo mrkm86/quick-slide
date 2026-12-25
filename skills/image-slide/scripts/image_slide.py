@@ -21,14 +21,15 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True   # 置いた場所（配る物の中・ほかの環境からのリンク先）に __pycache__ を残さない
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 
-import cache as K  # noqa: E402
-import codex_run as X  # noqa: E402
+from slidecore import cache as K  # noqa: E402
+from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
 import layouts as Y  # noqa: E402
-import outputs as OUT  # noqa: E402
-import places as PL  # noqa: E402
+from slidecore import outputs as OUT  # noqa: E402
+from slidecore import places as PL  # noqa: E402
 import prompt as P  # noqa: E402
 import pptx_out as O  # noqa: E402
 import script_io as S  # noqa: E402
@@ -251,14 +252,14 @@ def cmd_auth(a) -> int:
     cfg = S.load_config()
     if a.quick:
         try:
-            X.quick_check(cfg)
+            X.quick_check(cfg, "IMAGE_SLIDE_CODEX")
         except X.CodexError as e:
             print(f"NG: {e.detail}", file=sys.stderr)
             return 4
         print("OK: codex があり、ChatGPT のログインの記録がある（トークンが生きているかは見ていない）")
         return 0
     try:
-        cli = X.find_cli(cfg)
+        cli = X.find_cli(cfg, "IMAGE_SLIDE_CODEX")
         r = X.check_auth(cli, log=log)
     except X.CodexError as e:
         print(f"NG: {e.detail}", file=sys.stderr)
@@ -336,7 +337,7 @@ def cmd_deck(a) -> int:
     auth_report, results = None, []
     if todo:
         try:
-            cli = X.find_cli(cfg)
+            cli = X.find_cli(cfg, "IMAGE_SLIDE_CODEX")
             auth = X.check_auth(cli, log=log)           # 認証は、この実行でここの1度だけ
         except X.CodexError as e:
             print(f"NG: {e.detail}", file=sys.stderr)
