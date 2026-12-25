@@ -42,15 +42,19 @@ out.held = await p.evaluate(async () => {
   await wait;
   const a = document.querySelector(".qs-page.qs-on").dataset.id;
   dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
-  const last = document.querySelector(".qs-page.qs-on");
+  const last = document.querySelector(".qs-page.qs-on"), one = last.getAnimations({ subtree: true })[0];
+  if (one) { one.pause(); one.currentTime = 10300; }
   await QSCheck.run();
   await new Promise((ok) => setTimeout(ok, 100));
-  return { a, b: last.dataset.id, last: last.classList.contains("qs-on"), css: last.getAnimations({ subtree: true }).map((x) => x.playState), svg: [...last.querySelectorAll("svg")].map((s) => !s.animationsPaused() && s.getCurrentTime() < 1000) };
+  return { a, b: last.dataset.id, last: last.classList.contains("qs-on"), css: last.getAnimations({ subtree: true }).map((x) => [x.playState, x.currentTime]), svg: [...last.querySelectorAll("svg")].map((s) => !s.animationsPaused() && s.getCurrentTime() < 1000) };
 });
 p = await open();
 await p.goto(u + "?print");
 out.print = await p.evaluate(async () => { scrollTo(0, 1500); const y = scrollY, rep = await QSCheck.run(); return { rep, back: scrollY === y && y > 0 && document.documentElement.classList.contains("qs-print") }; });
 // サンドボックスの枠の中
+await p.goto(u + "?print&check");
+await p.waitForSelector("aside.qs-check");
+out.printed = await p.evaluate(() => [...document.querySelectorAll(".qs-page")].map((q) => q.querySelectorAll(".qs-check-marks i").length));
 p = await open();
 await p.setContent('<iframe sandbox="allow-scripts" style="width:900px;height:500px"></iframe>');
 await p.evaluate((h) => { document.querySelector("iframe").srcdoc = h; }, fs.readFileSync(file, "utf8"));

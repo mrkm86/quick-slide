@@ -107,10 +107,10 @@ def t_fine_pages_paper():
 
 def t_inspect_words():
     """検品用の写し（inspect.md）に、画面の文字・話す台本・段の数が、ページごとに入る"""
-    root, out = deck({"one": '<section><h2>配る<b>前</b>に読む写しがある</h2><p>一つめの話</p><p data-step="1">後から出る話</p></section>'}), tmp()
+    root, out = deck({"one": '<section><h2>配る<b>前</b>に読む写しがある</h2><p>一つめの話</p><p>Hello <b>world</b> <i>again</i></p><p data-step="1">後から出る話</p></section>'}), tmp()
     cfg = json.loads((root / "deck.json").read_text(encoding="utf-8"))
     cfg["pages"][0]["talk"] = ["はじめの語り", "次の語り"]
     (root / "deck.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     cli("check", root, "--out", out, ok=0)
     md = (out / "inspect.md").read_text(encoding="utf-8")
-    check(all(x in md for x in ("- 配る前に読む写しがある", "- 一つめの話", "- 後から出る話", "画面の段 2", "0. はじめの語り", "1. 次の語り")), md)
+    check(all(x in md for x in ("- 配る前に読む写しがある", "- 一つめの話", "- Hello world again", "- 後から出る話", "画面の段 2", "0. はじめの語り", "1. 次の語り")), md)

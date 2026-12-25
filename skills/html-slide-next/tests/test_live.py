@@ -58,7 +58,7 @@ def t_live_restore():
     got = probe(out / "deck.html", out / "live.png")
     check([r[0] for r in want["move"]] == ["figure-overlap"], str(want))
     check(found(got["rep"]) == want == found(got["print"]["rep"]), str(found(got["rep"])) + str(want))
-    check(got["held"] == {"a": "first", "b": "move", "last": True, "css": ["running"], "svg": [True]} and got["hash"] == "#check" and got["print"]["back"], str({k: got[k] for k in ("held", "hash")}) + str(got["print"]["back"]))
+    check(got["held"] == {"a": "first", "b": "move", "last": True, "css": [["paused", 10300]], "svg": [True]} and got["hash"] == "#check" and got["print"]["back"] and got["printed"] == [0, 1], str({k: got[k] for k in ("held", "hash", "printed")}) + str(got["print"]["back"]))
 
 
 def t_live_clean():

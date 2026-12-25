@@ -363,7 +363,11 @@ function measure(L) {
   const heads = [...section.querySelectorAll("h1,h2")].filter(visible).map((e) => e.textContent.replace(/\s+/g, "").trim()).filter(Boolean);
 
   // 画面の文字（検品用の写し）。段落やラベルごとに、出てくる順
-  function blockTexts() { const by = new Map(); for (const r of own) by.set(r.block, (by.get(r.block) || "") + r.text); return [...by.values()].map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean); }
+  function blockTexts() {
+    const by = new Map(own.map((r) => [r.block, ""])), w = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) { const el = n.parentElement; if (/^(style|script|template)$/.test(el.localName)) continue; const b = blockOf(el); if (by.has(b) && visible(el)) by.set(b, by.get(b) + n.data); }      // 飾りをまたぐ空白も残す
+    return [...by.values()].map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  }
 
   // 実際に使った字体（代わりの字体になったかは CDP で見る）
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
@@ -562,6 +566,7 @@ async function run() {
   const on = all.map((p) => p.classList.contains("qs-on")), wait = [...document.querySelectorAll(".qs-wait")], notes = [];
   // 終わったら元に戻すもの: 印刷用の並び・スクロール・SVG の動きの時刻。測っているあいだは、ページ送りを受け付けない
   const print = root.classList.contains("qs-print"), scroll = [scrollX, scrollY], moves = [...document.querySelectorAll("svg")].filter((s) => !s.ownerSVGElement).map((s) => [s, s.getCurrentTime(), s.animationsPaused()]);
+  const who = (a) => [a.effect?.target, a.effect?.pseudoElement || "", a.animationName || a.transitionProperty || ""], played = document.getAnimations().map((a) => [who(a), a.currentTime, a.playState]);
   let hash = false;
   const hold = (e) => { e.stopImmediatePropagation(); if (e.type === "hashchange") hash = true; else if (e.type === "click" || !(e.ctrlKey || e.metaKey || e.altKey)) e.preventDefault(); };
   const HELD = ["keydown", "click", "hashchange"];
@@ -603,13 +608,19 @@ async function run() {
     whole(pages);
   } finally {
     all.forEach((p) => p.classList.remove("qs-on"));
-    void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは初めから始まり直す
+    void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは作り直される。時刻と止め方は下で戻す
     all.forEach((p, i) => p.classList.toggle("qs-on", on[i]));
     wait.forEach((e) => e.classList.add("qs-wait"));
     for (const [s, t, paused] of moves) { s.setCurrentTime(t); if (!paused) s.unpauseAnimations(); }
     css.remove();
     root.classList.remove("qs-checking");
     root.classList.toggle("qs-print", print);
+    for (const a of document.getAnimations()) {
+      const was = played.find(([w]) => who(a).every((v, i) => v === w[i]));
+      if (!was || was[1] === null) continue;
+      a.currentTime = was[1];
+      if (was[2] === "paused") a.pause();
+    }
     scrollTo(...scroll);
     busy = false;
     HELD.forEach((k) => removeEventListener(k, hold, true));
@@ -629,7 +640,7 @@ function text(rep) {
 
 let panel = null, marks = null, watch = null;
 function hide() {
-  panel?.remove(); marks?.remove(); watch?.disconnect();
+  panel?.remove(); marks?.forEach((m) => m.remove()); watch?.disconnect();
   panel = marks = watch = null;
   document.documentElement.classList.remove("qs-check-on");
 }
@@ -668,12 +679,14 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   document.body.append(panel);
   document.documentElement.classList.add("qs-check-on");
   document.documentElement.style.setProperty("--qs-check-k", String(Math.max(0.2, (innerWidth - 380) / innerWidth)));
-  marks = make("div", "qs-check-marks");
-  stage.append(marks);
-  const draw = () => {
-    const i = all.findIndex((p) => p.classList.contains("qs-on"));
-    marks?.replaceChildren(...(rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info").map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; }));
-  };
+  const boxes = (i) => (rep.pages[i]?.findings || []).filter((f) => f.rect && f.level !== "info").map((f) => { const e = make("i", f.level), [x, y, w, h] = f.rect; e.style.cssText = `left:${x - 6}px;top:${y - 6}px;width:${w + 12}px;height:${h + 12}px`; return e; });
+  if (document.documentElement.classList.contains("qs-print")) {      // 全ページが並ぶ表示では、ページごとに枠を置く
+    marks = all.map((p, i) => { const m = make("div", "qs-check-marks"); m.append(...boxes(i)); p.append(m); return m; });
+    return rep;
+  }
+  marks = [make("div", "qs-check-marks")];
+  stage.append(marks[0]);
+  const draw = () => marks?.[0].replaceChildren(...boxes(all.findIndex((p) => p.classList.contains("qs-on"))));
   watch = new MutationObserver(() => { if (!busy) draw(); });
   all.forEach((p) => watch.observe(p, { attributes: true, attributeFilter: ["class"] }));
   draw();
