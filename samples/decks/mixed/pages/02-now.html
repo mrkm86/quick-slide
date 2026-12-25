@@ -1,0 +1,23 @@
+<section>
+  <style>
+    .lanes { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(3, 1fr) auto; margin-top: var(--space-3); }
+    .lane { display: grid; grid-template-columns: 300px 1fr; align-items: center; border-top: var(--hair) solid var(--hair-color); }
+    .lane:first-child { border-top: var(--rule) solid var(--rule-color); }
+    h3 { font-size: var(--t-lead); }
+    /* 1分＝32px。待ちと用事を、起きる順に右へ積む */
+    .bar { --min: 32px; display: flex; align-items: center; height: 92px; }
+    .wait, .do { height: 100%; display: flex; align-items: center; padding-left: 18px; white-space: nowrap; font-size: var(--t-body); box-sizing: border-box; }
+    .wait { background: var(--surface); border: var(--line) solid var(--hair-color); }
+    .do { background: var(--key); color: var(--on-key); }
+    .sum { display: flex; align-items: baseline; gap: var(--space-3); border-top: var(--rule) solid var(--rule-color); padding-top: var(--space-2); }
+    .sum b { font-family: var(--font-num); font-weight: var(--weight-num); font-size: var(--t-figure); line-height: 1; color: var(--key-text); }
+    .sum small { margin-left: auto; }
+  </style>
+  <h2>いまは3つの窓口で、合わせて42分かかっている</h2>
+  <div class="lanes">
+    <div class="lane"><h3>申請</h3><div class="bar"><span class="wait" style="width:calc(10 * var(--min))">待つ 10分</span><span class="do" style="width:calc(4 * var(--min))">4分</span></div></div>
+    <div class="lane"><h3>相談</h3><div class="bar" style="padding-left:calc(14 * var(--min))"><span class="wait" style="width:calc(11 * var(--min))">待つ 11分</span><span class="do" style="width:calc(5 * var(--min))">5分</span></div></div>
+    <div class="lane"><h3>受け取り</h3><div class="bar" style="padding-left:calc(30 * var(--min))"><span class="wait" style="width:calc(9 * var(--min))">待つ 9分</span><span class="do" style="width:calc(3 * var(--min))">3分</span></div></div>
+    <p class="sum"><b>30分</b><span>は、並び直して待っている時間</span><small>1人が3つの用事を済ませるまで（架空の数字）</small></p>
+  </div>
+</section>

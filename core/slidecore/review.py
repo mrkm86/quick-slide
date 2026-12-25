@@ -93,12 +93,12 @@ def write(deck, rep: dict, out: Path, slots: list[dict] | None = None) -> Path:
 
 
 def fingerprint(roots: list[Path], skip: Path) -> str:
-    """資料とテイストのファイルの名前・大きさ・時刻。出力のフォルダと隠しファイルは見ない。"""
+    """資料とテイストのファイルの名前・大きさ・時刻。出力のフォルダ（資料の中の out/ も）と隠しファイルは見ない。"""
     h = hashlib.sha256()
     for root in roots:
         for p in sorted(root.rglob("*")):
             rel = p.relative_to(root)
-            if any(x.startswith(".") or x in ("logs", "history") for x in rel.parts) or p.is_relative_to(skip):
+            if rel.parts[0] == "out" or any(x.startswith(".") or x in ("logs", "history") for x in rel.parts) or p.is_relative_to(skip):
                 continue
             try:
                 if p.is_file():

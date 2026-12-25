@@ -1,0 +1,26 @@
+<section>
+  <style>
+    .rows { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1.5fr auto; margin-top: var(--space-3); }
+    .row { display: grid; grid-template-columns: 300px 1fr; align-items: center; border-top: var(--hair) solid var(--hair-color); }
+    .row:first-child { border-top: var(--rule) solid var(--rule-color); }
+    h3 { font-size: var(--t-lead); }
+    .line { display: flex; align-items: center; gap: var(--space-3); }
+    .bar { --min: 26px; height: 88px; display: flex; flex: none; }
+    .bar i { display: block; }
+    .wait { background: var(--hair-color); }
+    .do { background: var(--sub); }
+    .new .bar { height: 150px; }
+    .new .do { background: var(--key); box-shadow: inset 0 0 0 var(--line) var(--key-edge); }
+    .line b { font-family: var(--font-num); font-weight: var(--weight-num); font-size: var(--t-figure); line-height: 1; white-space: nowrap; }
+    .new .line b { font-size: var(--t-giant); color: var(--key-text); }
+    .note { display: flex; gap: var(--space-3); align-items: center; border-top: var(--rule) solid var(--rule-color); padding-top: var(--space-2); }
+    .chip { display: inline-block; width: 28px; height: 28px; margin-right: 12px; vertical-align: -4px; }
+    .note small { margin-left: auto; }
+  </style>
+  <h2>かかる時間は、42分から15分になる見込み</h2>
+  <div class="rows">
+    <div class="row"><h3>いま</h3><div class="line"><span class="bar"><i class="wait" style="width:calc(30 * var(--min))"></i><i class="do" style="width:calc(12 * var(--min))"></i></span><b>42分</b></div></div>
+    <div class="row new"><h3>まとめたあと</h3><div class="line"><span class="bar"><i class="wait" style="width:calc(3 * var(--min))"></i><i class="do" style="width:calc(12 * var(--min))"></i></span><b>15分</b></div></div>
+    <p class="note"><span><i class="chip wait"></i>待つ時間 30分 → 3分</span><span><i class="chip" style="background:var(--key)"></i>用事の時間 12分のまま</span><small>見込みは架空の数字</small></p>
+  </div>
+</section>

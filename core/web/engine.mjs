@@ -291,7 +291,9 @@ try {
       return { m, a, found: await tool.evaluate((m, px) => QSCheck.judge(m, px), { ...m, runs: m.runs.map((r) => ({ ...r, chars: null })) }, px) };
     };
     const save = (a, ...name) => { if (!job.out.shots) return; const f = path.join(job.out.shots, ...name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(a.slice(22), "base64")); };
-    for (let i = 0; i < pages.length; i++) {
+    const only = pages.map((_, i) => i).filter((i) => !job.only || job.only.includes(i));       // 一部だけのとき、ほかのページの結果は呼んだ側が前の回から引き継ぐ
+    for (const [n, i] of only.entries()) {
+      process.stdout.write(`@page ${n + 1} ${only.length} ${i + 1}\n`);
       const rp = result.pages[i], no = String(i + 1).padStart(2, "0"), early = [];
       const stops = await view.evaluate((k) => { const p = document.querySelectorAll(".qs-page")[k]; return QSMotion.stops(p); }, i);
       for (let k = 0; k < stops.length - 1; k++) {         // 途中の段
@@ -321,6 +323,7 @@ try {
     all.forEach((p, i) => { result.pages[i].findings = p.findings; });
     result.fonts = Object.fromEntries(used);
     if (job.out.pdf) {
+      process.stdout.write("@pdf\n");
       await load(documentHtml(pages, taste, decisions, true), "?print");
       await view.evaluate(() => document.querySelectorAll(".qs-page").forEach((p) => QSMotion.apply(p)));      // 字体が入ったあとの場所で、線と丸を引く
       await view.evaluate(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } } });

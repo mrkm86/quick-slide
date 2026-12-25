@@ -10,7 +10,7 @@ CORE = Path(__file__).resolve().parents[1]
 ROOT, WEB = CORE.parent, CORE / "web"
 sys.path.insert(0, str(CORE))
 CLI = ROOT / "skills" / "html-slide" / "scripts" / "html_slide.py"
-EXAMPLE = ROOT / "skills" / "html-slide" / "examples" / "meeting"
+EXAMPLE = ROOT / "samples" / "decks" / "meeting"
 
 
 def check(ok, why=""):

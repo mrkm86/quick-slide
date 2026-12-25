@@ -1,7 +1,8 @@
 """資料 → engine.mjs（Chrome）→ 測った結果と出力。job と result の形はここが正本。
 
 job:    {title, root, taste: {css, dir, never_flood}, faces: [{family, weight, file, data}], limits, chrome: {footer, page_numbers, watermark, logo},
-         pages: [{id, title, html, broken, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf}}
+         pages: [{id, title, html, broken, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf},
+        only: [描いて測るページの番目（0 から）] か null（全部）}
 result: {pages: [{id, findings, literals, cells, heads, chars, role, title_ok}], doc: [findings], slots, fonts, outputs, chrome}
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import statistics
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from . import browser as B
@@ -20,6 +22,7 @@ from . import modes as M
 from . import fonts as F
 from . import palette as P
 from . import places as PL
+from . import progress as PR
 from . import tastes as T
 
 ENGINE = Path(__file__).resolve().parents[1] / "web" / "engine.mjs"
@@ -68,7 +71,7 @@ def _logo(path, root: Path, what: str) -> tuple:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), size, lum
 
 
-def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict | None = None, slots_only: bool = False) -> tuple[dict, list[str]]:
+def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict | None = None, slots_only: bool = False, only: list[int] | None = None) -> tuple[dict, list[str]]:
     raw = deck.raw
     logo = None
     if not raw.get("logo") and taste.brand.logo:            # 資料に書いたロゴが、ブランドのロゴに勝つ
@@ -91,13 +94,44 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
     faces, notes = F.faces(taste.fonts, taste.dir, texts, cfg)
     return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir), "never_flood": None if taste.brand.primary_ground else taste.brand.primary}, "faces": faces, "limits": taste.limits, "player": M.player(deck),
             "chrome": chrome, "pages": [{"id": p.id, "title": p.title, "mode": p.mode, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages],
-            "gen": gen or {}, "want": {"slots_only": slots_only}, "out": out or {}}, notes
+            "gen": gen or {}, "want": {"slots_only": slots_only}, "out": out or {}, "only": only}, notes
 
 
 def lacking() -> str:
     """Chrome で描く道具が足りなければ、その文（足りていれば空）。"""
     lack = B.missing(B.core_cfg())
     return "・".join(lack) + "。" + B.SETUP_HINT if lack else ""
+
+
+def _node(cmd: list[str], env: dict) -> tuple[int, str, str]:
+    """engine.mjs を起こし、終わるまで進みの行（`@ページ 何番目 全部 番号` など）を文にして出す。(rc, 進み以外の stdout, stderr)。"""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    late, errs, said = threading.Event(), [], []
+
+    def end():
+        late.set()
+        p.kill()
+    clock = threading.Timer(TIMEOUT, end)
+    drain = threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True)
+    clock.start(), drain.start()
+    try:
+        for line in p.stdout:
+            w = line.split()
+            if w[:1] == ["@page"]:
+                PR.say(PR.pages(int(w[1]), int(w[2]), int(w[3]), "確かめている"))
+            elif w[:1] == ["@pdf"]:
+                PR.say("PDF を書き出している")
+            else:
+                said.append(line)
+        p.wait()
+        drain.join(5)
+    finally:
+        clock.cancel()
+        if p.poll() is None:
+            p.kill()
+    if late.is_set():
+        raise RenderError(f"Chrome の処理が {TIMEOUT} 秒で終わらない")
+    return p.returncode, "".join(said), "".join(errs)
 
 
 def run(job: dict) -> dict:
@@ -108,10 +142,7 @@ def run(job: dict) -> dict:
     with tempfile.TemporaryDirectory(prefix="slide-core-") as tmp:
         j, r = Path(tmp) / "job.json", Path(tmp) / "result.json"
         j.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-        try:
-            got = subprocess.run([node, str(ENGINE), str(j), str(r)], capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT, env=B.child_env(B.core_cfg()))
-        except subprocess.TimeoutExpired:
-            raise RenderError(f"Chrome の処理が {TIMEOUT} 秒で終わらない")
-        if got.returncode != 0 or not r.is_file():
-            raise RenderError("Chrome の処理に失敗した: " + (got.stderr.strip() or got.stdout.strip())[-800:])
+        rc, said, why = _node([node, str(ENGINE), str(j), str(r)], B.child_env(B.core_cfg()))
+        if rc != 0 or not r.is_file():
+            raise RenderError("Chrome の処理に失敗した: " + (why.strip() or said.strip())[-800:])
         return json.loads(r.read_text(encoding="utf-8"))

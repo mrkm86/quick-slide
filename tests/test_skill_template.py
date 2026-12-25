@@ -414,11 +414,11 @@ if __name__ == "__main__":
 
 
 class ConversationGuideTests(unittest.TestCase):
-    """会話の入口（SKILL.md）が、実行しないこと・投入前に会話で確かめること・整え方・未対応の案内を持つ。"""
+    """前の画面の手順（references/app.md）が、実行しないこと・投入前に会話で確かめること・整え方・未対応の案内を持つ。"""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.text = (REPO / "skills" / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
+        cls.text = (REPO / "skills" / "quick-slide" / "references" / "app.md").read_text(encoding="utf-8")
 
     def test_the_template_instructions_must_not_ask_for_running_or_investigating(self) -> None:
         self.assertIn("追加指示に、スキルの実行・調査・確認をさせる手順を書かない", self.text)

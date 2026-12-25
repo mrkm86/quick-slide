@@ -9,7 +9,7 @@ from pathlib import Path
 from common import ROOT, check, cli, deck, inspect, png, rules, tmp
 from slidecore import browser as B
 
-STEPS = ROOT / "skills" / "motion-slide" / "examples" / "steps"
+STEPS = ROOT / "samples" / "decks" / "steps"
 MOTION = ROOT / "skills" / "motion-slide" / "scripts" / "motion_slide.py"
 FLOW = """<section data-chapter="流れ" data-term="窓口" data-times="400,400,400,400,400"><style>
 .m{position:relative;flex:1}.b{position:absolute;padding:24px 40px;border:3px solid var(--rule-color)}

@@ -40,6 +40,16 @@ def load_config(skill: str) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def work(root: pathlib.Path) -> pathlib.Path:
+    """資料ごとの控え（直しの前の形・直しの案・使った言い方）。資料のフォルダの中に置く。"""
+    return pathlib.Path(root) / ".slide"
+
+
+def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """`--here`: 書き込みを資料のフォルダの中だけにするときの (出力, 描いた絵)。"""
+    return pathlib.Path(root) / "out", work(root) / "pictures"
+
+
 def out_root(skill: str, cfg: dict) -> pathlib.Path:
     """--out を省いたときの出力の根っこ。"""
     return pathlib.Path(str(cfg.get("out") or home() / "engines" / skill / "output")).expanduser()

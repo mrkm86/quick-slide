@@ -1,0 +1,197 @@
+"""言葉で受けた直し: 1 か所だけ直す・戻す・変わったページだけ描く・言い方の辞書（docs/adr/0041）。"""
+import hashlib
+import json
+import os
+import stat
+from pathlib import Path
+
+from common import CORE, ROOT, check, cli, deck, tmp
+from test_pictures import Studio
+from slidecore import deckio as D
+from slidecore import edit as E
+from slidecore import layers as L
+from slidecore import phrases as P
+
+THREE = {"cover": '<section data-role="cover"><h1>窓口を、<br>ひとつにする</h1><p>来年度の案</p></section>',
+         "fig": '<section><style>.b{color:var(--key-text)}</style><h2>待ち時間は 3 分の 1 になる</h2><p class="b">いまは <em>30</em> 分</p><svg width="400" height="80" viewBox="0 0 400 80"><text x="0" y="50" style="font-size:var(--t-body)">10 分</text></svg></section>',
+         "end": "<section><h2>四月に始める</h2><ul><li>場所を決める</li><li>人を決める</li></ul></section>"}
+
+
+def digest(root: Path) -> dict:
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file() and ".slide" not in p.parts}
+
+
+def t_edit_one_place():
+    """文字の言い換え・テイスト・描き方・並びの直しは、当たるファイルと当たる鍵だけを変える。undo で 1 つずつ、元のバイトに戻る"""
+    root = deck(THREE)
+    start = [digest(root)]
+
+    def did(op, files):
+        E.apply(root, op)
+        now = digest(root)
+        check({k for k in set(now) | set(start[-1]) if now.get(k) != start[-1].get(k)} == set(files), f"{op}: {files} だけのはず")
+        start.append(now)
+    did({"do": "words", "page": 2, "item": 1, "to": "待ち時間は 1/3 <速い>"}, ["pages/fig.html"])
+    check("待ち時間は 1/3 &lt;速い&gt;</h2>" in (root / "pages" / "fig.html").read_text(encoding="utf-8"), "書いた文字を HTML として扱った")
+    did({"do": "words", "page": "fig", "layer": "figure", "item": 1, "to": "9 分"}, ["pages/fig.html"])
+    before = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    did({"do": "set", "key": "taste", "value": "pitch"}, ["deck.json"])
+    after = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    check({k for k in after if after[k] != before.get(k)} == {"taste"}, "テイストのほかも変わった")
+    did({"do": "mode", "page": "cover", "value": "image", "draw": {"scene": "朝の受付"}}, ["deck.json"])
+    d = D.load(root)
+    check([p.mode for p in d.pages] == ["image", "html", "html"] and d.pages[0].drawn == ["窓口を、ひとつにする"], str(d.pages[0].drawn))
+    did({"do": "mode", "page": 1, "value": "html"}, ["deck.json"])
+    did({"do": "move", "page": "end", "to": 1}, ["deck.json"])
+    did({"do": "add", "id": "extra", "title": "足したページ", "html": "<section><h2>足した</h2></section>", "after": 1}, ["deck.json", "pages/extra.html"])
+    did({"do": "remove", "page": "fig"}, ["deck.json"])
+    for want in reversed(start[:-1]):
+        E.undo(root)
+        check(digest(root) == want, "元のバイトに戻らない")
+    try:
+        E.undo(root)
+        check(False, "戻すものが無いのに戻した")
+    except D.DeckError:
+        pass
+
+
+def t_edit_title_follows():
+    """見出しと同じ題を付けたページは、見出しを替えると題も替わる。別の題なら、そのまま"""
+    root = deck({"a": ("<section><h2>長い見出しを書いた</h2></section>", {"title": "長い見出しを書いた"}), "b": "<section><h2>別の見出し</h2></section>"})
+    for page in (1, 2):
+        E.apply(root, {"do": "words", "page": page, "item": 1, "to": "短くした"})
+    check([p.title for p in D.load(root).pages] == ["短くした", "b の題が決まる"], str([p.title for p in D.load(root).pages]))
+
+
+def t_edit_guard():
+    """1 つの層の差し替えで、ほかの層まで変わっていれば書き込まない。知らない直し・無いページ・読めなくなる直しも、元のまま"""
+    root = deck(THREE)
+    src, was = THREE["fig"], digest(root)
+    bad = [("motion", src.replace("30", "25")), ("figure", src.replace("いまは", "")), ("figure", src.replace("</p>", "</p><p>増えた文</p>")), ("ground", src.replace('width="400"', 'width="500"')),
+           ("picture", src.replace("10 分", "8 分")), ("text", src.replace('class="b"', 'class="c"')), ("text", src.replace("--key-text", "--accent-text")), ("motion", "ただの文")]
+    ops = [{"do": "page", "page": 2, "layer": k, "html": v} for k, v in bad] + [{"do": "page", "page": 2, "layer": "text", "look": True, "html": src.replace("30", "40")},
+           {"do": "erase"}, {"do": "words", "page": 9, "item": 1, "to": "x"}, {"do": "words", "page": 1, "item": 9, "to": "x"}, {"do": "words", "page": 1, "item": 1, "to": " "}, {"do": "set", "key": "pages", "value": []},
+           {"do": "set", "key": "footer", "value": 3}, {"do": "mode", "page": 1, "value": "image"}, {"do": "move", "page": 1, "to": 9}, {"do": "add", "id": "fig", "title": "x", "html": "<section></section>"}]
+    for op in ops:
+        try:
+            E.apply(root, op)
+        except D.DeckError:
+            check(digest(root) == was and not E.last(root), f"断ったのに書いた: {op}")
+        else:
+            check(False, f"通した: {op}")
+    good = [("motion", src.replace("<p class", '<p data-step="1" class')), ("text", src.replace("いまは", "今は").replace("<em>30</em>", "30")), ("figure", src.replace('<text x="0"', '<rect width="9" height="9"/><text x="20"')),
+            ("figure", src.replace(src[src.index("<svg"):src.index("</svg>") + 6], '<div class="bar">10 分</div>')), ("ground", src.replace("<section>", '<section style="background:var(--surface)">'))]
+    for layer, html in good:
+        E.apply(root, {"do": "page", "page": 2, "layer": layer, "html": html})
+        E.undo(root)
+    check(digest(root) == was, "戻らない")
+
+
+def t_layers_on_examples():
+    """同梱の見本の全部のページで、番号の付いた文字をどれでも 1 つだけ替えられる"""
+    n = 0
+    for f in [*ROOT.glob("samples/decks/*/pages/*.html"), *(CORE / "dictionary").glob("*.html")]:
+        s = f.read_text(encoding="utf-8")
+        items = L.read(s).items
+        for i in items:
+            m = L.words(s, i.layer, i.no, "新しい語")
+            got = [x.text for x in L.read(m).items]
+            check(not L.broken(s, m, i.layer) and len(got) == len(items) and sum(a != b.text for a, b in zip(got, items)) == 1, f"{f.name}: {i}")
+            n += 1
+    check(n > 200, str(n))
+
+
+def t_changed_only():
+    """`build --page`・`--changed` は、頼んだページと変わったページだけを描き、ほかは前の回の画像・検査を使う。テイストを替えたら全部描く。進みは 1 行の文"""
+    root, out = deck(THREE), tmp()
+    _, _, err = cli("build", root, "--out", out, "--progress", ok=0)
+    check("進み: 3 ページ中 2 ページ目を確かめている" in err and "進み: PDF を書き出している" in err and "進み: できた。誤り 0 件・警告 0 件" in err, err)
+    pic = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in (out / "slides").glob("*.png")}
+    cli("edit", root, "--page", 2, "--to", "待ち時間が減る", ok=0)
+    said, err = cli("build", root, "--out", out, "--changed", "--progress", ok=0)[1:]
+    check("描いたページ: 2" in said and "進み: 2 ページ目を確かめている" in err, said + err)
+    now = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in (out / "slides").glob("*.png")}
+    check([k for k in sorted(pic) if pic[k][0] != now[k][0]] == ["slide-02.png"] and pic["slide-02.png"][1] != now["slide-02.png"][1], "ほかのページまで描いた")
+    check(not (out / "deck.pdf").exists() and "待ち時間が減る" in (out / "deck.html").read_text(encoding="utf-8"), "古い PDF が残ったか、HTML が古い")
+    (root / "pages" / "end.html").write_text('<section><h2>四月に始める</h2><p style="font-size:9px">小さい</p></section>', encoding="utf-8")
+    said = cli("build", root, "--out", out, "--page", "cover", ok=2)[1]
+    rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    check("描いたページ: 1・3" in said and [len([f for f in p["findings"] if f["level"] == "error"]) for p in rep["pages"]] == [0, 0, 1], said)
+    rep2 = json.loads((out / "inspect.json").read_text(encoding="utf-8")) if cli("build", root, "--out", out, "--changed", ok=2) else None
+    check(rep2["errors"] == 1 and rep2["pages"][2]["findings"] == rep["pages"][2]["findings"], "描かなかったページの誤りが消えた")
+    cli("edit", root, "--taste", "pitch", ok=0)
+    check("描いたページ" not in cli("build", root, "--out", out, "--changed", ok=2)[1], "テイストを替えたのに、前の画像を使った")
+    cli("build", root, "--out", out, "--page", 7, ok=2)
+
+
+def t_check_json():
+    """`check --json` の stdout は、結果の JSON だけ"""
+    root = deck({"a": '<section><h2>題が決まる</h2><p style="font-size:9px">小さい</p></section>'})
+    rep = json.loads(cli("check", root, "--here", "--json", "--progress", ok=2)[1])
+    check(rep["errors"] == 1 and rep["pages"][0]["findings"][0]["rule"] == "small-text", str(rep))
+
+
+def t_here():
+    """`--here` は、資料のフォルダの中だけに書く（データの置き場もキャッシュも書けない所で、絵のあるページまで通る）"""
+    root = deck({**THREE, "pic": '<section><h2>朝の受付が静かになる</h2><img data-gen="朝の受付" data-slot="main" alt="受付" style="width:900px"></section>'})
+    lock = tmp()
+    (lock / "home").mkdir()
+    os.chmod(lock, stat.S_IRUSR | stat.S_IXUSR)
+    os.chmod(lock / "home", stat.S_IRUSR | stat.S_IXUSR)
+    env = {"QUICK_SLIDE_HOME": str(lock / "home" / "qs"), "SLIDE_CACHE": str(lock / "cache")}
+    st = Studio()
+    try:
+        st("build", root, "--here", "--format", "png,thumbs", env=env)
+        check(len(list((root / "out" / "slides").glob("slide-0*.png"))) == 4 and len(list((root / ".slide" / "pictures").glob("gen-*.png"))) == 1, "出力か絵が、資料の中に無い")
+        moved = root.with_name(root.name + "-moved")
+        root.rename(moved)
+        said = st("images", moved, "--here", env=env)
+        check("・あり）" in said, f"資料を動かしたら、描いた絵を見失った: {said}")
+        st("build", moved, "--here", "--changed", env=env)
+        check(not st.calls, "もう描いた絵を、また描いた")
+    finally:
+        os.chmod(lock, 0o700)
+        os.chmod(lock / "home", 0o700)
+
+
+def t_phrases():
+    """言い方の辞書は 30 件以上で、書き方が正しい。ページの指し方と、辞書だけで決まる直しを読む。使った言い方を足すと、先に当たる"""
+    items, notes = P.load()
+    check(len(items) >= 30 and not notes and len({i["id"] for i in items}) == len(items), str(notes))
+    root = deck({**THREE, "x4": THREE["end"], "x5": THREE["end"]})
+    d = D.load(root)
+    for text, pages, ident in (("3 ページ目の見出しを短く", ["end"], "shorter"), ("表紙だけ絵に", ["cover"], "to-picture"), ("三枚目だけ順に出るように", ["end"], "to-motion"), ("2と4枚目の数字を目立たせて", ["fig", "x4"], "number-first"),
+                               ("2ページ目から4ページ目まで、文字を減らして", None, "less-text"), ("二から四ページは字が多い", ["fig", "end", "x4"], "less-text"), ("最後のページの図を大きく", ["x5"], "figure-bigger"),
+                               ("人を右に寄せて", None, "move-right"), ("この1枚だけ絵にして", ["fig"], "to-picture"), ("2ページ目を1枚の絵にして", ["fig"], "to-picture"), ("ここの言い方が変", ["fig"], None)):
+        got = P.match(text, d, now="fig")
+        if text.startswith("2ページ目から"):
+            pages = ["fig", "end", "x4"]
+        check(got["pages"] == pages and (got["item"] or {}).get("id") == ident, f"{text}: {got}")
+    for text, op in (("全体をピッチ向けに", {"do": "set", "key": "taste", "value": "pitch"}), ("2 番で", {"do": "pick", "no": 2}), ("二番がいい", {"do": "pick", "no": 2}), ("やっぱり元に戻して", {"do": "undo"}),
+                     ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
+        check(P.as_op(text, d) == op, f"{text}: {P.as_op(text, d)}")
+    try:
+        P.where("9ページ目を直して", d)
+        check(False, "無いページを通した")
+    except D.DeckError:
+        pass
+    cli("phrases", root, "--add", "見出しをシュッと", "--when", "シュッと", "--layer", "look", "--how", "線を細くする", ok=0)
+    got = json.loads(cli("phrases", root, "--say", "2ページ目をシュッとさせて", ok=0)[1])
+    check(got["item"]["how"] == "線を細くする" and got["pages"] == ["fig"] and (root / ".slide" / "phrases.json").is_file(), str(got))
+    check("シュッと" not in cli("phrases", ok=0)[1], "ほかの資料にも足した")
+    cli("phrases", root, "--add", "何か", "--layer", "look", ok=2)
+
+
+def t_undo_picture():
+    """絵の直し（revise）も undo で戻る。直せなかったときは、戻すものを残さない"""
+    root = deck({"pic": '<section><h2>朝の受付が静かになる</h2><img data-gen="朝の受付" data-slot="main" alt="受付" style="width:900px"></section>'})
+    st = Studio()
+    st("fill", root, "--here")
+    f = next((root / ".slide" / "pictures").glob("gen-*.png"))
+    was = f.read_bytes()
+    st("revise", root, "--here", "--page", 1, "--note", "夜にする")
+    f.write_bytes(b"later")
+    cli("undo", root, ok=0)
+    check(f.read_bytes() == was, "絵が戻らない")
+    cli("revise", root, "--here", "--page", 1, "--note", "夜にする", ok=4)
+    cli("undo", root, ok=2)

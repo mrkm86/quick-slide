@@ -1,0 +1,54 @@
+"""変わったページだけを描き直す（`build --page`・`--changed`）。前の回の出力から、どのページをそのまま使えるかを決める。
+
+前の回の `deck-info.json` に、資料全体の印（テイスト・ブランド・枠・字体・素材・芯の版）と、ページごとの印（HTML・題・描いた絵）を残す。
+全体の印が違う・ページの数や並びが違う・画像が欠けているときは、全部を描く（前の回のものと混ざった出力を作らない）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+def _sum(x) -> str:
+    return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _files(root: Path, skip: str = "") -> list:
+    return [(p.relative_to(root).as_posix(), (st := p.stat()).st_size, st.st_mtime_ns) for p in sorted(root.rglob("*"))
+            if p.is_file() and not (skip and p.relative_to(root).as_posix().startswith(skip))] if root.is_dir() else []
+
+
+def stamps(deck, taste, job: dict) -> dict:
+    """{deck, pages: [印]}。job は render.job_of の返り値。"""
+    pages = []
+    for p, talks in zip(job["pages"], [x.talks for x in deck.pages]):
+        pics = [(k, v, Path(v).stat().st_mtime_ns if Path(v).is_file() else 0) for k, v in job["gen"].items() if k.startswith(p["id"] + "/")]
+        pages.append(_sum([p, pics, talks]))
+    whole = [{k: job[k] for k in ("title", "taste", "limits", "chrome", "player")}, [(f["family"], f["weight"], f["file"]) for f in job["faces"]], len(pages),
+             _files(deck.root / "assets", "gen/"), _files(taste.dir), _files(WEB)]
+    return {"deck": _sum(whole), "pages": pages}
+
+
+def plan(out: Path, now: dict, wanted: list[int]) -> tuple[list[int] | None, dict, dict]:
+    """(描くページの番目, 前の検査, 前の deck-info)。全部描くなら (None, {}, {})。wanted（変わっていなくても描く）に、変わったページを足す。"""
+    try:
+        info = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))
+        rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+        old = info["stamps"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, {}, {}
+    n = len(now["pages"])
+    if old.get("deck") != now["deck"] or len(old.get("pages") or []) != n or len(rep.get("pages") or []) != n or not all((out / "slides" / f"slide-{i + 1:02d}.png").is_file() for i in range(n)):
+        return None, {}, {}
+    return sorted({*wanted, *(i for i in range(n) if old["pages"][i] != now["pages"][i])}), rep, info
+
+
+def merge(rep: dict, before: dict, only: list[int]) -> dict:
+    """描かなかったページの結果を、前の回から引き継ぐ。並びの警告（同じ組み方の連続）は、描いたページでは見ていない。"""
+    rep["pages"] = [p if i in only else {**before["pages"][i], "talk": p["talk"], "no": p["no"]} for i, p in enumerate(rep["pages"])]
+    every = rep["doc"] + [f for p in rep["pages"] for f in p["findings"]]
+    rep["errors"], rep["warnings"] = (sum(f["level"] == lv for f in every) for lv in ("error", "warn"))
+    return rep

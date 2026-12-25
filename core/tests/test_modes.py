@@ -163,3 +163,20 @@ def t_convert():
     edit(root, 1, mode="html", file="pages/map.html")
     check([p["mode"] for p in inspect(root, rc=0)["pages"]] == ["image", "html"], "混ぜられない")
     check("上書きしない" in image_cli("convert", root, "--script", src / "s.json", ok=2)[2], "あるものを上書きした")
+
+
+def t_bundled_samples():
+    """同梱の見本 4 冊が、絵を描かずに、誤りも警告も無く書き出せる。入口（quick-slide の slide.py）は 3 つのスキルと同じ口"""
+    import subprocess
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    decks = sorted((ROOT / "samples" / "decks").glob("*/deck.json"))
+    check([d.parent.name for d in decks] == ["meeting", "mixed", "picture", "steps"], str(decks))
+
+    def one(d):
+        out = tmp()
+        r = subprocess.run([sys.executable, str(ROOT / "skills" / "quick-slide" / "scripts" / "slide.py"), "build", str(d.parent), "--out", str(out), "--format", "png,pdf"], capture_output=True, timeout=300)
+        return d.parent.name, r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace"), json.loads((out / "inspect.json").read_text(encoding="utf-8")) if (out / "inspect.json").is_file() else {}
+    with ThreadPoolExecutor(2) as ex:
+        for name, rc, said, rep in ex.map(one, decks):
+            check(rc == 0 and rep.get("errors") == 0 and rep.get("warnings") == 0, f"{name}: rc={rc}\n{said}")

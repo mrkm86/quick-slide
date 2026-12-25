@@ -1,0 +1,25 @@
+<section data-times="3600,4600,5000,5200">
+  <style>
+    .stage { position: relative; flex: 1; min-height: 0; margin-top: var(--space-3); }
+    .node { position: absolute; }
+    .desk { left: 0; top: 200px; width: 380px; border-left: var(--line-strong) solid var(--key-edge); padding: var(--space-1) 0 var(--space-1) 36px; }
+    .desk b { display: block; font-size: var(--t-head); font-family: var(--font-head); font-weight: var(--weight-head); line-height: 1.3; }
+    .desk span { color: var(--sub); }
+    .task { left: 820px; width: 860px; display: grid; grid-template-columns: 90px 1fr; column-gap: var(--space-2); align-items: baseline; }
+    .task i { font-style: normal; font-family: var(--font-num); font-weight: var(--weight-num); font-size: var(--t-figure); line-height: 1; color: var(--key-text); }
+    .task b { font-size: var(--t-head); font-family: var(--font-head); font-weight: var(--weight-head); }
+    .task p { grid-column: 2; color: var(--sub); }
+    #t1 { top: 0; } #t2 { top: 230px; } #t3 { top: 460px; }
+    .w { color: var(--key-edge); }
+  </style>
+  <h2>1回の受付で、3つの用事が順に片づく</h2>
+  <div class="stage">
+    <div class="node desk" id="desk"><b>まとめた窓口</b><span>並ぶのは、はじめの1回</span></div>
+    <div class="node task" id="t1" data-step="1"><i>1</i><b>申請を受け取る</b><p>その場で書類を預かる</p></div>
+    <div class="node task" id="t2" data-step="2"><i>2</i><b>確かめる間に、相談する</b><p>書類の確認は、裏の担当が進める</p></div>
+    <div class="node task" id="t3" data-step="3"><i>3</i><b>用意のできた物を渡す</b><p>同じ席のまま、受け取って終わる</p></div>
+    <i class="w" data-wire="1" data-from="#desk" data-to="#t1"></i>
+    <i class="w" data-wire="2" data-from="#desk" data-to="#t2"></i>
+    <i class="w" data-wire="3" data-from="#desk" data-to="#t3"></i>
+  </div>
+</section>

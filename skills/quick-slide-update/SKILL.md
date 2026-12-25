@@ -5,7 +5,7 @@ description: インストール済みの Quick Slide プラグインを更新し
 
 # Quick Slide の更新
 
-[会話の入口の更新手順](../quick-slide/SKILL.md)を読み、まず同じプラグインの
+[更新手順](../quick-slide/references/app.md)を読み、まず同じプラグインの
 `skills/quick-slide/scripts/quick_slide_update.py` で最新の版と更新方法を確認する。
 更新処理はこのスクリプトを正本とする。手動の補足は [更新手順](../../docs/INSTALL.md#更新する)を参照する。
 利用者が両方の更新を頼んだ場合だけ、Codex・Claude 両方を対象にする。
