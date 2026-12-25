@@ -383,6 +383,16 @@ def intake_payload(*, runtime: str = "claude_code", title: str | None = "会議�
     return payload
 
 
+def writer_stderr(fx: "ServerFixture") -> str:
+    """台本係（偽物）が stderr に残した文。画面には「応答を読めませんでした」としか出ないので、CI で落ちた理由を試験の失敗文に添える。"""
+    out = []
+    for p in sorted(fx.tmp.rglob("stderr.txt")):
+        text = p.read_text(encoding="utf-8", errors="replace").strip()
+        if text:
+            out.append(f"[{p.parent.name}] {text[-2000:]}")
+    return "\n".join(out) or "（台本係の stderr は空）"
+
+
 def wait_until_idle(fx: "ServerFixture", deck_id: str, seconds: float = 180.0) -> dict[str, Any]:
     """そのデッキの仕事が終わるまで待ち、一番新しい描いた回を返す。"""
     import time
