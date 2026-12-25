@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -16,19 +17,37 @@ def _sum(x) -> str:
     return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _files(root: Path, skip: str = "") -> list:
-    return [(p.relative_to(root).as_posix(), (st := p.stat()).st_size, st.st_mtime_ns) for p in sorted(root.rglob("*"))
-            if p.is_file() and not (skip and p.relative_to(root).as_posix().startswith(skip))] if root.is_dir() else []
+def _mark(p: Path) -> tuple:
+    return ((st := p.stat()).st_size, st.st_mtime_ns) if p.is_file() else (0, 0)
 
 
-def stamps(deck, taste, job: dict) -> dict:
+def _files(root: Path) -> list:
+    return [(p.relative_to(root).as_posix(), *_mark(p)) for p in sorted(root.rglob("*")) if p.is_file()] if root.is_dir() else []
+
+
+# ページから参照できるもの（どのページが使うかは、描くまで分からないので、替わったら全部を描く）
+MATERIAL = {".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg", ".css", ".woff", ".woff2", ".ttf", ".otf"}
+
+
+def _material(root: Path, out: Path | None) -> list:
+    """資料のフォルダにある素材。出力（deck-info.json のあるフォルダ）・控え・置いた絵（ページごとの印で見る）は数えない。"""
+    found = []
+    for at, dirs, files in os.walk(root):
+        here = Path(at)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (here / d / "deck-info.json").is_file()
+                         and here / d != root / "assets" / "gen" and (out is None or (here / d).resolve() != out.resolve()))
+        found += [((here / f).relative_to(root).as_posix(), *_mark(here / f)) for f in sorted(files) if Path(f).suffix.lower() in MATERIAL]
+    return found
+
+
+def stamps(deck, taste, job: dict, out: Path | None = None) -> dict:
     """{deck, pages: [印]}。job は render.job_of の返り値。"""
     pages = []
     for p, talks in zip(job["pages"], [x.talks for x in deck.pages]):
         pics = [(k, v, Path(v).stat().st_mtime_ns if Path(v).is_file() else 0) for k, v in job["gen"].items() if k.startswith(p["id"] + "/")]
         pages.append(_sum([p, pics, talks]))
-    whole = [{k: job[k] for k in ("title", "taste", "limits", "chrome", "player")}, [(f["family"], f["weight"], f["file"]) for f in job["faces"]], len(pages),
-             _files(deck.root / "assets", "gen/"), _files(taste.dir), _files(WEB)]
+    whole = [{k: job[k] for k in ("title", "taste", "limits", "chrome", "player")}, [(f["family"], f["weight"], f["file"], *_mark(Path(f["file"]))) for f in job["faces"]], len(pages),
+             _material(deck.root, out), _files(taste.dir), _files(WEB)]
     return {"deck": _sum(whole), "pages": pages}
 
 

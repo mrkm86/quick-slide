@@ -127,8 +127,11 @@ def cmd_build(a) -> int:
     slots = I.find(deck, taste)
     fill_rc = 0
     if not a.no_fill:
-        mine = {deck.pages[i].id for i in wanted}
-        fill_rc, _ = I.fill(deck, [s for s in slots if not mine or s["page"] in mine], a.parallel, a.retries)
+        mine = slots
+        if a.page and not a.changed:        # 頼まれたページと、一緒に描き直すページの分だけ（全部を描き直すなら全部）
+            only, _, _ = PA.plan(out, PA.stamps(deck, taste, R.job_of(deck, taste, gen=I.gen_map(slots))[0], out), wanted)
+            mine = slots if only is None else [s for s in slots if s["page"] in {deck.pages[i].id for i in only}]
+        fill_rc, _ = I.fill(deck, mine, a.parallel, a.retries)
         if fill_rc == 4:               # 前の出力には触らない
             return 4
     return make(deck, taste, out, fmts, slots, fill_rc, wanted=wanted if part else None)
@@ -146,7 +149,7 @@ def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_
     if "pdf" in fmts:
         want["pdf"] = str(out / "deck.pdf")
     job, notes = R.job_of(deck, taste, out=want, gen=I.gen_map(slots))
-    stamps, only, before, old = PA.stamps(deck, taste, job), None, {}, {}
+    stamps, only, before, old = PA.stamps(deck, taste, job, out), None, {}, {}
     if wanted is not None:
         only, before, old = PA.plan(out, stamps, wanted)
         if only is None:

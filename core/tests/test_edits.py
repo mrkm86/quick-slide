@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 from common import CORE, ROOT, check, cli, deck, tmp
@@ -79,6 +81,13 @@ def t_edit_guard():
             check(digest(root) == was and not E.last(root), f"断ったのに書いた: {op}")
         else:
             check(False, f"通した: {op}")
+    twice = deck({"a": '<section><h2>題が決まる</h2><p>同じ文</p><p>同じ文</p><svg viewBox="0 0 9 9"><rect width="5" height="5"/></svg></section>'})
+    html = (twice / "pages" / "a.html").read_text(encoding="utf-8")
+    try:
+        E.apply(twice, {"do": "page", "page": 1, "layer": "figure", "html": html.replace("<p>同じ文</p>", "", 1).replace('width="5"', 'width="7"')})
+        check(False, "同じ文の片方が消えたのに通した")
+    except D.DeckError:
+        pass
     good = [("motion", src.replace("<p class", '<p data-step="1" class')), ("text", src.replace("いまは", "今は").replace("<em>30</em>", "30")), ("figure", src.replace('<text x="0"', '<rect width="9" height="9"/><text x="20"')),
             ("figure", src.replace(src[src.index("<svg"):src.index("</svg>") + 6], '<div class="bar">10 分</div>')), ("ground", src.replace("<section>", '<section style="background:var(--surface)">'))]
     for layer, html in good:
@@ -122,6 +131,21 @@ def t_changed_only():
     cli("edit", root, "--taste", "pitch", ok=0)
     check("描いたページ" not in cli("build", root, "--out", out, "--changed", ok=2)[1], "テイストを替えたのに、前の画像を使った")
     cli("build", root, "--out", out, "--page", 7, ok=2)
+
+
+def t_changed_materials():
+    """ページの隣に置いた画像を差し替えたら描き直す。`--page` でも、一緒に描き直すページの絵を描く"""
+    pic = lambda w: subprocess.run([sys.executable, "-c", f"from PIL import Image; Image.new('RGB', (900, 500), {w!r}).save({str(root / 'pages' / 'photo.png')!r})"], check=True)
+    root, out = deck({"a": '<section><h2>朝が静かになる</h2><img src="photo.png" alt="受付" style="width:900px"></section>', "b": "<section><h2>次の題</h2></section>"}, ), tmp()
+    pic("#123456")
+    st = Studio()
+    st("build", root, "--out", out, "--format", "png")
+    pic("#abcdef")
+    check("描いたページ" not in st("build", root, "--out", out, "--changed"), "差し替えた画像を見ていない")
+    check("描いたページ: なし" in st("build", root, "--out", out, "--changed"), "変わっていないのに描いた")
+    (root / "pages" / "b.html").write_text('<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>', encoding="utf-8")
+    said = st("build", root, "--out", out, "--page", 1)
+    check("描いたページ: 1・2" in said and "まだ描いていない" not in said, said)
 
 
 def t_check_json():

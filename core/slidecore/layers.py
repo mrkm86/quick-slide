@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html as H
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
@@ -209,9 +210,8 @@ def broken(before: str, after: str, layer: str) -> list[str]:
     diff = changed(before, after) - ALLOW[layer]
     if layer == "figure" and "text" in diff:
         a, b = read(before), read(after)
-        lost = [t for t in a.text if t not in b.text and t not in _labels(b)]
-        extra = [t for t in b.text if t not in a.text and t not in _labels(a)]
-        if not lost and not extra:
+        was, now = (Counter(p.text + _labels(p)) for p in (a, b))      # 同じ文が 2 か所にあることもあるので、数で比べる
+        if all(now[t] >= was[t] for t in a.text) and all(now[t] <= was[t] for t in b.text):
             diff.discard("text")
     return [NAMES[k] for k in NAMES if k in diff]
 
