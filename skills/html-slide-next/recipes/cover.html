@@ -1,0 +1,24 @@
+<!--
+見せ方: 大きな道の表紙
+合う: 題そのものを覚えてほしい最初の 1 枚
+合わない: 途中のページ（章扉を見る）
+替える所: 題（2 行）と下の 1 行。大きな形は、題材を思わせる 1 本の線や面に替える
+-->
+<section data-role="cover">
+  <style>
+    :scope { justify-content: space-between; }
+    .road { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+    h1 { position: relative; font-size: calc(var(--t-cover) * 1.15); }
+    .lead { position: relative; font-size: var(--t-lead); margin-top: var(--space-3); }
+    .meta { position: relative; color: var(--sub); }
+  </style>
+  <svg class="road" viewBox="0 0 1920 1080" aria-hidden="true">
+    <path d="M1040 1200C1000 760 1780 780 1600 420S1560 60 1980 -40" fill="none" stroke="var(--key)" stroke-width="210" />
+    <path d="M1040 1200C1000 760 1780 780 1600 420S1560 60 1980 -40" fill="none" stroke="var(--bg)" stroke-width="10" stroke-dasharray="54 40" />
+  </svg>
+  <div>
+    <h1>バスが来る<br>町を残す</h1>
+    <p class="lead">本数を減らさずに済む走らせ方を考える</p>
+  </div>
+  <p class="meta">町づくりの勉強会　見本の資料（架空）</p>
+</section>

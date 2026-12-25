@@ -1,0 +1,24 @@
+<!--
+見せ方: 言葉を主役に
+合う: 現場の一言が、どの数字よりも問題を言い当てているとき
+合わない: 長い文や複数の意見（文章の組みか表にする）
+替える所: 言葉そのもの（3 行まで）と、下の出どころ。色を付けるのは 1 語だけ
+-->
+<section data-role="quote">
+  <style>
+    :scope { justify-content: center; }
+    blockquote { position: relative; margin-left: calc(var(--t-cover) * 1.4); }
+    .mark { position: absolute; right: 100%; top: -.1em; font-family: var(--font-head); font-size: calc(var(--t-cover) * 1.3); line-height: 1; color: var(--sub); }
+    p { font-family: var(--font-head); font-weight: var(--weight-head); font-size: calc(var(--t-cover) * 1.08); line-height: 1.55; letter-spacing: var(--track-head); }
+    em { font-style: normal; color: var(--key); }
+    figcaption { align-self: flex-end; margin-top: var(--space-4); border-top: var(--hair) solid var(--rule-color); padding-top: var(--space-2); min-width: 40%; text-align: right; font-size: var(--t-body); }
+    figure { display: flex; flex-direction: column; }
+  </style>
+  <figure>
+    <blockquote>
+      <span class="mark" aria-hidden="true">“</span>
+      <p>お湯より先に、<br>番台の<em>おかえり</em>で<br>肩の力が抜ける。</p>
+    </blockquote>
+    <figcaption>銭湯に通って8年の人の声（架空）</figcaption>
+  </figure>
+</section>
