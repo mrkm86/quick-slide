@@ -1,0 +1,5 @@
+{
+  "limits": {"min_text": 28, "min_note": 20, "max_chars": 240},
+  "fonts": [{"family": "Noto Sans JP", "weight": 400}, {"family": "Noto Sans JP", "weight": 700}],
+  "image_style": "大きな形で見せる力強いポスター風の絵。濃い藍の地に、琥珀色の光を 1 つ。物は少なく、輪郭をはっきり。細かい模様は描かない"
+}

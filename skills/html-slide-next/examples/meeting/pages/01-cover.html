@@ -1,0 +1,24 @@
+<section data-role="cover">
+  <style>
+    :scope { justify-content: space-between; }
+    .top, .meta { font-size: var(--t-body); color: var(--sub); position: relative; }
+    h1 { position: relative; max-width: 1000px; }
+    .sub { position: relative; font-size: var(--t-lead); max-width: 900px; margin-top: var(--space-3); }
+    /* 円を縦に切り、右の半分だけを塗る。残す時間と、なくす時間 */
+    .disc { position: absolute; right: 150px; top: 190px; width: 700px; height: 700px; border-radius: 50%; }
+    .keep { background: var(--key); clip-path: inset(0 0 0 50%); }
+    .gone { border: var(--line) dashed var(--sub); clip-path: inset(0 50% 0 0); }
+    .hand { position: absolute; right: 150px; top: 190px; width: 700px; height: 700px; mix-blend-mode: multiply; }
+  </style>
+  <div class="disc keep"></div>
+  <div class="disc gone"></div>
+  <svg class="hand" viewBox="0 0 700 700" aria-hidden="true">
+    <line x1="350" y1="0" x2="350" y2="700" stroke="var(--rule-color)" stroke-width="var(--line-strong)" />
+  </svg>
+  <p class="top">社内提案｜見本の資料</p>
+  <div>
+    <h1>会議の時間を<br>半分にする</h1>
+    <p class="sub">定例会議の進め方を変える、3か月の試行のご提案</p>
+  </div>
+  <p class="meta">2026年10月　みなと精機（架空）経営企画部</p>
+</section>

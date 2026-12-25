@@ -1,0 +1,5 @@
+{
+  "limits": {"min_text": 24, "min_note": 18, "max_chars": 340},
+  "fonts": [{"family": "Noto Sans JP", "weight": 400}, {"family": "Noto Sans JP", "weight": 700}],
+  "image_style": "落ち着いた編集誌の挿絵。平らな面と細い線。濃紺と淡い灰色を基調に、青を 1 か所だけ。背景は白に近い無地。影・光彩・立体は使わない"
+}

@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""html-slide-next の入口。資料（deck.json と pages/*.html）→ 検査 → deck.html・PDF・ページの画像・サムネイル・PPTX。
+
+    new      資料のフォルダの雛形を作る
+    check    検査だけ（全ページ・inspect.json と inspect.md）
+    build    検査 → 出力。誤りがあっても全部出し、rc=2 を返す（見ながら直せるように）
+
+終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
+同時に起きたら 4 → 2 → 1 の順に強いものを返す。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True   # 置いた場所（配る物の中・ほかの環境からのリンク先）に __pycache__ を残さない
+sys.path.insert(0, str(HERE))
+
+import checks as C  # noqa: E402
+import deckio as D  # noqa: E402
+import outputs as OUT  # noqa: E402
+import places as PL  # noqa: E402
+import pptx_pages as PP  # noqa: E402
+import render as R  # noqa: E402
+import tastes as T  # noqa: E402
+
+SKILL = "html-slide-next"
+MADE = ("deck.html", "deck.pdf", "deck.pptx", "deck-info.json", "inspect.json", "inspect.md", "thumbs.png")
+
+
+def err(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def rc_of(*codes: int) -> int:
+    return next((c for c in (4, 2, 1) if c in codes), 0)
+
+
+def out_dir(a, deck: D.Deck) -> Path:
+    out = Path(a.out).expanduser().resolve() if a.out else PL.out_root(SKILL, PL.load_config(SKILL)) / deck.root.name
+    if out == deck.root or deck.root.is_relative_to(out):
+        raise D.DeckError("--out は、資料のフォルダそのものや、その親にはできない（資料の中なら out/ のような別のフォルダにする）")
+    for p in ("pages", "assets"):
+        if out.is_relative_to(deck.root / p):
+            raise D.DeckError(f"--out を資料の {p}/ の中にはできない")
+    return out
+
+
+def load(a) -> tuple[D.Deck, T.Taste]:
+    deck = D.load(a.deck)
+    return deck, T.load(getattr(a, "taste", None) or deck.raw.get("taste"), deck.root, deck.raw.get("brand"))
+
+
+def cmd_check(a) -> int:
+    deck, taste = load(a)
+    out = out_dir(a, deck)
+    job, notes = R.job_of(deck, taste)
+    rep = C.collect(deck, R.run(job), notes)
+    C.write(rep, out)
+    C.say(rep, sys.stderr)
+    print(f"check: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}）")
+    print(out / "inspect.md")
+    return 2 if rep["errors"] else 0
+
+
+def clean(out: Path) -> None:
+    """前の回の出力を消す（作れなかったものが、前の回のまま残って成功に見えないように）。"""
+    for n in MADE:
+        (out / n).unlink(missing_ok=True)
+    for p in out.glob("thumbs-[0-9][0-9].png"):
+        p.unlink()
+    OUT.prune_pages(out / "slides", 0)
+
+
+def cmd_build(a) -> int:
+    try:
+        fmts = OUT.formats_of(a.format)
+    except ValueError as e:
+        err(f"NG: {e}")
+        return 2
+    deck, taste = load(a)
+    out = out_dir(a, deck)
+    lack = R.lacking()
+    if lack:
+        err(f"NG: {lack}")
+        return 4
+    out.mkdir(parents=True, exist_ok=True)
+    clean(out)
+    started = time.monotonic()
+    images = any(f in fmts for f in ("png", "thumbs", "pptx"))
+    shots = out / "slides"
+    if images:
+        shots.mkdir(exist_ok=True)
+    want = {"html": str(out / "deck.html")}
+    if images:
+        want["shots"] = str(shots)
+    if "pdf" in fmts:
+        want["pdf"] = str(out / "deck.pdf")
+    job, notes = R.job_of(deck, taste, out=want)
+    result = R.run(job)
+    rep = C.collect(deck, result, notes)
+    made, failed = {"html": "deck.html"}, []
+    pngs = [shots / f"slide-{p.no:02d}.png" for p in deck.pages]
+    if "pdf" in fmts:
+        made["pdf"] = "deck.pdf"
+    if "png" in fmts:
+        made["png"] = "slides/slide-01.png …" if len(pngs) > 1 else "slides/slide-01.png"
+    for name, make in (("thumbs", lambda: "・".join(p.name for p in OUT.write_thumbs(pngs, [p.title for p in deck.pages], out, deck.title))),
+                       ("pptx", lambda: PP.write([{"png": f, "title": p.title, "talk": p.talk} for f, p in zip(pngs, deck.pages)], out / "deck.pptx", deck.title) or "deck.pptx")):
+        if name in fmts:
+            try:
+                made[name] = make()
+            except Exception as e:  # noqa: BLE001 - 1 つの出力の失敗で、ほかの出力を捨てない
+                failed.append(name)
+                err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
+    if images and not {"png", "thumbs"} & set(fmts):
+        shutil.rmtree(shots, ignore_errors=True)      # PPTX だけのとき、途中の絵は残さない
+    C.write(rep, out, made)
+    embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
+    info = {"title": deck.title, "taste": taste.name, "brand": taste.brand, "pages": len(deck.pages), "outputs": made, "failed": failed,
+            "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
+            "chrome": result.get("chrome"), "seconds": round(time.monotonic() - started, 1)}
+    (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    C.say(rep, sys.stderr)
+    print(f"build: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
+    for k, v in made.items():
+        print(f"  {k}: {v}")
+    print(out)
+    return rc_of(2 if rep["errors"] else 0, 1 if failed else 0)
+
+
+STARTER = {"cover": """<section data-role="cover">
+  <style>
+    :scope { justify-content: center; }
+    .lead { font-size: var(--t-lead); color: var(--sub); margin-top: var(--space-3); }
+  </style>
+  <h1>資料の題を、<br>言い切りで書く</h1>
+  <p class="lead">何のための資料か、1 行で</p>
+</section>
+"""}
+
+
+def cmd_new(a) -> int:
+    root = Path(a.dir).expanduser().resolve()
+    if (root / "deck.json").exists():
+        err(f"NG: もう資料がある: {root}（上書きしない）")
+        return 2
+    taste = T.load(a.taste, root)
+    (root / "pages").mkdir(parents=True, exist_ok=True)
+    (root / "assets").mkdir(exist_ok=True)
+    page = root / "pages" / "01-cover.html"
+    if not page.exists():
+        page.write_text(STARTER["cover"], encoding="utf-8")
+    raw = {"title": a.title or "資料の題", "taste": a.taste or D.DEFAULT_TASTE, "footer": "", "page_numbers": True,
+           "pages": [{"id": "cover", "file": "pages/01-cover.html", "title": a.title or "資料の題", "talk": ""}]}
+    (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"雛形を作った: {root}（テイスト {taste.name}）")
+    print(taste.dir / "taste.md")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def deck_args(p):
+        p.add_argument("deck", help="資料のフォルダ（deck.json のある所）")
+        p.add_argument("--taste", help="テイストの名前か、持ち込みのフォルダ（deck.json より優先）")
+        p.add_argument("--out", help="出力先のフォルダ")
+
+    p = sub.add_parser("new", help="雛形を作る")
+    p.add_argument("dir")
+    p.add_argument("--title")
+    p.add_argument("--taste")
+    p.set_defaults(func=cmd_new)
+    p = sub.add_parser("check", help="検査だけ")
+    deck_args(p)
+    p.set_defaults(func=cmd_check)
+    p = sub.add_parser("build", help="検査 → 出力")
+    deck_args(p)
+    p.add_argument("--format", help="pptx,pdf,png,thumbs から選ぶ（省けば全部。deck.html はいつも出す）")
+    p.set_defaults(func=cmd_build)
+    return ap
+
+
+def main(argv=None) -> int:
+    a = parser().parse_args(argv)
+    try:
+        return a.func(a)
+    except D.DeckError as e:
+        err(f"NG: {e}")
+        return 2
+    except R.RenderError as e:
+        err(f"NG: {e}")
+        return e.rc
+
+
+if __name__ == "__main__":
+    for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
+        _out.reconfigure(encoding="utf-8", newline="\n")
+    sys.exit(main())

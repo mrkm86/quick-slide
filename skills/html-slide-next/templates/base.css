@@ -1,0 +1,34 @@
+/* 舞台と、ページの既定の見た目。詳しさ 0（:where）で書く。ページの <style> とテイストはどれにも勝てる。
+   役割の変数（--bg・--ink …）はテイスト（tastes/<名前>/taste.css）が決める。 */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact;print-color-adjust:exact;color-scheme:light}
+#qs-stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(var(--qs-k,1));overflow:hidden;background:var(--bg)}
+.qs-page{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;display:none;isolation:isolate;contain:layout paint style;background:var(--bg) var(--texture,none);color:var(--ink);fill:var(--ink);font-family:var(--font-body);font-size:var(--t-body);line-height:var(--leading);line-break:strict;word-break:auto-phrase;font-feature-settings:"palt"}
+.qs-page.qs-on{display:block}
+.qs-wait{visibility:hidden!important}
+:where(.qs-page>section){position:absolute;inset:0;width:1920px;height:1080px;display:flex;flex-direction:column;padding:var(--pad-top) var(--pad-x) var(--pad-bottom)}
+:where(.qs-page :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure,blockquote,table)){margin:0;padding:0}
+:where(.qs-page :is(h1,h2,h3,h4)){font-family:var(--font-head);font-weight:var(--weight-head);letter-spacing:var(--track-head);line-height:1.35;text-wrap:balance}
+:where(.qs-page h1){font-size:var(--t-cover);line-height:1.25}
+:where(.qs-page h2){font-size:var(--t-head)}
+:where(.qs-page h3){font-size:var(--t-lead)}
+:where(.qs-page :is(p,li,dd,figcaption)){text-wrap:pretty}
+:where(.qs-page :is(ul,ol)){list-style-position:inside}
+:where(.qs-page :is(small,figcaption,[data-note])){font-size:var(--t-note);color:var(--sub);line-height:1.6}
+:where(.qs-page table){border-collapse:collapse;font:inherit}
+:where(.qs-page svg){display:block;overflow:visible}
+:where(.qs-page img){display:block;max-width:100%}
+:where(.qs-page a){color:inherit}
+.qs-slot{background:repeating-linear-gradient(135deg,#d9dde4 0 24px,#e6e9ee 24px 48px)}
+/* 枠（エンジンが載せる） */
+.qs-chrome{position:absolute;inset:0;pointer-events:none;font-family:var(--font-body);font-size:var(--t-note);line-height:1.4;font-weight:400;letter-spacing:0}
+.qs-chrome>*{position:absolute;white-space:nowrap}
+.qs-foot{bottom:32px;left:var(--pad-x)}
+.qs-no{bottom:32px;right:var(--pad-x);font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.qs-plate{padding:2px 12px;margin:0 -12px -2px;border-radius:4px}
+.qs-mark{bottom:4px;left:0;width:1920px;text-align:center;font-size:18px;letter-spacing:.2em;color:#8a8f99}
+html.qs-print,html.qs-print body{background:#fff}
+html.qs-print #qs-stage{position:static;transform:none;height:auto;overflow:visible}
+html.qs-print .qs-page{position:relative;display:block;break-after:page;break-inside:avoid}
+html.qs-print .qs-page:last-child{break-after:auto}
+@page{size:13.333in 7.5in;margin:0}

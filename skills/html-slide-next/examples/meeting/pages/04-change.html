@@ -1,0 +1,24 @@
+<section>
+  <style>
+    h2 { font-size: calc(var(--t-head) * .92); }
+    .t { flex: 1; display: grid; grid-template-rows: auto 1fr 1.35fr 1fr; margin-top: var(--space-3); border-top: var(--rule) solid var(--rule-color); }
+    .r { display: grid; grid-template-columns: 170px 1fr 1.3fr; column-gap: var(--gap); align-items: center; border-bottom: var(--hair) solid var(--hair-color); }
+    .h { padding: 14px 0; border-bottom-color: var(--rule-color); color: var(--sub); }
+    .h b { color: var(--key); }
+    h3 { font-size: var(--t-lead); }
+    .was { color: var(--sub); }
+    .now { font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); line-height: 1.4; }
+    /* 前と後の棒は同じ縮尺（1分＝同じ px） */
+    .bar { height: 30px; margin-top: 16px; display: flex; --min: 9px; }
+    .bar i { display: block; background: var(--hair-color); width: calc(60 * var(--min)); }
+    .now .bar i { background: var(--key); width: calc(25 * var(--min)); }
+    .now .bar i + i { background: none; border: 2px dashed var(--sub); width: calc(5 * var(--min)); }
+  </style>
+  <h2>定例会議は、集まってから考える場から、<br>決めることを持ち寄る場に変わる</h2>
+  <div class="t">
+    <div class="r h"><span></span><span>いま</span><b>試行のあと</b></div>
+    <div class="r"><h3>議題</h3><p class="was">当日に口頭で共有</p><p class="now">決めたいことと一緒に、前日に共有</p></div>
+    <div class="r"><h3>時間</h3><div class="was">60分の枠を使い切る<div class="bar"><i></i></div></div><div class="now">25分で閉じ、5分の余白を残す<div class="bar"><i></i><i></i></div></div></div>
+    <div class="r"><h3>記録</h3><p class="was">発言をすべて書き起こす</p><p class="now">決定・担当・期限の3行だけ残す</p></div>
+  </div>
+</section>
