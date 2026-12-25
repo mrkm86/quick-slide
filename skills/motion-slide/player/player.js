@@ -7,7 +7,7 @@
   if (!P || !stage || document.documentElement.classList.contains("qs-print")) return;
   var CFG = {};
   try { CFG = JSON.parse(stage.getAttribute("data-player") || "{}"); } catch (e) { /* 書き方が違えば既定のまま */ }
-  var DUR = CFG.dur || 4200, NOTES = CFG.notes || [], TALK = CFG.talk || [];      // TALK は語りの字数だけ（中身は、書いたときだけ NOTES に入る）
+  var DUR = CFG.dur || 4200 * M.tempo(1), MOVE = M.tempo(0), NOTES = CFG.notes || [], TALK = CFG.talk || [];      // TALK は語りの字数だけ（中身は、書いたときだけ NOTES に入る）
   var make = function (tag, cls, said) { var e = document.createElement(tag); if (cls) e.className = cls; if (said !== undefined) e.textContent = said; return e; };
   var chapter = "", info = P.pages.map(function (p, i) {
     var s = p.querySelector(":scope > section"), get = function (k) { return ((s && s.getAttribute(k)) || "").trim(); };
@@ -79,10 +79,10 @@
     if (hit("step").length) sfx("pop", 120);
     hit("wire").forEach(function (e) { sfx("wire", 60 + late(e)); });
     hit("ring").forEach(function (e) { sfx("pen", 60 + late(e)); });
-    hit("fly").forEach(function (e) { sfx("fly", 20 + late(e)); sfx("pop", 900 + late(e)); });
+    hit("fly").forEach(function (e) { sfx("fly", 20 + late(e)); sfx("pop", (parseFloat(e.getAttribute("data-dur")) || 900 * MOVE) + late(e)); });
     if (hit("strike").length) sfx("strike", 200);
     if (hit("hl").length) sfx("ping", 90);
-    if (hit("count").length) for (var i = 0; i < 12; i++) sfx("tick", 60 + i * 90);
+    if (hit("count").length) for (var i = 0; i < 12; i++) sfx("tick", 60 + i * 90 * MOVE);
   }
 
   // --- 画面の部品 ---

@@ -26,6 +26,8 @@ VARS = ("--font-head", "--font-body", "--font-num", "--weight-head", "--weight-n
         "--rule", "--hair", "--radius", "--line", "--line-strong")
 LIMITS = {"min_text": 24, "min_note": 18, "max_chars": 320, "safe": 40, "contrast": 4.5, "contrast_large": 3.0,
           "large": 36, "large_bold": 28, "line_contrast": 1.5}
+MOTION = {"move": 1.0, "pause": 1.0}          # 動きの調子（既定の長さに掛ける倍率）: move は 1 つの動きの長さ、pause は自動再生で段に留まる長さ
+MOTION_RANGE = (0.3, 3.0)
 PLAIN = BR.Brand("#1c4fd6")          # ブランドも、テイストの既定の色も無いとき
 
 
@@ -40,6 +42,7 @@ class Taste:
     brand: BR.Brand
     colors: dict                                  # 役割の色の一式 {--bg: #…}
     notes: list = field(default_factory=list)     # ブランドの色について知らせること
+    motion: dict = field(default_factory=lambda: dict(MOTION))
 
 
 def bundled() -> list[str]:
@@ -120,7 +123,7 @@ def load(name: str | None, root: Path, brand=None) -> Taste:
         except ValueError as e:
             raise DeckError(f"taste.json が読めない（{name}）: {e}")
         if not isinstance(meta, dict):
-            raise DeckError(f"taste.json は {{colors, limits, fonts, image_style}} で書く（{name}）")
+            raise DeckError(f"taste.json は {{colors, limits, fonts, image_style, motion}} で書く（{name}）")
     lack = [v for v in VARS if var_of(css, v) is None]
     if lack:
         raise DeckError(f"テイスト「{name}」に無い変数: {' '.join(lack)}（同梱の taste.css を写して直す）")
@@ -129,6 +132,11 @@ def load(name: str | None, root: Path, brand=None) -> Taste:
         if k not in LIMITS or not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
             raise DeckError(f"taste.json の limits.{k} が使えない（{name}。{' / '.join(LIMITS)} を正の数で）")
         limits[k] = v
+    motion = dict(MOTION)
+    given = meta.get("motion", {})
+    if not isinstance(given, dict) or not all(k in MOTION and isinstance(v, (int, float)) and not isinstance(v, bool) and MOTION_RANGE[0] <= v <= MOTION_RANGE[1] for k, v in given.items()):
+        raise DeckError(f"taste.json の motion が使えない（{name}）。{{move: 動きの長さの倍率, pause: 段の間の倍率}} を {MOTION_RANGE[0]} から {MOTION_RANGE[1]} の数で書く")
+    motion.update(given)
     fonts = meta.get("fonts") or []
     if not isinstance(fonts, list) or not all(isinstance(f, dict) and isinstance(f.get("family"), str) and re.fullmatch(r"[^\"'\\;{}<>]+", f["family"])
                                               and isinstance(f.get("weight", 400), int) for f in fonts):
@@ -137,4 +145,4 @@ def load(name: str | None, root: Path, brand=None) -> Taste:
     brand, colors, notes = _colors(css, meta, name, brand)
     font_css, fonts, font_notes = _font(brand, css, fonts)
     css += "\n:root{" + ";".join(f"{k}:{v}" for k, v in colors.items()) + (f";{font_css}" if font_css else "") + "}\n"
-    return Taste(name if d.parent == ROOT else d.name, d, css, limits, fonts, str(meta.get("image_style") or ""), brand, colors, [*brand.notes, *notes, *font_notes])
+    return Taste(name if d.parent == ROOT else d.name, d, css, limits, fonts, str(meta.get("image_style") or ""), brand, colors, [*brand.notes, *notes, *font_notes], motion)

@@ -91,13 +91,15 @@
   }
 
   // --- 動き ---
+  /** テイストの調子（舞台の data-tempo="動きの長さの倍率,段の間の倍率"）。掛けるのは既定の長さだけで、data-dur・data-delay・data-times に書いた値はそのまま。 */
+  function tempo(k) { var s = document.getElementById("qs-stage"), v = parseFloat(((s && s.getAttribute("data-tempo")) || "").split(",")[k]); return v > 0 ? v : 1; }
   function stop(page) {
     (moving.get(page) || []).forEach(function (m) { m(); });
     moving.set(page, []);
   }
   function play(page, el, frames, ms, opt) {
-    var wait = Math.max(0, parseFloat((opt && opt.from || el).getAttribute("data-delay")) || 0) + (opt && opt.after || 0);
-    var dur = Math.max(1, parseFloat((opt && opt.from || el).getAttribute("data-dur")) || ms);
+    var wait = Math.max(0, parseFloat((opt && opt.from || el).getAttribute("data-delay")) || 0) + (opt && opt.after || 0) * tempo(0);
+    var dur = Math.max(1, parseFloat((opt && opt.from || el).getAttribute("data-dur")) || ms * tempo(0));
     var a = el.animate(frames, { duration: dur, delay: wait, easing: opt && opt.easing || EASE, fill: "backwards", pseudoElement: opt && opt.pseudo || undefined });
     moving.get(page).push(function () { a.cancel(); });
     return a;
@@ -133,7 +135,7 @@
     var node = digits(el);
     if (!node) return;
     var full = node.data, m = NUM.exec(full), to = parseFloat(m[0].replace(/,/g, "").replace("−", "-")), dot = (m[0].split(".")[1] || "").length, sep = /,/.test(m[0]);
-    var ms = Math.max(1, parseFloat(el.getAttribute("data-dur")) || 1200), wait = Math.max(0, parseFloat(el.getAttribute("data-delay")) || 0), t0 = performance.now(), id = 0;
+    var ms = Math.max(1, parseFloat(el.getAttribute("data-dur")) || 1200 * tempo(0)), wait = Math.max(0, parseFloat(el.getAttribute("data-delay")) || 0), t0 = performance.now(), id = 0;
     var write = function (v) {
       var t = Math.abs(v).toFixed(dot);
       if (sep) t = t.replace(/\B(?=(\d{3})+(?!\d))/g, function (_, __, at) { var p = t.indexOf("."); return p >= 0 && at > p ? "" : ","; });
@@ -245,5 +247,5 @@
     return out;
   }
 
-  window.QSMotion = { stops: stops, apply: apply, at: function (page) { return where.has(page) ? where.get(page) : null; }, stop: stop, problems: problems };
+  window.QSMotion = { stops: stops, apply: apply, at: function (page) { return where.has(page) ? where.get(page) : null; }, stop: stop, problems: problems, tempo: tempo };
 })();

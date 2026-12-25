@@ -20,6 +20,23 @@ const open = async (q = "") => {
 };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let p = await open();
+if (process.argv[3] === "tempo") {                          // 動きの長さと、自動再生の段の長さ
+  out.moves = await p.evaluate(() => {
+    const got = {}, page = QSPlayer.pages[0];
+    for (const k of [1, 2, 3, 4]) {
+      QSMotion.apply(page, k, { play: true });
+      const t = document.getAnimations().map((a) => a.effect.getTiming());
+      got[k] = t.map((x) => Math.round(x.duration));
+      if (k > 2) got[k + "wait"] = t.map((x) => Math.round(x.delay));
+    }
+    QSMotion.apply(page, 5, { play: true });
+    return got;
+  });
+  await wait(1500);
+  out.counted = await p.evaluate(() => QSPlayer.pages[0].querySelector("[data-count]").textContent === "1,200");
+  out.times = await p.evaluate(() => QSStage.times.map((x) => (x.times || x)[0]));
+  console.log(JSON.stringify(out)); await b.close(); process.exit(0);
+}
 if (process.argv[3] === "check") {
   out.went = await p.evaluate(async () => {
     const rep = await QSCheck.show(), rows = [...document.querySelectorAll("aside.qs-check button.row")], said = [];

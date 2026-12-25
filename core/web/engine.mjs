@@ -124,7 +124,7 @@ ${job.player ? safeCss(job.player.css) : ""}
 ${pages.map((p) => `<style>\n/* ${p.id} */\n${safeCss(p.css)}\n</style>`).join("\n")}
 </head>
 <body>
-<main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}${job.player && !forRender ? ` data-player="${esc(JSON.stringify(job.player.config))}"` : ""}>
+<main id="qs-stage" data-limits="${esc(JSON.stringify(job.limits))}"${job.taste.never_flood ? ` data-never="${job.taste.never_flood}"` : ""}${job.taste.motion.move !== 1 || job.taste.motion.pause !== 1 ? ` data-tempo="${job.taste.motion.move},${job.taste.motion.pause}"` : ""}${job.player && !forRender ? ` data-player="${esc(JSON.stringify(job.player.config))}"` : ""}>
 ${pages.map((p, i) => `<div class="qs-page" data-id="${esc(p.id)}"${p.mode === "motion" ? ' data-mode="motion"' : ""} aria-label="${esc(p.title)}">\n${p.html}\n${chromeHtml(p, i, decisions?.[i])}</div>`).join("\n")}
 </main>
 ${deckJs.map((s) => `<script>\n${s}\n</script>`).join("\n")}
