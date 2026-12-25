@@ -48,6 +48,8 @@ def player(deck) -> dict | None:
     raw = raw or {}
     here = SKILLS / "motion-slide" / "player"
     config = {k: v for k, v in raw.items() if k not in ("notes", "bgm")}
+    if any(p.talks for p in deck.pages):
+        config["talk"] = [[len(t) for t in p.talks] for p in deck.pages]      # 字数だけ。自動再生の長さに使う
     if raw.get("notes"):                                     # 話す台本は、書いたときだけ配る 1 枚に入れる
         config["notes"] = [p.talks for p in deck.pages]
     if raw.get("bgm"):

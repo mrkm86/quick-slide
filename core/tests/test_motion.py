@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from common import ROOT, check, cli, deck, inspect, png, rules, tmp
 from slidecore import browser as B
@@ -77,6 +78,24 @@ def t_motion_checks():
         check(word in said, f"「{word}」を言わない: {said}")
 
 
+def t_motion_every_stop():
+    """足すだけの段も測る（後から出る地の上の白い字）。同じ名前の別の要素の誤りも残す。画面の検査は、指摘を押すとその段へ移って枠を出す"""
+    late = '<section><h2>題が決まる</h2><div style="position:relative;width:900px;height:200px"><div data-step="1" style="position:absolute;inset:0;background:#123"></div><p style="position:relative;color:#fff;padding:40px">先に出ている白い文</p></div></section>'
+    twin = '<section><h2>題が決まる</h2><p id="src">元</p><p>' + "長い文の中で" * 12 + '<span data-fly="1" data-from="#src">飛んでくる長めの語句</span>' + "続きの文" * 12 + '</p><p class="s" data-until="1" style="font-size:9px">同じ字の文</p><p class="s" data-step="2" style="font-size:9px">同じ字の文</p></section>'
+    out = tmp()
+    cli("build", deck({"late": late, "twin": twin}), "--out", out, "--format", "png", ok=2)
+    rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    late_f, twin_f = [[(f["rule"], f.get("stop")) for f in p["findings"] if f["level"] == "error"] for p in rep["pages"]]
+    check(late_f and all(s == 0 for _, s in late_f), str(late_f))
+    check(sorted((r, s is None) for r, s in twin_f if r == "small-text") == [("small-text", False), ("small-text", True)], str(twin_f))
+    r = subprocess.run(["node", str(Path(__file__).with_name("motion_probe.mjs")), str(out / "deck.html"), "check"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    check(r.returncode == 0, r.stderr)
+    got = json.loads(r.stdout)
+    check(got["went"]["said"][0][1] == "#1" and all(n > 0 for *_, n in got["went"]["said"]) and {h for _, h, _ in got["went"]["said"]} == {"#1", "#2", "#2.2"}, str(got["went"]))
+    check(not any(x[2] for p in got["went"]["found"] for x in p) and "ref" not in json.dumps([p["findings"] for p in rep["pages"]]), "照合用の番号が結果に残った")
+    check(got["fly"][0] == got["fly"][1], str(got["fly"]))
+
+
 def t_motion_still():
     """時間の指定を消しても、最後の段と同じ 1 枚になる（線・丸・消し線・強めるを除く）"""
     import re
@@ -129,11 +148,14 @@ def t_motion_new_video():
     out = built(src, "--format", "png")
     table = run("video", out / "deck.html", "--times")
     check("    0.8  1.2" in table and "   14.6  終わり" in table, table)
+    check(".mp4" in run("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
+    quiet = run("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
+    check("   14.2  終わり" in quiet, f"語りの字数が、自動再生の長さに効かない: {quiet}")
     check("外" in run("video", out / "deck.html", "--from", "9.1", ok=2 if shutil.which("ffmpeg") else 4) or not shutil.which("ffmpeg"), "資料の外を通した")
     if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        run("video", out / "deck.html", "--fps", "10", "--seconds", "2", "--out", out / "v.mp4")
-        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", str(out / "v.mp4")], capture_output=True, text=True).stdout.split()
+        run("video", out / "deck.html", "--fps", "10", "--from", "2.2", "--seconds", "2", "--out", out / "v.mp4")
+        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", str(out / "v.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
         check(sorted(x.split(",")[0] for x in got) == ["audio", "video"] and all(abs(float(x.split(",")[1]) - 2) < 0.15 for x in got), str(got))
         run("video", out / "deck.html", "--fps", "5", "--seconds", "1", "--no-sound", "--out", out / "s.mp4")
-        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out / "s.mp4")], capture_output=True, text=True).stdout.split()
+        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out / "s.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
         check([x.strip(",") for x in got] == ["video"], str(got))

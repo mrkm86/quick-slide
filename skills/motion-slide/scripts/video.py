@@ -5,6 +5,7 @@
 - 長さは、`--from` の段から終わりまで（`<section>` の data-times。無ければ語りの字数）＋ 1.5 秒
 - `--from 3.1` は 3 枚目の 1 段目（最初の画面が 0。画面の #3.1 と同じ数え方）
 - 効果音は deck.json の player.sound、曲は player.bgm に従う。どちらも `--no-sound` で外せる
+- 出力先に同じ名前の動画があれば、置き換える
 - `--times` は、撮らずに時刻表だけを出す（曲の山を段に合わせるとき）
 終了コード: 0=成功 / 1=撮れなかった / 2=引数の誤り / 4=ffmpeg・Chrome が無い
 """
@@ -70,6 +71,9 @@ def main(argv: list[str]) -> int:
         err(f"NG: {lack}")
         return 4
     out = Path(a.out).expanduser().resolve() if a.out else src.with_name("video.mp4")
+    if out.suffix.lower() != ".mp4":
+        err(f"NG: --out は .mp4 で終わる名前にする: {out.name}")
+        return 2
     node, _ = B.node(B.core_cfg())
     with tempfile.TemporaryDirectory(prefix="slide-video-") as tmp:
         t = Path(tmp)

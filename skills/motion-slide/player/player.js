@@ -7,16 +7,16 @@
   if (!P || !stage || document.documentElement.classList.contains("qs-print")) return;
   var CFG = {};
   try { CFG = JSON.parse(stage.getAttribute("data-player") || "{}"); } catch (e) { /* 書き方が違えば既定のまま */ }
-  var DUR = CFG.dur || 4200, NOTES = CFG.notes || [];
+  var DUR = CFG.dur || 4200, NOTES = CFG.notes || [], TALK = CFG.talk || [];      // TALK は語りの字数だけ（中身は、書いたときだけ NOTES に入る）
   var make = function (tag, cls, said) { var e = document.createElement(tag); if (cls) e.className = cls; if (said !== undefined) e.textContent = said; return e; };
   var chapter = "", info = P.pages.map(function (p, i) {
     var s = p.querySelector(":scope > section"), get = function (k) { return ((s && s.getAttribute(k)) || "").trim(); };
     var first = !!get("data-chapter"), n = P.stops(i), times = get("data-times").split(",").map(Number).filter(function (t) { return t > 0; });
     chapter = get("data-chapter") || chapter;
-    var said = NOTES[i] || [];
+    var said = TALK[i] || [], letters = function (k) { return said.length === 1 ? said[0] / n : said[k] || 0; };      // 1 つの文で書いた語りは、段に割る
     return { title: p.getAttribute("aria-label") || "", chapter: chapter, first: first, term: get("data-term"), bare: get("data-chrome") === "none", section: s, stops: n,
       // 長さの指定が無ければ、語りの字数から（1 秒 6 字）。語りも無ければ既定の長さ
-      times: Array.from({ length: n }, function (_, k) { return times.length === n ? times[k] : Math.max(DUR, Math.round((said[k] || "").length / 6) * 1000); }) };
+      times: Array.from({ length: n }, function (_, k) { return times.length === n ? times[k] : Math.max(DUR, Math.round(letters(k) / 6 * 1000)); }) };
   });
   var total = info.reduce(function (a, x) { return a + x.stops; }, 0);
   var index = function (p, k) { return info.slice(0, p).reduce(function (a, x) { return a + x.stops; }, 0) + k; };
@@ -107,12 +107,14 @@
   var bPlay = button("自動再生", "P", function () { play(!playing); });
   var bNotes = NOTES.length ? button("話す台本", "N", function () { showNotes(notes.hidden); }) : null;
   var bSound = button("音", "M", function () { sound(!S.on); });
+  var bMusic = CFG.bgm ? button("曲", "B", function () { music(bgm.muted); }) : null;
+  if (bMusic) bMusic.setAttribute("aria-pressed", "true");
   button("全画面", "F", full);
   dock.append(said);
   document.body.append(dock, notes, over);
   function full() { var d = document, r = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen(); if (r && r.catch) r.catch(function () { /* 許されない枠の中 */ }); }
   function showNotes(on) { if (!bNotes) return; notes.hidden = !on; bNotes.setAttribute("aria-pressed", String(on)); }
-  function sound(on) { S.on = on; if (bgm) bgm.muted = !on; bSound.setAttribute("aria-pressed", String(on)); if (on) { audio(); sfx("ping"); } }
+  function sound(on) { S.on = on; bSound.setAttribute("aria-pressed", String(on)); if (on) { audio(); sfx("ping"); } }
 
   function chrome() {
     var x = info[P.page], n = now(), terms = [];
@@ -169,7 +171,8 @@
 
   // --- 自動再生と曲 ---
   var playing = false, timer = 0, bgm = null, fade = 0, volume = CFG.bgm_volume === undefined ? 0.55 : CFG.bgm_volume;
-  if (CFG.bgm) { bgm = new Audio(CFG.bgm); bgm.muted = !S.on; }
+  if (CFG.bgm) bgm = new Audio(CFG.bgm);
+  function music(on) { if (!bgm) return; bgm.muted = !on; bMusic.setAttribute("aria-pressed", String(on)); }
   var clock = function () { var t = 0; info.forEach(function (x, i) { x.times.forEach(function (d, k) { if (index(i, k) < now()) t += d; }); }); return t / 1000; };
   function fadeTo(v, then) {
     clearInterval(fade);
@@ -182,9 +185,10 @@
     if (bgm && !bgm.paused && Math.abs(bgm.currentTime - clock()) > 1.2) bgm.currentTime = clock();
     timer = setTimeout(function () { if (!P.next()) play(false, true); }, info[P.page].times[P.stop]);
   }
-  function play(on, ended) {
+  /** ended: 最後まで来て止まった。here: 最後の段からでも、頭に戻さずに始める（動画）。 */
+  function play(on, ended, here) {
     if (on === playing) return;
-    if (on && now() === total - 1) P.go(0, 0);
+    if (on && !here && now() === total - 1) P.go(0, 0);
     playing = on;
     bPlay.textContent = on ? "一時停止" : "自動再生"; bPlay.setAttribute("aria-pressed", String(on));
     if (bgm) {
@@ -223,6 +227,7 @@
     else if (k === "p" || k === "a") play(!playing);
     else if (k === "n") showNotes(notes.hidden);
     else if (k === "m") sound(!S.on);
+    else if (k === "b" && bgm) music(bgm.muted);
     else if (k === "f") full();
     else done = false;
     if (done) e.preventDefault();
@@ -252,5 +257,5 @@
       return btoa(s);
     });
   }
-  window.QSStage = { play: play, overview: overview, sound: sound, mix: mix, get playing() { return playing; }, get log() { return S.log; }, times: info.map(function (x) { return x.times; }) };
+  window.QSStage = { play: function (on, here) { play(on, false, here); }, overview: overview, sound: sound, mix: mix, get playing() { return playing; }, get log() { return S.log; }, times: info.map(function (x) { return x.times; }) };
 })();

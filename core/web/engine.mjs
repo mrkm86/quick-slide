@@ -293,8 +293,8 @@ try {
     const save = (a, ...name) => { if (!job.out.shots) return; const f = path.join(job.out.shots, ...name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(a.slice(22), "base64")); };
     for (let i = 0; i < pages.length; i++) {
       const rp = result.pages[i], no = String(i + 1).padStart(2, "0"), early = [];
-      const stops = await view.evaluate((k) => { const p = document.querySelectorAll(".qs-page")[k]; return QSMotion.timed(p) ? QSMotion.stops(p) : []; }, i);
-      for (let k = 0; k < stops.length - 1; k++) {         // 途中の段（消える・動く・強める指定のあるページだけ）
+      const stops = await view.evaluate((k) => { const p = document.querySelectorAll(".qs-page")[k]; return QSMotion.stops(p); }, i);
+      for (let k = 0; k < stops.length - 1; k++) {         // 途中の段
         await show(i, k);
         const { a, found } = await look(false);
         save(a, "steps", `slide-${no}-${k}.png`);

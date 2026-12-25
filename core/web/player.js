@@ -29,7 +29,7 @@
   function fit() { root.style.setProperty("--qs-k", String(Math.min(innerWidth / 1920, innerHeight / 1080))); }
   function print(on) { root.classList.toggle("qs-print", on); if (on) pages.forEach(function (p) { M.apply(p); }); else { pages.forEach(function (p) { M.stop(p); }); draw(); } }
   if (!pages.length) return;
-  if (q.has("print")) { print(true); document.fonts.ready.then(function () { print(true); }); return; }
+  if (q.has("print")) { print(true); document.fonts.ready.then(function () { if (!root.classList.contains("qs-checking")) print(true); }); return; }
   fit();
   var first = fromHash() || [0, 0];
   if (location.hash === "#check") draw(); else go(first[0], first[1]);      // #check は検査（check.js）の合図。書き換えない

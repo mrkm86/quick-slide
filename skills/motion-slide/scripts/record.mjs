@@ -28,7 +28,7 @@ try {
     const total = times.reduce((a, x) => a + x.times.reduce((p, q) => p + q, 0), 0), seconds = job.seconds || (total - before) / 1000 + 1.5;
     await p.addStyleTag({ content: ".qs-dock,.qs-notes{display:none!important}*{cursor:none!important}" });
     await p.evaluate((q) => { if (q.sound === false) QSStage.sound(false); QSPlayer.go(q.page, q.stop, true); QSStage.log.length = 0; }, job);
-    const t0 = await p.evaluate(() => { const t = __vt.now; QSStage.play(true); return t; });
+    const t0 = await p.evaluate(() => { const t = __vt.now; QSStage.play(true, true); return t; });
     const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(job.fps), "-c:v", "mjpeg", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", String(job.crf), "-preset", "medium", job.video], { stdio: ["pipe", "inherit", "inherit"] });
     const ended = new Promise((ok, no) => { ff.on("close", (c) => (c ? no(new Error(`ffmpeg が ${c} で終わった`)) : ok())); ff.on("error", no); });
     ended.catch(() => {});

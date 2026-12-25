@@ -1,5 +1,6 @@
 // 時間の指定と発表の部品を、書き出した deck.html を開いて確かめる（test_motion）
-//   node motion_probe.mjs <deck.html>
+//   node motion_probe.mjs <deck.html>          全部
+//   node motion_probe.mjs <deck.html> check    検査の指摘を押した先と、枠の数だけ
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +19,18 @@ const open = async (q = "") => {
 };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let p = await open();
+if (process.argv[3] === "check") {
+  out.went = await p.evaluate(async () => {
+    const rep = await QSCheck.show(), rows = [...document.querySelectorAll("aside.qs-check button.row")], said = [];
+    for (const r of rows) { r.click(); await new Promise((ok) => setTimeout(ok, 150)); said.push([r.textContent.match(/(\d+) 段目で/)?.[1] ?? (/最初の画面で/.test(r.textContent) ? "0" : ""), location.hash, document.querySelectorAll(".qs-check-marks i").length]); }
+    return { said, found: rep.pages.map((q) => q.findings.map((f) => [f.rule, f.stop ?? null, "ref" in f])) };
+  });
+  out.fly = await p.evaluate(async () => {                  // 行の中の飛ぶ要素: 飛んだときと、再生して戻ったときで、同じ組みになる
+    const at = () => [...QSPlayer.pages[1].querySelectorAll("p,span")].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); }).join(" ");
+    QSPlayer.go(1, 1); const a = at(); QSPlayer.go(1, 0); QSPlayer.next(); QSPlayer.go(1, 0); QSPlayer.go(1, 1); return [a, at()];
+  });
+  console.log(JSON.stringify(out)); await b.close(); process.exit(0);
+}
 // 段の見た目は、来た道に依らない: 前から歩く・後ろから戻る・飛ぶ
 const look = `(() => { const g = document.querySelector(".qs-page.qs-on"); document.getAnimations().forEach((a) => a.finish());
   return JSON.stringify([...g.querySelectorAll("*")].map((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.localName, e.getAttribute("d"), s.visibility, s.opacity, s.outlineWidth, s.textDecorationLine, r.x.toFixed(1), r.y.toFixed(1), e.children.length ? "" : e.textContent]; })); })()`;

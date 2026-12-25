@@ -4,7 +4,6 @@
 //   stops(page)              止まる所の番号。[0, 1, 2 …]（0 は最初の画面。書いてある番号だけ）
 //   apply(page, k, opt)      k 番目の止まる所の形にする（k を省けば最後）。opt.play なら、1 つ前からの動きを付ける
 //   at(page)                 いま何番目か
-//   timed(page)              足すだけでは済まない指定（消える・強める・動く …）があるか。あれば検査は段ごとに測る
 //   problems(page)           書き方の誤り [{level, el, detail, fix}]
 (function () {
   "use strict";
@@ -39,7 +38,6 @@
     });
     return n.sort(function (a, b) { return a - b; });
   }
-  function timed(page) { return !!page.querySelector("[data-until],[data-hl],[data-dim],[data-strike],[data-fly],[data-wire],[data-ring]"); }
 
   function find(page, ref) {
     if (!/^#./.test(ref || "")) return null;
@@ -159,6 +157,9 @@
     stop(page);
     where.set(page, k);
     page.setAttribute("data-qs-stop", String(v));                        // CSS から段を見られる（.qs-page[data-qs-stop="2"]）
+    els.forEach(function (el) {                                          // 行の中の要素は、そのままでは飛ばせない。どの段でも同じ組みになるよう、いつも行内の箱にする
+      if (el.hasAttribute("data-fly") && !isSvg(el) && getComputedStyle(el).display === "inline") el.style.display = "inline-block";
+    });
     els.forEach(function (el) {
       el.classList.toggle("qs-wait", !shown(el, v));
       ["hl", "dim"].forEach(function (name) { var s = span(el.getAttribute("data-" + name)); el.classList.toggle("qs-" + name, !!s && v >= s[0] && v <= s[1]); });
@@ -195,7 +196,6 @@
         els.forEach(function (el) {                                      // 飛んでくる: 着いた形は書いた場所のまま。来る元からの動きだけを付ける
           var src = one(el, "data-fly") === v && find(page, el.getAttribute("data-from"));
           if (!src || hidden(el)) return;
-          if (getComputedStyle(el).display === "inline") el.style.display = "inline-block";      // 行の中の要素は、そのままでは動かせない
           var a = rect(src), b = rect(el);
           play(page, el, [{ translate: shift(el, a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2, page) }, { translate: "0px 0px" }], 900, { easing: "cubic-bezier(.5,.1,.25,1)" });
         });
@@ -245,5 +245,5 @@
     return out;
   }
 
-  window.QSMotion = { stops: stops, apply: apply, at: function (page) { return where.has(page) ? where.get(page) : null; }, stop: stop, timed: timed, problems: problems };
+  window.QSMotion = { stops: stops, apply: apply, at: function (page) { return where.has(page) ? where.get(page) : null; }, stop: stop, problems: problems };
 })();
