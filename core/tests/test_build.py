@@ -80,6 +80,23 @@ def t_doc_links():
     check(len(rows) > 8 and all(Path(p).exists() for p in rows), o)
 
 
+def t_modes_share_the_frame():
+    """描き方のスキルは、着手前に芯の指摘を、検品で芯の共通の章を読む。描き方の章は、芯の章に足すだけで番号が重ならない"""
+    import re
+    skills = ROOT / "skills"
+    for name in ("html-slide", "image-slide", "motion-slide"):
+        said = (skills / name / "SKILL.md").read_text(encoding="utf-8")
+        check("core/FEEDBACK.md" in said and "core/INSPECTION.md" in said, f"{name} が、芯の指摘か検品の基準につながっていない")
+    core = (ROOT / "core" / "INSPECTION.md").read_text(encoding="utf-8")
+    seen = set(re.findall(r"^\| ([A-Z]-\d+) \|", core, re.M))
+    check({"C-1", "E-1"} <= seen, str(seen))
+    for name in ("image-slide", "motion-slide"):
+        text = (skills / name / "INSPECTION.md").read_text(encoding="utf-8")
+        own = set(re.findall(r"^\| ([A-Z]-\d+) \|", text, re.M))
+        check(own and not own & seen and "core/INSPECTION.md" in text and f"skills/{name}/INSPECTION.md" in core, f"{name}: {own}")
+        seen |= own
+
+
 def t_example_three_tastes():
     """見本の 5 ページが、3 つのテイストで rc=0・PDF は 5 ページ・文字が選べる・PPTX のノートに台本"""
     from pptx import Presentation
