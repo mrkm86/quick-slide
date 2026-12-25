@@ -2,7 +2,7 @@
 
 エンジンは偽物（`tests/fakes/fake_engine.py` の motion。`motion_slide.py` の `check`・`deck` の形をまねる）、台本係も偽物
 （`tests/fakes/writer_common.py`。指示文に「モード: モーション」があれば場面ごとの台本を返す）。本物の motion-slide を通すのは
-`skills/motion-slide/tests/run.sh`（Playwright の Chromium が要る）。
+`legacy/motion-slide/tests/run.sh`（Playwright の Chromium が要る）。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from quick_slide.db.migrate import LATEST_VERSION, load_migrations, user_version
 from quick_slide.db.migrate import migrate as run_migrate
 from quick_slide.engines import ENGINES, MOTION_FORMATS
 from quick_slide.settings import Settings, WorkerSettings
-from quick_slide.paths import SKILLS_DIR
+from quick_slide.paths import SKILLS_DIR, engine_path
 from quick_slide.render import workspace as W
 from quick_slide.server.present_routes import MOTION_PLAYER_PATH, motion_csp, motion_document
 from quick_slide.server.static import PresentFiles
@@ -39,7 +39,7 @@ class EngineArgsTests(unittest.TestCase):
         e = ENGINES["motion"]
         args = {"mode": "motion", "style": "standard", "image_look": "photo", "style_note": "手描き風", "look": THEME}
         cmd = e.deck_command("py", SKILLS_DIR, Path("/t/s.json"), Path("/t/out"), args)
-        self.assertEqual(cmd[:3], ["py", str(SKILLS_DIR / "motion-slide" / "scripts" / "motion_slide.py"), "deck"])
+        self.assertEqual(cmd[:3], ["py", str(REPO / "legacy" / "motion-slide" / "scripts" / "motion_slide.py"), "deck"])
         self.assertEqual(arg(cmd, "--theme"), "/tmp/theme.yaml")
         self.assertEqual(arg(cmd, "--logo"), "/tmp/logo.png")
         self.assertEqual(arg(cmd, "--format"), MOTION_FORMATS)
@@ -62,7 +62,7 @@ class EngineArgsTests(unittest.TestCase):
     def test_the_contract_docs_exist_and_the_engine_writes_what_we_export(self) -> None:
         e = ENGINES["motion"]
         for rel in e.contract_docs:
-            self.assertTrue((SKILLS_DIR / rel).is_file(), rel)
+            self.assertTrue(engine_path(rel).is_file(), rel)
         self.assertEqual((e.exports, e.has_images, e.can_revise), (("html",), False, False))
 
 
@@ -181,14 +181,14 @@ class DuplicateSceneTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "deck.json"
-            r = subprocess.run([sys.executable, "-I", str(SKILLS_DIR / "motion-slide" / "scripts" / "split.py"),
-                                str(SKILLS_DIR / "motion-slide" / "templates" / "deck.html"), "--out", str(src)],
+            r = subprocess.run([sys.executable, "-I", str(REPO / "legacy" / "motion-slide" / "scripts" / "split.py"),
+                                str(REPO / "legacy" / "motion-slide" / "templates" / "deck.html"), "--out", str(src)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(src.read_text(encoding="utf-8"))
             scene = next(s for s in data["scenes"] if motion.element_ids(s.get("html")))
             taken = motion.element_ids(data.get("stage"), *(s.get("html") for s in data["scenes"]))
-            check = lambda d: subprocess.run([sys.executable, "-I", str(SKILLS_DIR / "motion-slide" / "scripts" / "motion_slide.py"),
+            check = lambda d: subprocess.run([sys.executable, "-I", str(REPO / "legacy" / "motion-slide" / "scripts" / "motion_slide.py"),
                                               "check", "--script", str(src), "--quick"], capture_output=True, text=True, encoding="utf-8")
 
             def run(scenes):

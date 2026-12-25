@@ -22,7 +22,7 @@
 Node・`codex` CLI・PowerPoint（字体）は入れない（入れ方を言う）。`codex login` もしない（コマンドを言う）。
 
 `node`・`npm`・`codex`・`claude` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す。
-サーバとその子も同じ探し方をする（同じ中身の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID`
+サーバとその子も同じ探し方をする（芯の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID`
 などの印がある）は、入っているものが見えないことがあるので、それらが見つからなくても入れる案内はせず、利用者のターミナルで
 `--doctor` を走らせて確かめてもらう（JSON の `inside_codex`）。
 
@@ -64,8 +64,8 @@ CHROME_SPEC = "chrome-headless-shell@stable"
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 # CLI の探し方（サーバと同じ中身）。import せずに読む（配ったプラグインの中に __pycache__ を書かない）
-CLI = runpy.run_path(str(Path(__file__).resolve().with_name("clidirs.py")), run_name="clidirs")
-BROWSER_PY = SKILLS_DIR / "html-slide" / "scripts" / "browser.py"
+CLI = runpy.run_path(str(Path(__file__).resolve().parents[3] / "core" / "slidecore" / "clidirs.py"), run_name="clidirs")
+BROWSER_PY = SKILLS_DIR.parent / "core" / "slidecore" / "browser.py"
 # 入れるときに打つコマンド。この診断を動かしている Python そのもので書く（Windows の python3 は Store のスタブで、
 # python と py -3 で版も site-packages も違うことがある。A1）
 SETUP_CMD = (subprocess.list2cmdline if os.name == "nt" else shlex.join)(
@@ -213,7 +213,7 @@ def check_node(rep: Report) -> dict[str, Any]:
 
 
 def browser_report(home: Path) -> dict[str, Any] | None:
-    """html-slide の `browser.py`（在りかの探し方の正本）に聞く。"""
+    """芯の `browser.py`（在りかの探し方の正本）に聞く。"""
     env = dict(os.environ, **{ENV_HOME: str(home), "PYTHONDONTWRITEBYTECODE": "1"})
     rc, out = run([sys.executable, str(BROWSER_PY)], env=env)
     if rc != 0:
@@ -227,7 +227,7 @@ def browser_report(home: Path) -> dict[str, Any] | None:
 def check_browser(rep: Report, home: Path) -> dict[str, Any] | None:
     found = browser_report(home)
     if found is None:
-        rep.add("puppeteer-core", "puppeteer-core", "ng", "探せませんでした（html-slide の browser.py が動きません）",
+        rep.add("puppeteer-core", "puppeteer-core", "ng", "探せませんでした（core/slidecore/browser.py が動きません）",
                 needed_for=("presentation",))
         rep.add("chrome", "Chrome（headless shell）", "ng", "探せませんでした", needed_for=("presentation",))
         return None
@@ -277,7 +277,7 @@ def check_fonts(rep: Report, home: Path) -> None:
             f"Windows の字体のフォルダ（{YU_GOTHIC}）に游ゴシックが見つかりません" if os.name == "nt" else
             "この OS では游ゴシックの場所を探しません",
             fix=(f"PowerPoint for Mac を入れるか、游ゴシックの字体ファイル（regular と bold）の在りかを {config_path} の "
-                 "`fonts:` に書いてください（雛形は skills/html-slide/config.example.yaml）。プレゼンは文字の幅をこの字体で測ります"),
+                 "`fonts:` に書いてください（雛形は core/config.example.yaml）。プレゼンは文字の幅をこの字体で測ります"),
             needed_for=("presentation",))
 
 

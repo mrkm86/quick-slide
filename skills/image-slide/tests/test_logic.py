@@ -18,9 +18,10 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent
 sys.path.insert(0, str(SKILL / "scripts"))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 ENTRY = SKILL / "scripts" / "image_slide.py"
 SAMPLE = SKILL / "examples" / "sample-pitch.json"
-HTML_SLIDE = SKILL.parent / "html-slide"
+HTML_SLIDE = SKILL.parents[1] / "legacy" / "html-slide"   # 同じ台本を受ける前の版
 
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -80,7 +81,7 @@ def run(args, root: pathlib.Path, mode="ok", extra_env=None, home=None):
 
 def rawdir(root: pathlib.Path, out: pathlib.Path) -> pathlib.Path:
     """その出力フォルダの描いた絵の置き場（キャッシュの区画・ADR 0015）。"""
-    import cache as K
+    from slidecore import cache as K
     return K.area_path(root / "cache", out)
 
 
@@ -784,7 +785,7 @@ def t_deck_keep():
 
 def t_cache_area():
     """描いた絵はキャッシュの区画に置き、出力フォルダに raw/・base/ を残さない。前の形の raw/ は区画へ移して描き直さない（ADR 0015）。"""
-    import cache as K
+    from slidecore import cache as K
     root = tmpdir()
     home = fake_home(root)
     out = root / "out"
@@ -814,7 +815,7 @@ def t_cache_area():
 def t_cache_trim():
     """上限を超えたら、最後に使った時刻の古い区画から消す。今の区画・少し前に使った区画・印の無いフォルダは消さない。0 は消さない。
     cache.py は html-slide と同じ。"""
-    import cache as K
+    from slidecore import cache as K
     base = tmpdir() / "cache"
     env = {"IMAGE_SLIDE_CACHE": str(base)}
     old_env = {k: os.environ.get(k) for k in env}
@@ -843,14 +844,12 @@ def t_cache_trim():
         for k, v in old_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     check(K.area_path(base, base.parent / "a b/日本語") != K.area_path(base, base.parent / "a_b/日本語"), "別のフォルダが同じ区画になった")
-    check((SKILL / "scripts" / "cache.py").read_bytes() == (HTML_SLIDE / "scripts" / "cache.py").read_bytes(),
-          "cache.py が html-slide とずれた（同じファイルを写す）")
 
 
 def t_places():
     """置き場の根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）。設定・--out を省いた出力はその下の engines/<スキル>/。
-    キャッシュは ~/Library/Caches/quick-slide/<スキル>（macOS）。環境変数と設定が優先する。places.py は html-slide と同じ。"""
-    import places as PL
+    キャッシュは ~/Library/Caches/quick-slide/<スキル>（macOS）。環境変数と設定が優先する。places.py は芯の 1 本。"""
+    from slidecore import places as PL
     keys = ("QUICK_SLIDE_HOME", "IMAGE_SLIDE_CONFIG", "IMAGE_SLIDE_CACHE")
     old_env = {k: os.environ.get(k) for k in keys}
     try:
@@ -876,10 +875,6 @@ def t_places():
     finally:
         for k, v in old_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    check((SKILL / "scripts" / "places.py").read_bytes() == (HTML_SLIDE / "scripts" / "places.py").read_bytes(),
-          "places.py が html-slide とずれた（同じファイルを写す）")
-    check((SKILL / "scripts" / "oscompat.py").read_bytes() == (HTML_SLIDE / "scripts" / "oscompat.py").read_bytes(),
-          "oscompat.py が html-slide とずれた（同じファイルを写す。サーバの src/quick_slide/oscompat.py も同じ）")
 
 
 def t_auth_dead_stops():
@@ -957,7 +952,7 @@ def t_stale_token_refreshes_once():
                             extra_env={"FAKE_CODEX_NO_REFRESH": "1"})
     check(rc == 4 and "codex login" in se and not _execs(calls), f"更新されないまま描きに行った: rc={rc} {se}")
     sys.path.insert(0, str(SKILL / "scripts"))
-    import codex_run as X
+    from slidecore import codex_run as X
     raw = json.dumps({"tokens": {"access_token": fake_jwt(time.time() + 3600), "refresh_token": "r"},
                       "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}).encode()
     check(not X.freshness(raw)["fresh"], "期限まで1時間なのに新しい扱い")
@@ -1136,12 +1131,12 @@ def t_failed_redo_keeps_old_pair():
 
 def t_private_home_cleanup():
     import tempfile as tf
-    import codex_run as X
+    from slidecore import codex_run as X
     real = tf.mkdtemp
     made = []
 
     def boom(prefix="", **kw):
-        if prefix.startswith("image-slide-work."):
+        if prefix.startswith("slide-work."):
             raise OSError("ディスクがいっぱい（試験）")
         d = real(prefix=prefix, **kw)
         made.append(d)
@@ -1156,12 +1151,12 @@ def t_private_home_cleanup():
             check(e.kind == "gen", e)
     finally:
         X.tempfile.mkdtemp = real
-    homes = [d for d in made if "image-slide-home." in d]
+    homes = [d for d in made if "slide-home." in d]
     check(homes and not any(pathlib.Path(d).exists() for d in homes), f"準備の途中で落ちたのに隔離ホームが残った: {homes}")
 
 
 def t_auth_malformed_is_rc4():
-    import codex_run as X
+    from slidecore import codex_run as X
     check(X.freshness(b"[]")["chatgpt"] is False, "配列の auth.json で例外")
     f = X.freshness(json.dumps({"tokens": {"refresh_token": "r", "access_token": fake_jwt(time.time() + 5 * 86400)},
                                 "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())}).encode())
@@ -1255,7 +1250,7 @@ def t_broken_meta_redraws():
 
 
 def t_failure_lines_reading():
-    import codex_run as X
+    from slidecore import codex_run as X
     cases = [("2026-10-03T00:00:00Z ERROR codex: token_revoked", True, False),
              ("Error: reference image 429.png unavailable", False, False),
              ("WARNING: caption mentions token_revoked", False, False),
@@ -1605,15 +1600,11 @@ def t_image_look_same_as_html_slide():
     sys.path.insert(0, str(HTML_SLIDE / "scripts"))
     import imagegen as HG
     check(ST.IMAGE_LOOKS == HG.IMAGE_LOOKS, "画風の言い回しが html-slide とずれた")
-    mine = (SKILL / "scripts" / "codex_run.py").read_text(encoding="utf-8")
-    theirs = (HTML_SLIDE / "scripts" / "codex_run.py").read_text(encoding="utf-8")
-    norm = mine.replace("image-slide", "html-slide").replace("IMAGE_SLIDE", "HTML_SLIDE")
-    check(norm == theirs, "html-slide の codex_run.py（写し）とずれた。直したら写し直す（名前の image-slide → html-slide だけが違う）")
 
 
 def t_formats_and_thumbs():
     """出力（ADR 0013）: 既定で PPTX・PDF・ページの画像・サムネイル。--format で選ぶ（ページの画像はどれでも残る）・
-    誤りは rc=2・ページを減らしたら古いページの画像を消す。outputs.py は html-slide と同じもの。"""
+    誤りは rc=2・ページを減らしたら古いページの画像を消す。outputs.py は芯の 1 本。"""
     root = tmpdir()
     home = fake_home(root)
     out = root / "out"
@@ -1640,9 +1631,6 @@ def t_formats_and_thumbs():
     check("PPTX: 作っていない" in (out / "inspect.md").read_text(encoding="utf-8"), "inspect.md が PPTX のあるふりをした")
     rc, so, se, _ = run(["deck", "--script", str(p), "--out", str(out), "--format", "png,jpg"], root, home=home)
     check(rc == 2 and "--format は" in se, se)
-    if (HTML_SLIDE / "scripts" / "outputs.py").is_file():
-        check((SKILL / "scripts" / "outputs.py").read_bytes() == (HTML_SLIDE / "scripts" / "outputs.py").read_bytes(),
-              "html-slide の outputs.py とずれた（同じファイル。直したら写す）")
 
 
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}

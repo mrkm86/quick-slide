@@ -26,7 +26,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import oscompat as OS  # noqa: E402
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
+from slidecore import oscompat as OS  # noqa: E402
 import svgclean  # noqa: E402
 
 RC_OK, RC_FAIL, RC_NG, RC_DEPENDENCY = 0, 1, 2, 4

@@ -154,8 +154,8 @@ class DesignTemplateTests(unittest.TestCase):
                 if value:
                     self.assertEqual((root / "out" / name).read_text(encoding="utf-8"), value)
             # 既存エンジンのローダーが、出力したカスタムスタイルをそのまま読める。
-            code = "import sys;sys.path.insert(0,sys.argv[1]);import styles;print(styles.load(sys.argv[2])['name'])"
-            engine = subprocess.run([sys.executable, "-B", "-c", code, str(REPO / "skills/image-slide/scripts"), str(root / "out/style.yaml")], text=True, encoding="utf-8", capture_output=True, check=True)
+            code = "import sys;sys.path[:0]=sys.argv[1:3];import styles;print(styles.load(sys.argv[3])['name'])"
+            engine = subprocess.run([sys.executable, "-B", "-c", code, str(REPO / "skills/image-slide/scripts"), str(REPO / "core"), str(root / "out/style.yaml")], text=True, encoding="utf-8", capture_output=True, check=True)
             self.assertEqual(engine.stdout.strip(), self.d["id"])
 
     def test_markdown_file_round_trips_the_four_sections(self):

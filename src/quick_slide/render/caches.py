@@ -1,6 +1,6 @@
 """デッキが使ったエンジンのキャッシュの区画（P5: ごみ箱から完全に削除するときに一緒に消す）。
 
-エンジンは描いた絵をキャッシュの置き場に「持ち主のフォルダ」ごとの区画で置く（`skills/*/scripts/cache.py`）。
+エンジンは描いた絵をキャッシュの置き場に「持ち主のフォルダ」ごとの区画で置く（`core/slidecore/cache.py`）。
 持ち主は image-slide が `--out`（デッキの `work/`。P2 の回は `runs/<回>/`）、html-slide が台本のフォルダ（`scripts/`）。
 区画には印 `owner.json`（持ち主の絶対パス）がある。
 
@@ -23,7 +23,7 @@ import types
 from pathlib import Path
 from typing import Any
 
-from ..paths import SKILLS_DIR, DataRoot
+from ..paths import CORE_DIR, DataRoot
 
 ENGINE_SKILLS = ("html-slide", "image-slide")
 STAMP = "owner.json"
@@ -42,7 +42,7 @@ def _places(skill: str):
     """エンジンの `places.py`（置き場の決まりの正本）を読み込む。読めなければ None。
 
     import の仕組みを通さずに読む（エンジンのフォルダに `__pycache__` を書かない。配る物・リンク先のため）。"""
-    path = SKILLS_DIR / skill / "scripts" / "places.py"
+    path = CORE_DIR / "slidecore" / "places.py"
     try:
         mod = types.ModuleType(f"quick_slide_engine_places_{skill.replace('-', '_')}")
         mod.__file__ = str(path)

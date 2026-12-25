@@ -64,7 +64,7 @@ class UpdateScriptTests(unittest.TestCase):
 
 class DisplayedKeysTests(unittest.TestCase):
     def test_every_key_of_every_type_is_classified(self) -> None:
-        scripts = str(Path(__file__).resolve().parent.parent / "skills" / "html-slide" / "scripts")
+        scripts = str(Path(__file__).resolve().parent.parent / "legacy" / "html-slide" / "scripts")
         sys.path.insert(0, scripts)
         try:
             import deck_types

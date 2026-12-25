@@ -32,7 +32,7 @@ description: html-slide と同じ台本（資料用の JSON）から、画像生
 
 ## Workflow: deck（資料を作る）
 
-1. **台本を書く。** 書き方は html-slide の [`deck-format.md`](../html-slide/references/deck-format.md) と同じ（型・キー・`talk`・画像の枠）。ストーリー（何をどの順で言うか・枚数）は台本を書く側が決める（html-slide の ADR 0004）。見本は [`examples/sample-pitch.json`](examples/sample-pitch.json)（架空の題材・5枚）
+1. **台本を書く。** 書き方は html-slide の [`deck-format.md`](../../legacy/html-slide/references/deck-format.md) と同じ（型・キー・`talk`・画像の枠）。ストーリー（何をどの順で言うか・枚数）は台本を書く側が決める（html-slide の ADR 0004）。見本は [`examples/sample-pitch.json`](examples/sample-pitch.json)（架空の題材・5枚）
    - 絵で描くので、**文字の長さ・talk とクリックの数では止まらない**。それでも見出しは短く（絵の中の文字は直せない）
    - **スタイル**は `--style visual`（既定・ビジュアル寄り。プレゼン・ピッチ向け。**本文のページも全面に描き**、フッタ・ページ番号・ロゴは絵の上に重ねる・ADR 0009。フッタとページ番号を載せる所で文字が読めなければ描き直し、直らなければ文字の後ろに地を敷く・ADR 0019）か `--style standard`（説明・報告・社内資料向け）か `--style infographic`（**台本の全ページを1枚に凝縮**したポスター。カスタムレイアウトは1枚目の `_layout` が効く）。カスタムスタイルは YAML で `--style <ファイル>`。一言足すなら `--style-note`
    - **構図は指定しない**（Codex が中身から決める・ADR 0005）
@@ -72,13 +72,12 @@ description: html-slide と同じ台本（資料用の JSON）から、画像生
 | `scripts/image_slide.py` | 入口（check / auth / deck / revise）。使い回しの判定・描き直し・合成・書き出しの流れ |
 | `scripts/script_io.py` | 台本を読む（html-slide と同じ型・キー）。画像の枠・ノート・見出し |
 | `scripts/prompt.py` | 1枚の描く指示（製品の譲れない条項・作風と色・資料全体の文脈・型＝コンテンツ・構図は任せる・描く文字） |
-| `scripts/codex_run.py` | Codex の認証（1度だけ）・隔離ホームで1枚描く・並列（枠切れの待ち・失効で止める） |
 | `scripts/styles.py` | スタイル（standard・visual・カスタムの YAML） |
 | `templates/` | カスタムスタイル・カスタムレイアウトの雛形（週報の例） |
 | `scripts/layouts.py` | 持ち込みのレイアウト（`--layout`）を読む・ページの `_layout` を引く |
 | `scripts/compose.py`・`scripts/layout.py` | 16:9 にそろえる・帯の検査・確認用の合成 ／ 帯と部品の寸法 |
 | `scripts/pptx_out.py` | PPTX（全面の絵＋帯の部品＋ノート）と PDF |
-| `scripts/outputs.py` | `--format` の読み方・サムネイル（html-slide と同じファイル） |
+| `core/slidecore/` | 置き場・キャッシュ・Codex の呼び方・`--format`・OS の違い（3 つのスキルで共通の芯） |
 | `themes/` | 色（html-slide と同じ3つ。値がずれていないかはテストが見る） |
 | `tests/` | `run.sh`・`test_logic.py`・偽物の codex（`fake_codex.py`） |
 

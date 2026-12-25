@@ -147,15 +147,9 @@ class PromptTests(unittest.TestCase):
 
 class WorkspaceTests(unittest.TestCase):
     def test_area_name_matches_the_engine(self) -> None:
-        """区画の名前の付け方はエンジン（image-slide の cache.area_path）と同じでなければならない。"""
-        scripts = SKILLS_DIR / "image-slide" / "scripts"
-        sys.path.insert(0, str(scripts))
-        try:
-            spec = importlib.util.spec_from_file_location("engine_cache_for_test", scripts / "cache.py")
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-        finally:
-            sys.path.remove(str(scripts))
+        """区画の名前の付け方はエンジン（芯の cache.area_path）と同じでなければならない。"""
+        from quick_slide import oscompat  # noqa: F401 - 芯を import できるようにする
+        from slidecore import cache as mod
         tmp = temp_dir(self)
         for owner in (tmp / "decks" / "x" / "work", tmp / "a b" / "work"):
             self.assertEqual(W.pitch_area_for(owner, tmp / "cache" / "other-123456789abc"),

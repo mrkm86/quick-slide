@@ -24,9 +24,10 @@
 | パス | 中身 |
 |---|---|
 | `.claude-plugin/`・`.codex-plugin/`・`.agents/plugins/` | プラグインのマニフェスト（Claude Code と Codex） |
-| `skills/html-slide/` | エンジン: 編集できて動く PPTX |
-| `skills/image-slide/` | エンジン: 画像生成で1枚ずつ描く資料 |
-| `skills/html-slide-next/` | 試用中のエンジン: 1ページ1ファイルの自由な HTML から PDF・画像・1枚で完結する HTML を作る（サーバからは呼ばない。`docs/adr/` はスキルの中） |
+| `core/` | 3 つのスライドのスキルの**共通の芯**: `slidecore/`（Python。資料の読み込み・ブランドと色の導出・テイスト・絵の生成・検査・書き出し・置き場・OS の違い）、`web/`（ブラウザで動くもの。検査の本体 `check.js`）、テイスト・絵の辞書・共通の文書・検品の基準・受けた指摘（`docs/adr/0040-one-core-three-modes.md`） |
+| `skills/html-slide/` | 描き方: 1 ページ 1 ファイルの自由な HTML から PDF・画像・1 枚で完結する HTML |
+| `skills/image-slide/` | 描き方: 画像生成で 1 枚ずつ描く資料 |
+| `legacy/html-slide/`・`legacy/motion-slide/` | 前の版のエンジン（編集できて動く PPTX・場面が動く HTML 1 枚）。サーバがまだ呼ぶので残してある。新しい機能は足さない |
 | `skills/quick-slide/` | 会話の入口（原稿を整えて投入し、スライドの画面の URL を返す） |
 | `skills/illust/` | 挿絵を SVG で描いて確かめ、PNG にする（エンジンからは呼ばない。サーバが呼ぶ） |
 | `samples/` | 同梱の見本（モードごとに 1 冊。最初の起動で入る）。台本の正本は `samples/<見本>/script.json`、`built/` は `samples/build.py` が書く（手で直さない。`docs/adr/0007-bundled-samples.md`） |
@@ -37,17 +38,18 @@
 
 ## 2. エンジンの正本はここ
 
-- `skills/html-slide/` と `skills/image-slide/` が正本。ほかの環境からシンボリックリンクで使われていることがある
+- `core/`・`skills/html-slide/`・`skills/image-slide/` が正本。スキルのフォルダは、ほかの環境からシンボリックリンクで使われていることがある
 - そのため **このリポは普段 `main` を checkout したままにする。** 試しは `git worktree` で行う（ブランチを切り替えると、リンク越しに使っている側も変わる）
-- 2つのエンジンで同じ中身のファイル（`scripts/cache.py`・`places.py`・`outputs.py`）は、image-slide のテストがバイト単位で見比べる。片方を直したら両方に写す
-- `skills/html-slide-next/` も同じ写しを持つ（上の3つと `oscompat.py`・`browser.py`・`codex_run.py`。見比べるのは html-slide-next のテスト）。html-slide の側を直したら、ここにも写す
+- **同じ中身のプログラムを 2 か所に置かない。** 置き場・キャッシュ・Chrome の探し方・OS の違いなどは `core/slidecore/` の 1 本を読む（写しが出来たら `core/tests` が落ちる）
+- サーバがエンジンの場所を決めるのは `src/quick_slide/paths.py` の `engine_path` の 1 か所
 
 ## 3. テスト
 
 ```bash
 bash skills/image-slide/tests/run.sh   # 本物の Codex は呼ばない
-bash skills/html-slide/tests/run.sh
-bash skills/html-slide-next/tests/run.sh   # 1ページ1ファイルのエンジン（本物の Chrome で描いて測る）
+bash core/tests/run.sh                 # 芯と html-slide（本物の Chrome で描いて測る）
+bash legacy/html-slide/tests/run.sh    # 前の版（サーバが呼ぶ）
+bash legacy/motion-slide/tests/run.sh
 bash skills/illust/tests/run.sh
 bash tests/run.sh                      # サーバと画面（本物のヘッドレス Chrome で画面を開く試験を含む）
 QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh   # 上に加えて「配った機体」の通し（写しと空の HOME で導入から書き出しまで。puppeteer-core と Chrome を落とす）

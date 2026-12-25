@@ -23,7 +23,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from quick_slide.clock import Clock, FixedClock  # noqa: E402
-from quick_slide.paths import SKILLS_DIR, WEB_APP_DIR, DataRoot  # noqa: E402
+from quick_slide.paths import CORE_DIR, SKILLS_DIR, WEB_APP_DIR, DataRoot  # noqa: E402
 from quick_slide.server.app import SESSION_HEADER, QuickSlideServer  # noqa: E402
 from quick_slide.settings import Settings  # noqa: E402
 from quick_slide.store import Store  # noqa: E402
@@ -349,7 +349,7 @@ def fake_tools(testcase, *, mode: str = "ok", images: bool = True, skills_dir: P
     env = {
         "FAKE_WRITER_LOG": str(tmp / "writer-calls"), "FAKE_WRITER_MODE": mode, "FAKE_WRITER_IMAGES": "1" if images else "0",
         "FAKE_CODEX_LOG": str(tmp / "codex-calls"), "CODEX_HOME": str(fake_codex_home(tmp)),
-        "HTML_SLIDE_CODEX": runnable(SKILLS_DIR / "html-slide" / "tests" / "fake_codex.py"),
+        "HTML_SLIDE_CODEX": runnable(REPO / "legacy" / "html-slide" / "tests" / "fake_codex.py"),
         "IMAGE_SLIDE_CODEX": runnable(SKILLS_DIR / "image-slide" / "tests" / "fake_codex.py"),
         "HTML_SLIDE_CACHE": str(tmp / "html-slide-cache"), "IMAGE_SLIDE_CACHE": str(tmp / "image-slide-cache"),
         "MOTION_SLIDE_CACHE": str(tmp / "motion-slide-cache"),

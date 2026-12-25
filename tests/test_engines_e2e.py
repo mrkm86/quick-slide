@@ -13,7 +13,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import SKILLS_DIR, fake_tools, intake_payload, start_server, wait_until_idle, writer_calls
+from helpers import CORE_DIR, fake_tools, intake_payload, start_server, wait_until_idle, writer_calls
 
 from quick_slide.childenv import API_KEY_VARS
 from quick_slide.settings import Settings, WorkerSettings
@@ -26,7 +26,7 @@ def html_slide_ready() -> str | None:
     import subprocess
     import sys
 
-    r = subprocess.run([sys.executable, str(SKILLS_DIR / "html-slide" / "scripts" / "browser.py")], capture_output=True,
+    r = subprocess.run([sys.executable, str(CORE_DIR / "slidecore" / "browser.py")], capture_output=True,
                        text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}, timeout=60, encoding="utf-8")
     try:
         found = json.loads(r.stdout.strip().splitlines()[-1])

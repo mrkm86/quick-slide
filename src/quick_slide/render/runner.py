@@ -101,8 +101,8 @@ class Prerequisites:
 
 
 def _browser_probe(*, tools: Tools, home: Path, cwd: Path, stop: threading.Event | None = None) -> dict[str, Any] | None:
-    """html-slide の `browser.py`（Node・puppeteer-core・Chrome の在りかの探し方の正本）の答え。聞けなければ None。"""
-    probe = tools.skills_dir / "html-slide" / "scripts" / "browser.py"
+    """芯の `browser.py`（Node・puppeteer-core・Chrome の在りかの探し方の正本）の答え。聞けなければ None。"""
+    probe = tools.skills_dir.parent / "core" / "slidecore" / "browser.py"
     if not probe.is_file():
         return None
     r = run_process([tools.python, str(probe)], cwd=cwd, env=child_env(home=home, extra=tools.extra_env),

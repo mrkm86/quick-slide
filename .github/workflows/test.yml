@@ -30,7 +30,7 @@ on:
       - ".claude-plugin/plugin.json"
       - ".codex-plugin/plugin.json"
   # 手で起こすときは、回す 1 行を渡せる（Windows でだけ起きる失敗を、全部を回さずに確かめる。全部だと 20 分あまり）
-  #   gh workflow run test.yml --ref <ブランチ> -f only='python3 skills/html-slide/tests/test_outputs.py deck_formats'
+  #   gh workflow run test.yml --ref <ブランチ> -f only='python3 legacy/html-slide/tests/test_outputs.py deck_formats'
   workflow_dispatch:
     inputs:
       only:
@@ -126,13 +126,13 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
         run: bash skills/image-slide/tests/run.sh
 
-      - name: html-slide
+      - name: 前の html-slide
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/html-slide/tests/run.sh
+        run: bash legacy/html-slide/tests/run.sh
 
-      - name: html-slide-next
+      - name: 共通の芯と html-slide
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/html-slide-next/tests/run.sh
+        run: bash core/tests/run.sh
 
       - name: illust
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
@@ -140,7 +140,7 @@ jobs:
 
       - name: motion-slide
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/motion-slide/tests/run.sh
+        run: bash legacy/motion-slide/tests/run.sh
 
       - name: 指定した 1 行だけ
         if: ${{ steps.deps.outcome == 'success' && env.ONLY }}
