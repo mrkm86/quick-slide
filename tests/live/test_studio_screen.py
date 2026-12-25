@@ -90,6 +90,7 @@ class StudioScreenTest(StudioCase):
         by.press("頼む")
         self.said(page, "絵を描いた")
         self.assertEqual(page.eval("state.deck.pages.map((p) => p.mode).join()"), "image,html,html")
+        self.assertEqual(page.eval("[...document.querySelectorAll('#items textarea')].map((x) => x.id + '=' + x.value).join()"), "item-picture-1=窓口をひとつに")
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
         page.until("state.deck.page === 'cover'")
         by.press("次のページ")

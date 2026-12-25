@@ -30,6 +30,15 @@ SLOT = "page"
 SIMPLE = {"words", "scene", "layout"}
 
 
+def words_list(page, raw) -> list[str] | None:
+    """番号で呼べる、描く文字の並び（deck.json の draw.words。省いてあれば題）。型で書いた注文は、文字が中身の形に散らばっているので None。"""
+    raw = raw if isinstance(raw, dict) else {}
+    if "type" in raw:
+        return None
+    words = raw.get("words")
+    return [page.title] if words is None else [words] if isinstance(words, str) else [w for w in words if isinstance(w, str)] if isinstance(words, list) else []
+
+
 def spec_of(page, raw) -> dict:
     """`draw` を、台本の 1 枚（型とキー）にそろえる。誤りは ValueError。"""
     raw = {} if raw is None else raw
