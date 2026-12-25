@@ -12,6 +12,7 @@ from test_pictures import Studio, runnable
 from slidecore import deckio as D
 from slidecore import edit as E
 from slidecore import layers as L
+from slidecore import oscompat as OS
 from slidecore import phrases as P
 
 THREE = {"cover": '<section data-role="cover"><h1>窓口を、<br>ひとつにする</h1><p>来年度の案</p></section>',
@@ -127,6 +128,9 @@ def t_undo_stays_inside():
         (h / "note.json").write_text(json.dumps({"say": "x", "files": [{"file": name, "kept": kept}]}), encoding="utf-8")
         refused(E.undo, root)
         check(out.read_text(encoding="utf-8") == gen.read_text(encoding="utf-8") == "大事" and h.is_dir(), f"{name} に触った")
+    (h / "note.json").write_text(json.dumps({"say": "x", "files": [{"file": str(out), "kept": None}, {"file": "pages/fig.html", "kept": "0.txt"}]}), encoding="utf-8")
+    E.undo(root, force=True)
+    check(out.is_file() and (root / "pages" / "fig.html").read_text(encoding="utf-8") == "差し替え", "--force で、外に触ったか、中を戻さなかった")
     out.unlink()
     gen.unlink()
 
@@ -321,7 +325,7 @@ def t_phrases():
         check(got["pages"] == pages and (got["item"] or {}).get("id") == ident, f"{text}: {got}")
     for text, op in (("全体をピッチ向けに", {"do": "set", "key": "taste", "value": "pitch"}), ("2 番で", {"do": "pick", "no": 2}), ("二番がいい", {"do": "pick", "no": 2}), ("やっぱり元に戻して", {"do": "undo"}),
                      ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("4ページ目はいらない", {"do": "remove", "page": "x4"}), ("4枚目を丸ごと消して", {"do": "remove", "page": "x4"}), ("全体をもう少し落ち着いた感じにして", {"do": "set", "key": "taste", "value": "quiet"}),
-                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("このページの変更を元に戻して", None), ("2ページ目を元に戻して", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
+                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("このページの変更を元に戻して", None), ("2ページ目を元に戻して", None), ("最後を元に戻して", None), ("最後の直しを元に戻して", {"do": "undo"}), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
         check(P.as_op(text, d) == op, f"{text}: {P.as_op(text, d)}")
     try:
         P.where("9ページ目を直して", d)
@@ -350,6 +354,9 @@ def t_undo_picture():
     f.write_bytes(now)
     cli("undo", root, ok=0)
     check(f.read_bytes() == was, "絵が戻らない")
+    with (root / ".slide" / f"{f.stem}.lock").open("a+b") as turn:
+        check(OS.lock_nowait(turn.fileno()), "錠が残っている")
+        check("直している途中" in cli("revise", root, "--here", "--page", 1, "--note", "朝にする", ok=2)[2], "同じ絵を同時に直させた")
     cli("revise", root, "--here", "--page", 1, "--note", "夜にする", ok=4)
     cli("undo", root, ok=2)
 

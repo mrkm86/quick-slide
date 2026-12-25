@@ -42,6 +42,10 @@ WAIT = 60                       # ほかの直しが終わるのを待つ秒
 _LOCK, _HELD = threading.RLock(), {}
 
 
+class Outside(D.DeckError):
+    """控えの戻し先が、資料とその絵の置き場の外。"""
+
+
 @contextlib.contextmanager
 def alone(root: Path):
     """この資料の直しと控えを、1 つずつにする（同じプロセスの中でも、別のプロセスとも）。中でもう一度呼んでもよい。"""
@@ -120,7 +124,7 @@ def _target(root: Path, name: str) -> Path:
     to = root / name
     pictures = K.area_path(K.root("slide", PL.load_config("slide")), root)
     if not any(to.resolve().is_relative_to(d.resolve()) for d in (root, pictures)):
-        raise D.DeckError(f"控えの戻し先が、資料の外を指している: {name}")
+        raise Outside(f"控えの戻し先が、資料の外を指している: {name}（絵の置き場の設定を変えたのなら、「それでも戻して」（undo --force）で、資料の中の分だけを戻せる）")
     return to
 
 
@@ -149,9 +153,21 @@ def _keep(root: Path, files: list[Path], say: str, was: dict | None = None) -> P
     return to
 
 
-def _restore(root: Path, d: Path) -> dict:
+def _inside(root: Path, note: dict, skip: bool) -> list[tuple[dict, Path]]:
+    rows = []
+    for r in note["files"]:
+        try:
+            rows.append((r, _target(root, r["file"])))
+        except Outside:
+            if not skip:
+                raise
+    return rows
+
+
+def _restore(root: Path, d: Path, skip: bool = False) -> dict:
+    """控えの形に戻して、控えを消す。skip なら、資料の外を指すものには触らずに残りを戻す。"""
     note = _note(d)
-    rows = [(r, _target(root, r["file"])) for r in note["files"]]
+    rows = _inside(root, note, skip)
     if any(r["kept"] and Path(r["kept"]).name != r["kept"] for r, _ in rows):
         raise D.DeckError("控えの書き方がおかしいので、戻さない")
     for r, to in rows:
@@ -177,10 +193,10 @@ def undo(path, force: bool = False) -> str:
         if not got:
             raise D.DeckError("戻せる直しが無い")
         note = _note(got[-1])
-        later = [Path(r["file"]).name if Path(r["file"]).is_absolute() else r["file"] for r in note["files"] if "made" in r and _mark(_target(root, r["file"])) != r["made"]]
+        later = [Path(r["file"]).name if Path(r["file"]).is_absolute() else r["file"] for r, to in _inside(root, note, force) if "made" in r and _mark(to) != r["made"]]
         if later and not force:
             raise D.DeckError(f"「{note['say'][:60]}」のあとに、{'・'.join(later)} が別の手で書き換わっている。戻すとその分も消えるので、戻さなかった。それでもよければ「それでも戻して」（undo --force）")
-        return _restore(root, got[-1])["say"]
+        return _restore(root, got[-1], force)["say"]
 
 
 def last(root: Path) -> str:

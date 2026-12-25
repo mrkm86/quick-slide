@@ -136,7 +136,7 @@ def _whole(it: dict, text: str) -> bool:
     return False
 
 
-_PAGE = re.compile(r"\d+(?:ページ|枚|頁)|表紙|最後の(?:ページ|枚)|(?:この|その|今の|いまの)(?:ページ|枚|頁)")
+_PAGE = re.compile(r"\d+(?:ページ|枚|頁)|表紙|最後の(?:ページ|枚)|最後(?:を|は|も)?(?=元に|戻|取り消)|(?:この|その|今の|いまの)(?:ページ|枚|頁)")
 
 
 def undo_of_a_page(text: str) -> bool:

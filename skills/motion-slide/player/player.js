@@ -221,7 +221,12 @@
     chrome(); ring(e.detail); arm();
     if (parent && now() !== sent) { change(); if (sent === total - 1) post({ type: "end", total: total }); }
   });
-  document.addEventListener("qs:checking", arm);
+  var held = false;                                       // 検査のあいだは、曲も止める（終わったら、時刻表の位置から鳴らす）
+  document.addEventListener("qs:checking", function (e) {
+    if (e.detail) { held = playing && !!bgm && !bgm.paused; if (held) bgm.pause(); }
+    else if (held && playing) { held = false; bgm.currentTime = clock(); var r = bgm.play(); if (r && r.catch) r.catch(function () { /* 鳴らせなくても進める */ }); }
+    arm();
+  });
   addEventListener("keydown", function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(input|textarea|select)$/.test(e.target.localName || "")) return;
     var k = e.key.toLowerCase(), done = true;

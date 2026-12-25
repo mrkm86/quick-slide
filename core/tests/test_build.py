@@ -152,7 +152,7 @@ def t_open_brackets():
 
 def t_page_parts():
     """<section> の外の <style> は書いた順。選択の部品の印はページごと。SVG の動きは PDF でも最後の形。影の DOM は取り除いて誤り"""
-    pick = "<section><style>input[name='s']:checked{outline:1px solid} a[name=t]{top:0}</style><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
+    pick = "<section><style>input[name='s']:checked{outline:1px solid} a[name=t]{top:0} [name^=choi]{top:1px}</style><input name='choice'><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
     root = deck({"order": "<style>section{background:rgb(9,9,9)}</style><style>section{background:rgb(1,2,3)}</style><section><p>順番の文</p></section>",
                  "r1": pick, "r2": pick,
                  "smil": '<section><svg width="1600" height="700"><rect width="1600" height="700" fill="rgb(200,0,0)" opacity="0"><animate attributeName="opacity" from="0" to="1" dur="20s" fill="freeze"/></rect></svg></section>',
@@ -161,7 +161,7 @@ def t_page_parts():
     cli("build", root, "--out", out, "--format", "png,pdf", ok=None)
     t = (out / "deck.html").read_text(encoding="utf-8")
     check(t.index("rgb(9,9,9)") < t.index("rgb(1,2,3)"), "後ろの style が前に来た")
-    check('name="r1--s"' in t and 'name="r2--s"' in t and '[name="r2--s"]:checked' in t and "a[name=t]" in t, "選択の名前がページで分かれていない")
+    check('name="r1--s"' in t and 'name="r2--s"' in t and '[name="r2--s"]:checked' in t and "a[name=t]" in t and '[name^="r2--choi"]' in t, "選択の名前がページで分かれていない")
     check("隠れた字" not in t and "script" in rules(inspect(root, rc=2), "shadow"), "影の DOM を通した")
     raw = (out / "deck.pdf").read_bytes()
     import zlib
@@ -283,6 +283,19 @@ def t_outputs_keep_others():
         (out / "slides" / f"slide-{n:02d}.png").write_bytes(b"x")
     OUT.prune_pages(out / "slides", 99)
     check(sorted(p.name for p in (out / "slides").iterdir()) == ["mine.png", "slide-07.png", "slide-99.png"], "古い絵")
+
+
+def t_review_keeps_pages():
+    """review も、ページの正本がある所には書き出さない"""
+    root = deck({"a": "<section><h2>正本の見出しがある</h2></section>"})
+    (root / "out").mkdir()
+    (root / "pages" / "a.html").rename(root / "out" / "deck.html")
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    raw["pages"][0]["file"] = "out/deck.html"
+    (root / "deck.json").write_text(json.dumps(raw), encoding="utf-8")
+    was = (root / "out" / "deck.html").read_bytes()
+    cli("review", root, "--here", ok=2)
+    check((root / "out" / "deck.html").read_bytes() == was, "正本を消した")
 
 
 def t_review_keeps_others():

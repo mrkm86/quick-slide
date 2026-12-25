@@ -255,7 +255,7 @@ def cmd_review(a) -> int:
     def once() -> int:
         try:
             deck, taste = load(a)
-            return make(deck, taste, review_out(a), (), I.find(deck, taste), review=True)
+            return make(deck, taste, review_out(a, deck), (), I.find(deck, taste), review=True)
         except D.DeckError as e:
             err(f"NG: {e}")
             return 2
@@ -275,12 +275,11 @@ def cmd_review(a) -> int:
             return [root, *([] if t.is_relative_to(root) else [t]), *([pics] if pics.is_dir() else [])]
         except D.DeckError:
             return [root]
-    return V.watch(once, roots, review_out(a))
+    return V.watch(once, roots, review_out(a, D.Deck(root, {}, "", [])))      # 始めたときに資料が壊れていても見張る。書き込む前には once が確かめる
 
 
-def review_out(a) -> Path:
-    root = D.deck_file(a.deck).parent
-    return out_dir(a, D.Deck(root, {}, "", [])) if a.out else PL.default_out(SKILL, PL.load_config(SKILL), root) / "review"
+def review_out(a, deck: D.Deck) -> Path:
+    return out_dir(a, deck) if a.out else PL.default_out(SKILL, PL.load_config(SKILL), deck.root) / "review"
 
 
 def cmd_images(a) -> int:
@@ -312,12 +311,16 @@ def cmd_revise(a) -> int:
     slots = I.find(deck, taste)
     s = I.pick(deck, slots, a.page, a.slot)
     files = [Path(s["path"]), Path(s["path"]).with_suffix(".json")]
-    was = {f: f.read_bytes() if f.is_file() else None for f in files}
-    rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
-    if rc == 0:
-        if was[files[0]] is not None:                    # 描けてから控える（描いている間の、ほかの直しや undo と混ざらない。直せなければ何も残らない）
-            E.keep(deck.root, was, f"{s['no']} ページ目の絵を直した")
-        print(s["path"])
+    PL.work(deck.root).mkdir(parents=True, exist_ok=True)
+    with (PL.work(deck.root) / f"{files[0].stem}.lock").open("a+b") as turn:
+        if not OS.lock_nowait(turn.fileno()):            # 同じ絵を 2 つが同時に直すと、控えに残る「前の絵」が食い違う
+            raise D.DeckError("この絵は、いま別の頼みで直している途中。終わってから、もう一度頼む")
+        was = {f: f.read_bytes() if f.is_file() else None for f in files}
+        rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
+        if rc == 0:
+            if was[files[0]] is not None:                # 描けてから控える（描いている間の、ほかの直しや undo と混ざらない。直せなければ何も残らない）
+                E.keep(deck.root, was, f"{s['no']} ページ目の絵を直した")
+            print(s["path"])
     return rc
 
 
