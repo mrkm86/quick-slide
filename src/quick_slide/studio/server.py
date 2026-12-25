@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .desk import Busy, Desk
-from .engine import REPO, deckio, out_of
+from .engine import REPO, deckio, oscompat, out_of
 from .writer import WriterFailed
 
 WEB = REPO / "web" / "studio"
@@ -28,11 +28,15 @@ mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False
+    allow_reuse_address = oscompat.REUSE_ADDRESS        # 閉じた直後でも、同じ番号で開き直せる（ほかが使っている番号は取らない）
 
     def __init__(self, desk: Desk, port: int) -> None:
         self.desk = desk
         super().__init__(("127.0.0.1", port), Handler)
+
+    def server_bind(self) -> None:
+        oscompat.bind_exclusively(self.socket)
+        super().server_bind()
 
 
 class Handler(BaseHTTPRequestHandler):

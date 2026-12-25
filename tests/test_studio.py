@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import subprocess
@@ -25,6 +26,7 @@ from quick_slide.studio import make as M
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy
 from quick_slide.studio.engine import EngineFailed, deckio, edit
+from quick_slide.studio.server import serve
 from quick_slide.studio.writer import Writer, WriterFailed
 
 SHORT = "来月から始める"
@@ -417,7 +419,7 @@ class ReadingTests(StudioCase):
     def test_kinds(self) -> None:
         """資料を開いているときに、直しを「新しい 1 冊」と読み違えない。"""
         deck = deckio.load(make(self.work))
-        want = {"資料の最後にまとめのページを作って": "write", "この資料を短くして": "write", "読書会の資料を作って": "new", "新しい資料を 5 枚で": "new", "資料を 6 ページで作って": "new",
+        want = {"資料の最後にまとめのページを作って": "write", "この資料を短くして": "write", "読書会の資料を作って": "new", "新しい資料を 5 枚で": "new", "資料を 6 ページで作って": "new", "朝市を始める提案の資料を、出店する店の人向けに 5 ページで作って": "new", "この資料をもとに 1 枚作って": "write", "資料を見やすくして、まとめを作って": "write",
                 "スライドの 2 枚目を作り直して": "write", "3 ページ目": "go", "次": "go", "PDF にして": "export", "元に戻して": "undo", "2 番": "pick", "2 番の案にして": "pick", "止めて": "stop"}
         self.assertEqual({t: S.read(t, deck, "cover")["kind"] for t in want}, want)
         self.assertEqual(S.read("何でも", None, None)["kind"], "new")
@@ -446,6 +448,27 @@ class DoorTests(StudioCase):
         self.assertEqual(self.hit(url, "POST", "/api/say", "{")[0], 400)
         self.assertEqual(self.hit(url, "POST", "/api/say", say)[0], 200)
         self.assertTrue(self.idle(d, len(d.told) + 1)["told"][-1]["ok"])
+
+    def test_same_number_again(self) -> None:
+        """閉じてすぐ開き直しても、同じ番号（同じ URL）。ほかの画面が使っている番号は取らず、次へ移る。"""
+        d = self.desk()
+        first = serve(d, 0)
+        port = first.server_address[1]
+        t = threading.Thread(target=first.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        t.start()
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("GET", "/api/state")
+        c.getresponse().read()
+        first.shutdown()
+        first.server_close()                     # サーバの側から先に閉じる（口が TIME_WAIT で残る）
+        c.close()
+        t.join(10)
+        again = serve(d, port)
+        self.addCleanup(again.server_close)
+        self.assertEqual(again.server_address[1], port)
+        other = serve(d, port)
+        self.addCleanup(other.server_close)
+        self.assertNotEqual(other.server_address[1], port)
 
     def test_waiting_line(self) -> None:
         """変わったら、待っている口がすぐ返る。"""
