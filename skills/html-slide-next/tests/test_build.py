@@ -1,0 +1,155 @@
+"""組み立てと出力。"""
+import json
+import re
+import subprocess
+from pathlib import Path
+
+from common import EXAMPLE, SCRIPTS, SKILL, check, cli, deck, inspect, png, rules, tmp
+
+
+def t_shared_files():
+    """ほかのエンジンと同じ中身のファイルは、1 バイトも違わない"""
+    for n in ("cache", "places", "outputs", "oscompat", "browser", "codex_run"):
+        a, b = SCRIPTS / f"{n}.py", SKILL.parent / "html-slide" / "scripts" / f"{n}.py"
+        check(a.read_bytes() == b.read_bytes(), f"{n}.py が html-slide と違う（片方を直したら写す）")
+
+
+def t_example_three_tastes():
+    """見本の 5 ページが、3 つのテイストで rc=0・PDF は 5 ページ・文字が選べる・PPTX のノートに台本"""
+    from pptx import Presentation
+    for taste in ("quiet", "pitch", "paper"):
+        out = tmp()
+        cli("build", EXAMPLE, "--taste", taste, "--out", out, ok=0)
+        raw = (out / "deck.pdf").read_bytes()
+        n = len(re.findall(rb"/Type\s*/Page\b(?!s)", raw))
+        check(n == 5, f"{taste}: PDF が {n} ページ")
+        boxes = set(re.findall(rb"/MediaBox\s*\[([^\]]+)\]", raw))
+        check(all(abs(float(b.split()[2]) - 960) < 1 and abs(float(b.split()[3]) - 540) < 1 for b in boxes), f"用紙の大きさ: {boxes}")
+        check(b"/ToUnicode" in raw, "PDF の文字が選べない")
+        from PIL import Image
+        for i in range(1, 6):
+            with Image.open(out / "slides" / f"slide-{i:02d}.png") as im:
+                check(im.size == (1920, 1080), str(im.size))
+        prs = Presentation(str(out / "deck.pptx"))
+        check(len(prs.slides) == 5 and "11.5時間" in prs.slides[1].notes_slide.notes_text_frame.text, "ノート")
+        check((out / "thumbs.png").is_file() and (out / "inspect.md").is_file(), "一覧")
+
+
+def t_self_contained():
+    """deck.html は 1 枚で完結する（外の参照・file:・スクリプトの混入が無い・CSP つき）。絵は data URI"""
+    root = deck({"a": '<section><img src="assets/p.png" alt="" width="400"><p onclick="x()">本文の文</p><script>steal()</script><img src="https://example.com/x.png" alt=""></section>'})
+    png(root / "assets" / "p.png")
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=2)
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    check("data:image/png;base64," in t, "絵が埋め込まれていない")
+    for bad in ("example.com", "steal()", "onclick", "file:", str(root), "qs.invalid", "https://"):
+        check(bad not in t, f"{bad} が残っている")
+    check("default-src 'none'" in t and t.count("<script") == 1, "CSP か、スクリプトの数")
+    check((out / "slides" / "slide-01.png").is_file(), "誤りがあっても絵は出す")
+    check(not (out / "deck.pdf").exists() and not (out / "deck.pptx").exists(), "頼んでいない出力がある")
+
+
+def t_pages_do_not_mix():
+    """同じ id・クラス・動きの名前を使う 2 ページが混ざらない。閉じ忘れの CSS も外へ漏れない"""
+    page = '<section><style>.x{{color:{c}}} @keyframes k{{to{{opacity:1}}}} .x{{animation:k 1s}} {tail}</style><svg width="300" height="200"><defs><linearGradient id="g"><stop stop-color="{c}"/></linearGradient></defs><rect width="300" height="200" fill="url(#g)"/></svg><p class="x">このページの色の文</p></section>'
+    root = deck({"one": page.format(c="#b00020", tail="} } p{font-size:200px"), "two": page.format(c="#0050b0", tail="")})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=None)
+    from PIL import Image
+    px = []
+    for i in (1, 2):
+        with Image.open(out / "slides" / f"slide-{i:02d}.png") as im:
+            px.append(im.convert("RGB").getpixel((200, 150)))
+    check(px == [(0xb0, 0, 0x20), (0, 0x50, 0xb0)], f"グラデーションが混ざった: {px}")
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    check('id="one--g"' in t and 'id="two--g"' in t and "@keyframes two--k" in t, "id か動きの名前が分かれていない")
+
+
+def t_viewport_units():
+    """vw・vh は舞台の px に直す（画面の大きさで組みが変わらない）"""
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        f'import {{scopeCss,fixInline}} from {json.dumps((SCRIPTS / "cssfix.mjs").as_uri())};'
+                        'const c={ids:new Set(),prefix:"a--",onUrl:(u)=>null};'
+                        'console.log(JSON.stringify([scopeCss(".a{width:50vw;height:10dvh;--m:{x:1}}.b{content:\\"}\\"}","#p-a",c).css,fixInline("width:10vw;}body{color:red",c)]))'],
+                       capture_output=True, text=True, encoding="utf-8")
+    check(r.returncode == 0, r.stderr)
+    css, inline = json.loads(r.stdout)
+    check("width:960px" in css and "height:108px" in css and '"}"' in css, css)
+    check(inline.startswith("width:192px") and "body" not in inline, inline)
+
+
+def t_deck_errors():
+    """deck.json の誤り: 全体の誤りは rc=2、1 ページの誤りはそのページだけ札にして残りを描く"""
+    root = deck({"a": "<section><p>一枚目の文</p></section>", "b": "<section><p>二枚目の文</p></section>"})
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    raw["pages"][1]["file"] = "pages/none.html"
+    raw["pages"].append({"id": "a", "file": "../x.html", "title": "三枚目"})
+    (root / "deck.json").write_text(json.dumps(raw), encoding="utf-8")
+    rep = inspect(root, rc=2)
+    check([bool([f for f in p["findings"] if f["level"] == "error"]) for p in rep["pages"]] == [False, True, True], str(rep["pages"]))
+    check("page-file" in rules(rep, "b"), "ファイルが無い")
+    for wrong in ({"title": ""}, {"taste": "no-such"}, {"pagess": []}, {"pages": []}, {"brand": {"primary": "blue"}}, {"logo": "none.png"}, {"logo_position": "middle"}):
+        r2 = deck({"a": "<section><p>文</p></section>"}, **wrong)
+        rc, _, e = cli("check", r2, "--out", tmp())
+        check(rc == 2 and e.startswith("NG: "), f"{wrong}: rc={rc} {e}")
+    cli("check", root / "none", ok=2)
+    cli("build", root, "--out", root, ok=2)
+    cli("build", root, "--format", "docx", ok=2)
+
+
+def t_rc4_without_browser():
+    """Chrome が無ければ rc=4・前の出力に触らない"""
+    out = tmp()
+    (out / "deck.html").write_text("前の回", encoding="utf-8")
+    rc, _, e = cli("build", EXAMPLE, "--out", out, env={"HTML_SLIDE_CHROME": str(out / "none")})
+    check(rc == 4 and "Chrome" in e, f"rc={rc} {e}")
+    check((out / "deck.html").read_text(encoding="utf-8") == "前の回", "前の出力を消した")
+
+
+def t_chrome_parts():
+    """枠: フッタとページ番号は濃いページで明るい色に・data-chrome=none で消える・ロゴは空いた角へ・読めなければ白いロゴ・透かし"""
+    root = deck({"light": "<section><p>白い地のページ</p></section>",
+                 "dark": '<section style="background:var(--ink)"><p style="color:var(--bg)">濃い地のページ</p></section>',
+                 "busy": '<section><p style="position:absolute;right:130px;top:1005px">右下に文がある</p></section>',
+                 "none": '<section data-chrome="none"><p>枠の無いページ</p></section>'},
+                logo="assets/logo.png", logo_white="assets/white.png", watermark="社外秘")
+    from PIL import Image, ImageDraw
+    for n, c in (("logo", (20, 20, 60, 255)), ("white", (255, 255, 255, 255))):
+        im = Image.new("RGBA", (300, 60), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse([0, 0, 299, 59], fill=c)
+        im.save(root / "assets" / f"{n}.png")
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png")
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    pages = t.split('<div class="qs-page"')[1:]
+    check([p.count("qs-logo") for p in pages] == [1, 1, 1, 0], "ロゴの数")
+    check([p.count('class="qs-foot') for p in pages] == [1, 1, 1, 0] and all("社外秘" in p for p in pages), "フッタか透かし")
+    src = [re.search(r'qs-logo"[^>]*src="([^"]+)"', p) for p in pages[:3]]
+    check(src[0].group(1) != src[1].group(1), "濃い地で白いロゴになっていない")
+    left = [int(re.search(r'qs-logo"[^>]*style="left:(\d+)', p).group(1)) for p in pages[:3]]
+    check(left[0] > 1500 and left[2] < 200, f"ロゴの場所: {left}")
+    rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    check(not rules(rep, "light") and not rules(rep, "dark") and not rules(rep, "none"), str(rep["pages"]))
+
+
+def t_new():
+    """new は雛形を作り、そのまま check が通る。もうある資料は上書きしない"""
+    d = tmp() / "deck"
+    cli("new", d, "--title", "新しい題", "--taste", "paper", ok=0)
+    inspect(d, rc=0)
+    cli("new", d, ok=2)
+
+
+def t_player():
+    """deck.html の再生: → でページ送り・data-step は 1 つずつ・← で戻る・?print で全ページ"""
+    root = deck({"a": '<section><p>最初から出ている文</p><p data-step="1">一つめ</p><p data-step="2">二つめ</p></section>', "b": "<section><p>次のページの文</p></section>"})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=0)
+    js = Path(__file__).with_name("player_probe.mjs")
+    r = subprocess.run(["node", str(js), str(out / "deck.html")], capture_output=True, text=True, encoding="utf-8")
+    check(r.returncode == 0, r.stderr)
+    got = json.loads(r.stdout)
+    check(got["seq"] == ["a0", "a1", "a2", "b0", "a2", "a1"], str(got))
+    check(got["print"] == 2 and got["scale"] == 0.5, str(got))
+

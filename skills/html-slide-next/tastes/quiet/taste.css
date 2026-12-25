@@ -1,0 +1,19 @@
+/* quiet: 白地に濃紺。落ち着いた報告向け。方針は taste.md */
+:root{
+  /* 色（役割で名付ける） */
+  --bg:#ffffff; --ink:#14213d; --sub:#566079; --surface:#eef1f6;
+  --key:#1c4fd6; --on-key:#ffffff; --accent:#b4480f;
+  --rule-color:#14213d; --hair-color:#c9ced9; --texture:none;
+  /* 字体 */
+  --font-head:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-num:"Helvetica Neue","Arial","Noto Sans JP",sans-serif;
+  --weight-head:700; --weight-num:400; --track-head:0em; --leading:1.65;
+  /* 字の段（1920×1080 の px） */
+  --t-giant:300px; --t-cover:108px; --t-figure:80px; --t-head:58px; --t-lead:36px; --t-body:28px; --t-note:20px;
+  /* 余白の段 */
+  --pad-x:120px; --pad-top:84px; --pad-bottom:96px; --gap:80px;
+  --space-1:8px; --space-2:20px; --space-3:40px; --space-4:72px;
+  /* 罫・角・図の線 */
+  --rule:3px; --hair:1px; --radius:0px; --line:3px; --line-strong:8px;
+}

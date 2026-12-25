@@ -1,0 +1,42 @@
+<section>
+  <style>
+    .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr calc(var(--t-figure) * 5.2); column-gap: var(--gap); margin-top: var(--space-3); }
+    .chart { display: grid; grid-template-columns: 1fr 250px; grid-template-rows: 1fr auto auto; min-height: 0; }
+    .plot { position: relative; }
+    .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .v { position: absolute; transform: translate(-50%, 0); font-family: var(--font-num); font-size: var(--t-lead); line-height: 1; }
+    .key { color: var(--key); font-weight: 700; }
+    .names { position: relative; }
+    .names p { position: absolute; left: 24px; line-height: 1.35; white-space: nowrap; }
+    .x { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; color: var(--sub); border-top: var(--hair) solid var(--rule-color); padding-top: 10px; }
+    .side { align-self: center; border-top: var(--rule) solid var(--key); padding-top: var(--space-2); }
+    .big { font-family: var(--font-num); font-weight: var(--weight-num); font-size: calc(var(--t-figure) * 1.9); line-height: 1; letter-spacing: -.03em; white-space: nowrap; margin-left: -.04em; }
+    .side p { font-size: var(--t-lead); line-height: 1.5; margin-top: var(--space-2); }
+    .note { grid-column: 1 / -1; margin-top: var(--space-2); }
+  </style>
+  <h2>先に試したチームは、4週で会議の時間が半分以下になった</h2>
+  <div class="body">
+    <div class="chart">
+      <!-- 縦は 0〜8 時間を 0〜800 に、横は 5 つの列のまん中（100・300・500・700・900）に置く -->
+      <div class="plot">
+        <svg viewBox="0 0 1000 800" preserveAspectRatio="none" aria-hidden="true">
+          <g fill="none" vector-effect="non-scaling-stroke">
+            <polyline points="100,180 300,170 500,190 700,180 900,170" stroke="var(--sub)" stroke-width="var(--line)" stroke-dasharray="14 10" vector-effect="non-scaling-stroke" />
+            <polyline points="100,200 300,340 500,410 700,490 900,520" stroke="var(--key)" stroke-width="var(--line-strong)" vector-effect="non-scaling-stroke" />
+          </g>
+        </svg>
+        <span class="v key" style="left:10%;top:31%">6.0</span>
+        <span class="v key" style="left:30%;top:48%">4.6</span>
+        <span class="v key" style="left:50%;top:57%">3.9</span>
+        <span class="v key" style="left:70%;top:67%">3.1</span>
+        <span class="v key" style="left:90%;top:71%">2.8</span>
+        <span class="v" style="left:10%;top:13%">6.2</span>
+        <span class="v" style="left:90%;top:12%">6.3</span>
+      </div>
+      <div class="names"><p style="top:16%">同じ部の<br>ほかのチーム（18人）</p><p class="key" style="top:59%">先行チーム（6人）</p></div>
+      <div class="x"><span>試行前</span><span>1週目</span><span>2週目</span><span>3週目</span><span>4週目</span></div>
+      <small class="note">1人あたり週の会議時間（単位は時間。縦の軸は0から。予定表から集計・架空の数値）</small>
+    </div>
+    <div class="side"><div class="big">−53%</div><p>先行チームは<br>6.0時間から2.8時間に</p></div>
+  </div>
+</section>

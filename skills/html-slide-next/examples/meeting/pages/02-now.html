@@ -1,0 +1,39 @@
+<section>
+  <style>
+    h2 { border-bottom: var(--rule) solid var(--rule-color); padding-bottom: var(--space-2); }
+    .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; column-gap: var(--gap); padding-top: var(--space-3); }
+    /* 週40時間を 40 マスで。塗った面積が会議 */
+    .week { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; align-content: start; }
+    .week i { aspect-ratio: 1.18; background: var(--surface); }
+    .week i:nth-child(-n+11) { background: var(--key); }
+    .week i:nth-child(12) { background: linear-gradient(90deg, var(--key) 50%, var(--surface) 50%); }
+    .cap { margin-top: var(--space-2); }
+    .figure { font-family: var(--font-num); font-weight: var(--weight-num); font-size: calc(var(--t-giant) * .86); line-height: .9; letter-spacing: -.04em; color: var(--key); white-space: nowrap; }
+    .unit { font-size: var(--t-lead); margin-top: var(--space-2); }
+    dl { margin-top: var(--space-3); }
+    dl div { display: grid; grid-template-columns: calc(var(--t-figure) * 2.5) 1fr; align-items: center; border-top: var(--hair) solid var(--hair-color); padding: 14px 0; }
+    dt { font-family: var(--font-num); font-weight: var(--weight-num); font-size: var(--t-figure); line-height: 1.1; }
+    dd { line-height: 1.45; }
+  </style>
+  <h2>社員は週に11.5時間を会議に使っている</h2>
+  <div class="body">
+    <div>
+      <div class="week" role="img" aria-label="週40時間のうち11.5時間が会議">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <p class="cap"><small>1マス＝1時間。勤務時間（週40時間）のうち、塗った所が会議<br>出典: 社内アンケート（架空・全社員から回答240人・2026年9月）</small></p>
+    </div>
+    <div>
+      <div class="figure">11.5</div>
+      <p class="unit">時間／週　1人あたりの会議時間（全社の平均）</p>
+      <dl>
+        <div><dt>29%</dt><dd>勤務時間（週40時間）のうち<br>会議の割合</dd></div>
+        <div><dt>62%</dt><dd>回答者が先月出た会議のうち<br>「出なくてもよかった」もの</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
