@@ -39,7 +39,7 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
             screens = len(r.get("steps", [])) + 1
             if p.staged and len(p.talks) != screens and (p.talks or screens > 1):
                 fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {screens} 段（最初の画面＋data-step の {screens - 1} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
-        pages.append({"no": p.no, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars")})
+        pages.append({"no": p.no, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})
     doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
         generic = {"serif", "sans-serif", "monospace", "system-ui"}
@@ -78,6 +78,8 @@ def markdown(rep: dict, outputs: dict | None = None) -> str:
     for p in rep["pages"]:
         L += [f"## {p['no']}枚目 — {p['title'] or '（題なし）'}（{p['id']}）", ""]
         L += [f"- **{LEVEL[f['level']]}** {line(f)}" for f in p["findings"]] or ["- 問題なし"]
+        L += ["", "画面の文字:", "", *(f"- {t}" for t in p["said"])] if p["said"] else []
+        L += ["", f"話す台本（画面の段 {len(p['steps']) + 1}）:", "", *(f"{i}. {t or '（語らない）'}" for i, t in enumerate(p["talk"]))] if p["talk"] else []
         L.append("")
     return "\n".join(L)
 

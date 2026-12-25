@@ -362,10 +362,14 @@ function measure(L) {
   htmlEls.filter(painted).map(rectOf).forEach((b) => { if (b[2] >= 60 && b[3] >= 60 && b[2] * b[3] < 1920 * 1080 * 0.8) put(b, 4); });
   const heads = [...section.querySelectorAll("h1,h2")].filter(visible).map((e) => e.textContent.replace(/\s+/g, "").trim()).filter(Boolean);
 
+  // 画面の文字（検品用の写し）。段落やラベルごとに、出てくる順
+  function blockTexts() { const by = new Map(); for (const r of own) by.set(r.block, (by.get(r.block) || "") + r.text); return [...by.values()].map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean); }
+
   // 実際に使った字体（代わりの字体になったかは CDP で見る）
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
   return {
     findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"),
+    said: blockTexts(),
     steps: [...new Set([...section.querySelectorAll("[data-step]")].map((e) => parseInt(e.getAttribute("data-step"), 10)).filter((v) => v > 0))].sort((a, b) => a - b),
     runs: runs.map((r) => ({ label: label(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
   };
@@ -515,13 +519,35 @@ function whole(pages) {
 // --- 開いた画面の上で ---------------------------------------------------------------------------
 /** 今出ているページを画素にする。文書の <style> と一緒に SVG へ入れ、画像として描く（data: だけなので外へ出ない）。 */
 function snap() {
-  const page = document.querySelector(".qs-page.qs-on").cloneNode(true), style = document.createElement("style"), stage = document.createElement("div");
+  const live = document.querySelector(".qs-page.qs-on"), page = live.cloneNode(true), style = document.createElement("style"), stage = document.createElement("div");
   style.textContent = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n")
     + "\n#qs-stage{position:static!important;transform:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;animation-fill-mode:both!important;transition:none!important}";
+  freeze(live, page);
   stage.id = "qs-stage";
   stage.lang = document.documentElement.lang || "ja";            // 言葉の区切りの折り返しは、言語で変わる
   stage.append(style, page);
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><foreignObject width="1920" height="1080">${new XMLSerializer().serializeToString(stage)}</foreignObject></svg>`);
+}
+/** SVG の動き（SMIL）は、写しの中では始めの形に戻る。いまの値を写しに書き込んで、動きを外す。 */
+function freeze(live, copy) {
+  const from = [...live.querySelectorAll("*")], to = [...copy.querySelectorAll("*")], at = new Map(from.map((e, i) => [e, to[i]]));
+  for (const a of from) {
+    if (!/^(animate|animatetransform|animatemotion|set)$/i.test(a.localName)) continue;
+    const el = a.targetElement, out = at.get(el), name = a.getAttribute("attributeName");
+    at.get(a).remove();
+    if (!out) continue;
+    if (/^animate(transform|motion)$/i.test(a.localName)) {
+      const up = el.parentNode.getScreenCTM?.(), own = el.getScreenCTM?.();
+      if (up && own) { const m = up.inverse().multiply(own); out.setAttribute("transform", `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`); out.style.removeProperty("transform"); }
+      continue;
+    }
+    const css = getComputedStyle(el).getPropertyValue(name), v = el[name]?.animVal;
+    if (el.animatedPoints && name === "points") out.setAttribute(name, [...el.animatedPoints].map((p) => `${p.x},${p.y}`).join(" "));
+    else if (v?.valueAsString !== undefined) { out.setAttribute(name, v.valueAsString); if (css) out.style.setProperty(name, css); }
+    else if (v?.length && v[0]?.valueAsString !== undefined) out.setAttribute(name, [...v].map((x) => x.valueAsString).join(" "));
+    else if (css) out.style.setProperty(name, css);
+    else if (v !== undefined && typeof v !== "object") out.setAttribute(name, v);
+  }
 }
 const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
 let busy = false;
@@ -534,7 +560,14 @@ async function run() {
   try { own = JSON.parse(stage.getAttribute("data-limits") || "{}"); } catch { /* 書き方が違えば既定のまま */ }
   const L = { ...LIMITS, ...own }, never = stage.getAttribute("data-never") || null;
   const on = all.map((p) => p.classList.contains("qs-on")), wait = [...document.querySelectorAll(".qs-wait")], notes = [];
+  // 終わったら元に戻すもの: 印刷用の並び・スクロール・SVG の動きの時刻。測っているあいだは、ページ送りを受け付けない
+  const print = root.classList.contains("qs-print"), scroll = [scrollX, scrollY], moves = [...document.querySelectorAll("svg")].filter((s) => !s.ownerSVGElement).map((s) => [s, s.getCurrentTime(), s.animationsPaused()]);
+  let hash = false;
+  const hold = (e) => { e.stopImmediatePropagation(); if (e.type === "hashchange") hash = true; else if (e.type === "click" || !(e.ctrlKey || e.metaKey || e.altKey)) e.preventDefault(); };
+  const HELD = ["keydown", "click", "hashchange"];
+  HELD.forEach((k) => addEventListener(k, hold, true));
   busy = true;
+  root.classList.remove("qs-print");
   root.classList.add("qs-checking");
   const css = document.createElement("style");
   css.textContent = ".qs-checking #qs-stage{left:0!important;top:0!important;transform:none!important}.qs-checking .qs-check{display:none!important}";
@@ -551,6 +584,7 @@ async function run() {
       pages.push(row);
       if (!p.querySelector(":scope > section")) { row.findings.push({ level: "error", rule: "page-root", target: "", detail: "ページのいちばん外に <section> が無い", fix: "中身を 1 つの <section> で包む", rect: null, px: null }); continue; }
       for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+      for (const [s] of moves) if (p.contains(s)) { s.setCurrentTime(1e4); s.pauseAnimations(); }
       await frame();
       const m = measure(L);
       let px = { hidden: [], contrast: [], crossings: [], flood: 0 };
@@ -568,11 +602,18 @@ async function run() {
     }
     whole(pages);
   } finally {
+    all.forEach((p) => p.classList.remove("qs-on"));
+    void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは初めから始まり直す
     all.forEach((p, i) => p.classList.toggle("qs-on", on[i]));
     wait.forEach((e) => e.classList.add("qs-wait"));
+    for (const [s, t, paused] of moves) { s.setCurrentTime(t); if (!paused) s.unpauseAnimations(); }
     css.remove();
     root.classList.remove("qs-checking");
+    root.classList.toggle("qs-print", print);
+    scrollTo(...scroll);
     busy = false;
+    HELD.forEach((k) => removeEventListener(k, hold, true));
+    if (hash) dispatchEvent(new Event("hashchange"));
   }
   const rank = { error: 0, warn: 1, info: 2 }, n = (lv) => pages.reduce((s, p) => s + p.findings.filter((f) => f.level === lv).length, 0);
   pages.forEach((p) => { delete p.cells; p.findings.sort((a, b) => rank[a.level] - rank[b.level]); });
@@ -599,7 +640,7 @@ async function show() {
   const make = (tag, cls, said) => { const e = document.createElement(tag); if (cls) e.className = cls; if (said !== undefined) e.textContent = said; return e; };
   panel = make("aside", "qs-check");
   const css = make("style");
-  css.textContent = `.qs-check-on #qs-stage{left:calc((100vw - 380px)/2)!important;transform:translate(-50%,-50%) scale(calc(var(--qs-k,1)*var(--qs-check-k,1)))!important}
+  css.textContent = `.qs-check-on:not(.qs-print) #qs-stage{left:calc((100vw - 380px)/2)!important;transform:translate(-50%,-50%) scale(calc(var(--qs-k,1)*var(--qs-check-k,1)))!important}
 .qs-check-marks{position:absolute;inset:0;pointer-events:none;z-index:9}.qs-check-marks i{position:absolute;border:4px dashed #b26a00;border-radius:4px}.qs-check-marks i.error{border:5px solid #d0202e}
 aside.qs-check{position:fixed;right:0;top:0;bottom:0;width:380px;box-sizing:border-box;overflow:auto;padding:16px;background:#fff;color:#1d2430;font:13px/1.6 system-ui,sans-serif;border-left:1px solid #c5cad3}
 aside.qs-check *{box-sizing:border-box}aside.qs-check h2{font-size:15px;margin:0 0 8px}aside.qs-check h3{font-size:13px;margin:16px 0 4px;padding-top:8px;border-top:1px solid #dfe3ea}
@@ -617,7 +658,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
     for (const f of p.findings) {
       const b = make("button", `row ${f.level}`, `${f.target ? `${f.target}: ` : ""}${f.detail}`);
       if (f.fix) b.append(make("small", "", `→ ${f.fix}`));
-      b.addEventListener("click", () => { location.hash = `#${i + 1}`; });
+      b.addEventListener("click", () => { if (document.documentElement.classList.contains("qs-print")) all[i].scrollIntoView(); else location.hash = `#${i + 1}`; });
       panel.append(b);
     }
   });

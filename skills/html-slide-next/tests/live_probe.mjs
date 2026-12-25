@@ -31,6 +31,25 @@ await new Promise((ok) => setTimeout(ok, 100));
 out.moved = await p.evaluate(() => document.querySelector(".qs-page.qs-on").dataset.id);
 await p.keyboard.down("Shift"); await p.keyboard.press("C"); await p.keyboard.up("Shift");
 out.closed = await p.evaluate(() => !document.querySelector("aside.qs-check, .qs-check-marks"));
+// 検査のあとは、動き・ページ・並び・スクロールが元に戻る。検査中のページ送りは受け付けない
+p = await open();
+await p.goto(u + "#check");
+await p.waitForSelector("aside.qs-check");
+out.hash = await p.evaluate(() => { QSCheck.hide(); return location.hash; });
+out.held = await p.evaluate(async () => {
+  const wait = QSCheck.run();
+  dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+  await wait;
+  const a = document.querySelector(".qs-page.qs-on").dataset.id;
+  dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+  const last = document.querySelector(".qs-page.qs-on");
+  await QSCheck.run();
+  await new Promise((ok) => setTimeout(ok, 100));
+  return { a, b: last.dataset.id, last: last.classList.contains("qs-on"), css: last.getAnimations({ subtree: true }).map((x) => x.playState), svg: [...last.querySelectorAll("svg")].map((s) => !s.animationsPaused() && s.getCurrentTime() < 1000) };
+});
+p = await open();
+await p.goto(u + "?print");
+out.print = await p.evaluate(async () => { scrollTo(0, 1500); const y = scrollY, rep = await QSCheck.run(); return { rep, back: scrollY === y && y > 0 && document.documentElement.classList.contains("qs-print") }; });
 // サンドボックスの枠の中
 p = await open();
 await p.setContent('<iframe sandbox="allow-scripts" style="width:900px;height:500px"></iframe>');

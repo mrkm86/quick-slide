@@ -28,7 +28,8 @@
   function print(on) { root.classList.toggle("qs-print", on); if (on) document.querySelectorAll(".qs-wait").forEach(function (e) { e.classList.remove("qs-wait"); }); else draw(); }
   if (!pages.length) return;
   if (q.has("print")) { print(true); return; }
-  fit(); go(fromHash() || 0);
+  fit();
+  if (location.hash === "#check") draw(); else go(fromHash() || 0);      // #check は検査（check.js）の合図。書き換えない
   addEventListener("resize", fit);
   addEventListener("hashchange", function () { var k = fromHash(); if (k !== null && k !== at) go(k); });
   addEventListener("beforeprint", function () { print(true); });

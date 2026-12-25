@@ -292,7 +292,7 @@ try {
       await view.evaluate(() => QSCheck.restoreText());
       const px = await tool.evaluate((q) => QSCheck.pixels(q), { a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: job.limits, never: job.taste.never_flood });
       rp.findings.push(...(await tool.evaluate((m, px) => QSCheck.judge(m, px), { ...m, runs: m.runs.map((r) => ({ ...r, chars: null })) }, px)));
-      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps });
+      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, steps: m.steps, said: m.said });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
       for (let r = 0; r < m.runs.length; r++) {

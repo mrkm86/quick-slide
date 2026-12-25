@@ -38,11 +38,27 @@ def t_live_same():
     want = found(json.loads((out / "inspect.json").read_text(encoding="utf-8")))
     got = probe(out / "deck.html", out / "live.png")
     check({r[0] for p in want.values() for r in p} >= {"stage-overflow", "small-text", "low-contrast", "figure-overlap", "text-overlap", "hidden-text", "part-overlap", "same-boxes"}, str(want))
-    for name in ("rep", "boxed"):
+    got["paper"] = got["print"]["rep"]
+    for name in ("rep", "boxed", "paper"):
         have = found(got[name])
         check(have == want and got[name]["notes"] == [], "\n".join(f"{k}: 手元 {want[k]} ／ {name} {have[k]}" for k in want if want[k] != have[k]) + str(got[name]["notes"]))
     check(got["asked"] == [] and got["quiet"] and got["back"] == "small1", str({k: got[k] for k in ("asked", "quiet", "back")}))
     check(got["rows"] == sum(map(len, want.values())) + sum(f["level"] == "info" for p in got["rep"]["pages"] for f in p["findings"]) and got["marks"] > 0 and got["moved"] == "cards" and got["closed"], str({k: got[k] for k in ("rows", "marks", "moved", "closed")}))
+
+
+def t_live_restore():
+    """動きのあるページも手元と同じ最終の形で測り、終わったら動きを元に戻す。検査中のページ送りは受け付けない。#check でも開く"""
+    root, out = deck({"first": "<section><h2>はじめのページがある</h2></section>", "move": """<section><h2>動く図がある</h2>
+<style>@keyframes go{to{opacity:.6}} .p{width:80px;height:80px;background:var(--key);animation:go 1s infinite alternate}</style><div class="p"></div>
+<svg width="1200" height="400" viewBox="0 0 1200 400"><text x="40" y="112" font-size="40">線が来る字</text><text x="40" y="312" font-size="40">線が去る字</text>
+<line x1="0" x2="900" y1="20" y2="20" stroke="var(--ink)" stroke-width="6"><animate attributeName="y1" to="100" dur="2s" fill="freeze"/><animate attributeName="y2" to="100" dur="2s" fill="freeze"/></line>
+<line x1="0" x2="900" y1="300" y2="300" stroke="var(--ink)" stroke-width="6"><animateTransform attributeName="transform" type="translate" to="0 80" dur="2s" fill="freeze"/></line></svg></section>"""}), tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=2)
+    want = found(json.loads((out / "inspect.json").read_text(encoding="utf-8")))
+    got = probe(out / "deck.html", out / "live.png")
+    check([r[0] for r in want["move"]] == ["figure-overlap"], str(want))
+    check(found(got["rep"]) == want == found(got["print"]["rep"]), str(found(got["rep"])) + str(want))
+    check(got["held"] == {"a": "first", "b": "move", "last": True, "css": ["running"], "svg": [True]} and got["hash"] == "#check" and got["print"]["back"], str({k: got[k] for k in ("held", "hash")}) + str(got["print"]["back"]))
 
 
 def t_live_clean():
