@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
+import re
 import shutil
 import sys
 import time
@@ -264,7 +266,7 @@ def cmd_new(a) -> int:
     (root / "assets").mkdir(exist_ok=True)
     page = root / "pages" / "01-cover.html"
     if not page.exists():
-        page.write_text(STARTER["cover"], encoding="utf-8")
+        page.write_text(re.sub(r"(<h1[^>]*>).*?(</h1>)", lambda m: m[1] + html.escape(a.title) + m[2], STARTER["cover"], flags=re.S) if a.title else STARTER["cover"], encoding="utf-8")
     raw = {"title": a.title or "資料の題", "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
            "pages": [{"id": "cover", "file": "pages/01-cover.html", "title": a.title or "資料の題", "talk": ""}]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

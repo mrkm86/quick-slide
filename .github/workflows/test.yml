@@ -130,6 +130,10 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
         run: bash skills/html-slide/tests/run.sh
 
+      - name: html-slide-next
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash skills/html-slide-next/tests/run.sh
+
       - name: illust
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
         run: bash skills/illust/tests/run.sh

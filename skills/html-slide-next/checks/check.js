@@ -364,8 +364,8 @@ function measure(L) {
 
   // 画面の文字（検品用の写し）。段落やラベルごとに、出てくる順
   function blockTexts() {
-    const by = new Map(own.map((r) => [r.block, ""])), w = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) { const el = n.parentElement; if (/^(style|script|template)$/.test(el.localName)) continue; const b = blockOf(el); if (by.has(b) && visible(el)) by.set(b, by.get(b) + n.data); }      // 飾りをまたぐ空白も残す
+    const by = new Map(own.map((r) => [r.block, ""])), w = document.createTreeWalker(section, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) { if (n.nodeType === 1) { if (n.localName === "br") { const b = blockOf(n.parentElement); if (by.has(b)) by.set(b, by.get(b) + " "); } continue; } const el = n.parentElement; if (/^(style|script|template)$/.test(el.localName)) continue; const b = blockOf(el); if (by.has(b) && visible(el)) by.set(b, by.get(b) + n.data); }      // 飾りをまたぐ空白も残す
     return [...by.values()].map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
   }
 
