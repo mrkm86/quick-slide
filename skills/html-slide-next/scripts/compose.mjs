@@ -4,7 +4,7 @@
 // 2 回呼ぶ: 1 回目は map 無しで参照の一覧を集め（refs）、2 回目は Node が読んだ data URI の対応（map）で書き換える。
 // DOMParser で読むので、スクリプトは動かず、何も読みに行かない。
 export function composeInPage({ page, map, gen }) {
-  const { scopeCss, fixInline, fixValue, tokenize } = window.CSSFIX;
+  const { scopeCss, collectNames, fixInline, fixValue, tokenize } = window.CSSFIX;
   const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink";
   const findings = [], refs = new Set(), literals = [], slots = [];
   const bad = (rule, target, detail, fix) => findings.push({ level: "error", rule, target, detail, fix });
@@ -68,9 +68,12 @@ export function composeInPage({ page, map, gen }) {
   // --- id をページごとに分ける ---
   const prefix = `${page.id}--`;
   const all = [section, ...section.querySelectorAll("*")];
-  const ids = new Set(all.map((e) => e.id).filter(Boolean));
-  const ctx = { ids, prefix, onUrl: null, onDecl: null };
-  const fixId = (v) => v.split(/\s+/).map((x) => (ids.has(x) ? prefix + x : x)).join(" ");
+  const ids = new Map(all.map((e) => e.id).filter(Boolean).map((x) => [x, prefix + x]));
+  if (section.id) ids.set(section.id, `p-${page.id}`);        // 一番外の id は舞台用の id になる
+  const names = { frames: new Set(), fonts: new Set(), props: new Set() };
+  section.querySelectorAll("style").forEach((s) => collectNames(s.textContent, names));
+  const ctx = { ids, names, prefix, onUrl: null, onDecl: null };
+  const fixId = (v) => v.split(/\s+/).map((x) => ids.get(x) || x).join(" ");
 
   // --- テイストの変数から来ていない値（警告の材料） ---
   const COLOR = /^(color|background|background-color|background-image|border(-\w+)*|outline(-color)?|fill|stroke|box-shadow|text-shadow|stop-color|flood-color|-webkit-text-fill-color|text-decoration(-color)?|column-rule(-color)?|accent-color)$/;
@@ -85,9 +88,9 @@ export function composeInPage({ page, map, gen }) {
   // --- 属性 ---
   const PRESENT = /^(fill|stroke|filter|mask|clip-path|marker|marker-start|marker-mid|marker-end|cursor)$/;
   let auto = 0;
-  const names = new Set();
+  const slotNames = new Set();
   for (const el of all) {
-    if (el.id) el.id = prefix + el.id;
+    if (el.id) el.id = ids.get(el.id);
     for (const k of ["for", "headers", "list", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details"]) if (el.hasAttribute(k)) el.setAttribute(k, fixId(el.getAttribute(k)));
     ctx.onUrl = (r) => onRef(r, el, "CSS の画像");
     ctx.onDecl = (w, p, v) => onDecl(say(el), p, v);
@@ -100,7 +103,7 @@ export function composeInPage({ page, map, gen }) {
     for (const a of [...el.attributes]) {
       if (a.name !== "href" && a.name !== "xlink:href") continue;
       const v = a.value.trim();
-      if (v.startsWith("#")) { a.value = "#" + (ids.has(v.slice(1)) ? prefix : "") + v.slice(1); continue; }
+      if (v.startsWith("#")) { a.value = "#" + (ids.get(v.slice(1)) || v.slice(1)); continue; }
       if (el.localName === "a") { if (!/^(https?:|mailto:|tel:)/i.test(v)) { if (v) bad("external-ref", say(el), `リンク先が使えない: ${v.slice(0, 100)}`, "https の URL か、#<ページの id> にする"); a.value = "#"; } else { el.setAttribute("rel", "noopener noreferrer"); el.setAttribute("target", "_blank"); } continue; }
       if (el.localName === "image" || el.localName === "feimage" || el.localName === "feImage") { const to = onRef(v, el, "SVG の画像"); a.value = to || "data:,"; if (!to) el.setAttribute("data-qs-lost", ""); continue; }
       bad("external-ref", say(el), `${el.localName} が外を参照している: ${v.slice(0, 100)}`, "形をこのページの SVG の中に書き、#id で参照する");
@@ -110,8 +113,8 @@ export function composeInPage({ page, map, gen }) {
     if (el.localName === "img" && el.hasAttribute("data-gen")) {
       auto++;
       const slot = (el.getAttribute("data-slot") || `image${auto}`).trim();
-      if (names.has(slot)) bad("slot-name", `img[data-slot=${slot}]`, `絵の枠の名前「${slot}」が、このページに 2 つある`, "data-slot を別の名前にする");
-      names.add(slot);
+      if (slotNames.has(slot)) bad("slot-name", `img[data-slot=${slot}]`, `絵の枠の名前「${slot}」が、このページに 2 つある`, "data-slot を別の名前にする");
+      slotNames.add(slot);
       el.setAttribute("data-slot", slot);
       const own = !!(el.getAttribute("src") || "").trim();
       slots.push({ page: page.id, slot, prompt: el.getAttribute("data-gen").trim(), space: (el.getAttribute("data-space") || "").trim(), look: (el.getAttribute("data-look") || "").trim(), aspect: (el.getAttribute("data-aspect") || "").trim(), own });
@@ -141,7 +144,7 @@ export function composeInPage({ page, map, gen }) {
   for (const s of [...section.querySelectorAll("style")]) {
     ctx.onUrl = (r) => onRef(r, s, "CSS の参照");
     ctx.onDecl = onDecl;
-    const got = scopeCss(s.textContent, `#p-${page.id}`, ctx);
+    const got = scopeCss(s.textContent, `.qs-page[data-id="${page.id}"]`, ctx);
     css += got.css;
     for (const n of got.notes) {
       if (n.at === "@import") bad("external-ref", "style", `@import は使えない: ${n.text.slice(0, 100)}`, "必要な CSS をこのページの <style> に書く");
@@ -150,6 +153,7 @@ export function composeInPage({ page, map, gen }) {
     s.remove();
   }
   section.id = `p-${page.id}`;
+  section.setAttribute("data-qs-section", "");
   const chrome = section.getAttribute("data-chrome") !== "none";
   return { html: section.outerHTML, css, refs: [...refs], findings, literals, slots, chrome };
 }

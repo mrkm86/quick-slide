@@ -1,9 +1,10 @@
 // ページの CSS を、そのページの中だけに効く形へ書き直す（ADR 0002）。ブラウザを使わない純粋な関数だけ。
 //
 // - 入れ子の数を数えて規則に分ける。閉じ忘れは閉じ、余った } は捨てる（@scope の外へ抜けられない）
-// - 残りの規則は @scope (#p-<id>) の中へ。:root・html・body は :scope に読み替える
-// - @keyframes・@font-face・@property は外へ出し、@keyframes の名前はページごとに変える。@import・@page・@charset・@namespace は落とす
-// - #id と url(#id) はページの接頭辞つきの id に、vw・vh は舞台の px に直す（画面の大きさで組みが変わらないように）
+// - 残りの規則は @scope（ページの外枠。フッタなどの枠は除く）の中へ。:scope・:root・html・body と一番外の & は、一番外の section の印に読み替える
+//   （@scope の中の選択子は「根の子孫」にしか当たらない。根を section にすると、section{…} や #id が section 自身に効かない）
+// - @keyframes・@font-face・@property は外へ出し、名前（動き・字体・変数）はページごとに変える。@import・@page・@charset・@namespace は落とす
+// - #id と url(#id) はページごとの id（ctx.ids の対応）に、vw・vh は舞台の px に直す（画面の大きさで組みが変わらないように）
 // - url() と image-set() の参照は onUrl(参照) の返り値に置き換える
 const TOKEN = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|url\(\s*(?:\\[\s\S]|[^"'()\\\s])*\s*\)|[{}();,:!]|@[-\w]+|#(?:\\[\s\S]|[-\w\u0080-\uffff])+|[-+]?(?:\d*\.)?\d+(?:%|[a-zA-Z]+)?|(?:\\[\s\S]|[-\w\u0080-\uffff])+|\s+|[\s\S]/g;
 
@@ -77,7 +78,38 @@ function fixUrl(ref, ctx) {
   return to == null ? 'url("data:,")' : `url("${String(to).replace(/["\\\n]/g, (c) => "\\" + c.charCodeAt(0).toString(16) + " ")}")`;
 }
 
-const mapId = (id, ctx) => (ctx.ids && ctx.ids.has(id) ? `${ctx.prefix}${id}` : id);
+const mapId = (id, ctx) => (ctx.ids && ctx.ids.has(id) ? ctx.ids.get(id) : id);
+
+const at = (n) => plain((n.type === "rule" ? n.prelude : n.tokens).find((x) => x.trim()) || "").toLowerCase();
+const nameOf = (n) => unquote(n.prelude.join("").trim().replace(/^@[-\w\\]+\s*/, ""));
+const KEYFRAMES = /^@(-webkit-)?keyframes$/;
+
+/** ページの中で決めた名前（ほかのページと混ざらないように変えるもの）。全部の <style> を先に見てから渡す。 */
+export function collectNames(css, names = { frames: new Set(), fonts: new Set(), props: new Set() }) {
+  const walk = (ns) => ns.forEach((n) => {
+    if (n.type !== "rule") return;
+    const a = at(n);
+    if (KEYFRAMES.test(a)) names.frames.add(nameOf(n));
+    else if (a === "@property") names.props.add(nameOf(n));
+    else if (a === "@font-face") for (const k of n.body) { const d = k.type === "decl" && splitDecl(k.tokens); if (d && d.prop === "font-family") names.fonts.add(unquote(d.value.join("").trim())); }
+    else walk(n.body);
+  });
+  walk(parse(css));
+  return names;
+}
+/** 値の中の、ページで決めた字体・変数・動きの名前を変える。 */
+function rename(prop, value, ctx) {
+  const N = ctx.names;
+  if (!N) return value;
+  const custom = prop.startsWith("--");
+  return value.map((k) => {
+    const w = /^["']/.test(k) ? unquote(k) : plain(k);
+    if (N.props.has(w)) return `--${ctx.prefix}${w.slice(2)}`;
+    if ((/^(-webkit-)?animation(-name)?$/.test(prop) || custom) && N.frames.has(w)) return ctx.prefix + w;
+    if ((prop === "font-family" || prop === "font" || custom) && N.fonts.has(w)) return `"${ctx.prefix}${w}"`;
+    return k;
+  });
+}
 
 function splitDecl(tokens) {
   const c = tokens.indexOf(":");
@@ -85,17 +117,22 @@ function splitDecl(tokens) {
   return { prop: plain(tokens.slice(0, c).join("").trim()).toLowerCase(), rawProp: tokens.slice(0, c).join("").trim(), value: tokens.slice(c + 1) };
 }
 
-function fixPrelude(tokens, ctx) {
+/** 一番外の <section> の印。:scope と同じ強さ（0,1,0）になる。 */
+export const SECTION = "[data-qs-section]";
+
+/** 選択子を直す。top は一番外の段（& が根を指す）、own はページの中の @scope の中（:scope はその根のまま）。 */
+function fixPrelude(tokens, ctx, top = false, own = false) {
   let s = "";
   for (let i = 0; i < tokens.length; i++) {
     const k = tokens[i], prev = tokens[i - 1] || "";
-    if (k[0] === "#" && k.length > 1) s += "#" + (ctx.ids && ctx.ids.has(plain(k.slice(1))) ? ctx.prefix : "") + k.slice(1);
-    else if (/^root$/i.test(k) && prev === ":") s = s.slice(0, -1) + ":scope";
-    else if (/^(html|body)$/i.test(k) && !/[.\]:-]$/.test(prev)) s += ":scope";
+    if (k[0] === "#" && k.length > 1) s += "#" + (ctx.ids && ctx.ids.has(plain(k.slice(1))) ? ctx.ids.get(plain(k.slice(1))) : k.slice(1));
+    else if (!own && /^(root|scope)$/i.test(k) && prev === ":" && tokens[i - 2] !== ":") s = s.slice(0, -1) + SECTION;
+    else if (!own && /^(html|body)$/i.test(k) && !/[.\]:-]$/.test(prev)) s += SECTION;
+    else if (top && !own && k === "&") s += SECTION;
     else s += k;
   }
-  // 「html body .x」は :scope が 2 つ続くと何にも当たらないので 1 つにまとめる
-  return s.trim().replace(/:scope(?:\s*>?\s*:scope)+/g, ":scope");
+  // 「html body .x」は同じ印が 2 つ続くと何にも当たらないので 1 つにまとめる
+  return s.trim().replace(/(\[data-qs-section\])(?:\s*>?\s*\[data-qs-section\])+/g, "$1");
 }
 
 /** 宣言の列（style="" の中身）。 */
@@ -107,23 +144,18 @@ function decl(tokens, ctx, where) {
   const d = splitDecl(tokens);
   if (!d) return "";
   if (/^(-moz-binding|behavior)$/.test(d.prop)) return "";
-  let value = d.value;
-  if (/^(-webkit-)?animation(-name)?$/.test(d.prop) && ctx.frames) value = value.map((k) => (ctx.frames.has(plain(k)) ? ctx.prefix + plain(k) : k));
   if (ctx.onDecl) ctx.onDecl(where, d.prop, d.value.join("").trim());
-  return `${d.rawProp}:${fixValue(value, ctx)}`;
+  const name = ctx.names?.props.has(d.rawProp) ? `--${ctx.prefix}${d.rawProp.slice(2)}` : d.rawProp;
+  return `${name}:${fixValue(rename(d.prop, d.value, ctx), ctx)}`;
 }
 
 const GROUP = /^@(media|supports|container|layer|scope|starting-style)$/i;
 
-/** ページの <style> の中身 → そのページの中だけに効く CSS。scope は "#p-<id>"（null なら囲わない＝テイスト）。 */
+/** ページの <style> の中身 → そのページの中だけに効く CSS。scope はページの外枠の選択子（null なら囲わない＝テイスト）。 */
 export function scopeCss(css, scope, ctx) {
   const tree = parse(css);
-  ctx.frames = new Set();
-  const walk = (ns, f) => ns.forEach((n) => { f(n); if (n.type === "rule") walk(n.body, f); });
-  const at = (n) => plain((n.type === "rule" ? n.prelude : n.tokens).find((x) => x.trim()) || "").toLowerCase();
-  if (scope) walk(tree, (n) => { if (n.type === "rule" && /^@(-webkit-)?keyframes$/.test(at(n))) ctx.frames.add(unquote(n.prelude.join("").trim().replace(/^@[-\w\\]+\s*/, ""))); });
   const hoisted = [], notes = [];
-  const emit = (ns, where) => ns.map((n) => {
+  const emit = (ns, where, top = false, own = false) => ns.map((n) => {
     const a = at(n);
     if (n.type === "decl") {
       if (a[0] === "@") {
@@ -134,16 +166,21 @@ export function scopeCss(css, scope, ctx) {
       const s = decl(n.tokens, ctx, where);
       return s ? s + ";" : "";
     }
-    if (/^@(-webkit-)?keyframes$/.test(a)) {
-      const name = unquote(n.prelude.join("").trim().replace(/^@[-\w\\]+\s*/, ""));
+    if (KEYFRAMES.test(a)) {
+      const name = nameOf(n);
       hoisted.push(`@keyframes ${scope ? ctx.prefix : ""}${name}{${n.body.map((k) => (k.type === "rule" ? `${k.prelude.join("")}{${emit(k.body, "@keyframes " + name)}}` : "")).join("")}}`);
       return "";
     }
-    if (a === "@font-face" || a === "@property") { hoisted.push(`${n.prelude.join("").trim()}{${n.body.map((k) => (k.type === "decl" ? (splitDecl(k.tokens) ? `${splitDecl(k.tokens).rawProp}:${fixValue(splitDecl(k.tokens).value, ctx)};` : "") : "")).join("")}}`); return ""; }
+    if (a === "@font-face" || a === "@property") {
+      const head = a === "@property" && scope ? `@property --${ctx.prefix}${nameOf(n).slice(2)}` : n.prelude.join("").trim();
+      hoisted.push(`${head}{${n.body.map((k) => { const d = k.type === "decl" && splitDecl(k.tokens); return d ? `${d.rawProp}:${fixValue(rename(d.prop, d.value, ctx), ctx)};` : ""; }).join("")}}`);
+      return "";
+    }
     if (a[0] === "@" && !GROUP.test(a)) { notes.push({ at: a, text: n.prelude.join("").trim() }); return ""; }
-    const sel = a[0] === "@" ? n.prelude.join("").trim() : scope ? fixPrelude(n.prelude, ctx) : n.prelude.join("").trim();
-    return `${sel}{${emit(n.body, a[0] === "@" ? where : n.prelude.join("").trim())}}\n`;
+    const group = a[0] === "@", raw = n.prelude.join("").trim();
+    const sel = scope && (!group || a === "@scope") ? fixPrelude(n.prelude, ctx, top, own) : raw;
+    return `${sel}{${emit(n.body, group ? where : raw, top && group, own || a === "@scope")}}\n`;
   }).join("");
-  const body = emit(tree, "");
-  return { css: hoisted.join("\n") + (hoisted.length ? "\n" : "") + (body.trim() ? (scope ? `@scope (${scope}){\n${body}}\n` : body) : ""), notes };
+  const body = emit(tree, "", true);
+  return { css: hoisted.join("\n") + (hoisted.length ? "\n" : "") + (body.trim() ? (scope ? `@scope (${scope}) to (:scope>.qs-chrome){\n${body}}\n` : body) : ""), notes };
 }

@@ -66,11 +66,45 @@ def t_pages_do_not_mix():
     check('id="one--g"' in t and 'id="two--g"' in t and "@keyframes two--k" in t, "id か動きの名前が分かれていない")
 
 
+def t_names_are_per_page():
+    """字体・変数・動きの名前はページごとに分ける（style 属性からも引ける）。一番外の section の id も引ける"""
+    root = deck({"one": '<section id="me"><style>@font-face{font-family:"My Face";src:url(../assets/f.ttf)} @property --deg{syntax:"<angle>";inherits:false;initial-value:0deg} @keyframes k{to{--deg:9deg}}'
+                        ' #me{background:rgb(1,2,3)} p{font-family:"My Face",serif;transform:rotate(var(--deg))}</style><p style="animation:k 1s;color:var(--bg)">この文の字体</p></section>'})
+    (root / "assets" / "f.ttf").write_bytes(b"x")
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png")
+    t = (out / "deck.html").read_text(encoding="utf-8")
+    for want in ('font-family:"one--My Face"', '"one--My Face",serif', "@property --one--deg", "var(--one--deg)", "--one--deg:9deg", "animation:one--k 1s"):
+        check(want in t, f"{want} が無い")
+    from PIL import Image
+    with Image.open(out / "slides" / "slide-01.png") as im:
+        check(im.convert("RGB").getpixel((900, 700)) == (1, 2, 3), "section 自身の id の指定が効かない")
+
+
+def t_rules_reach_the_section():
+    """section・class・:scope・body・& と書いた規則は一番外の section 自身に効き、枠（ページ番号）には効かない"""
+    wants = {"section{%s}": 1, ".me{%s}": 1, ":scope{%s}": 1, "body{%s}": 1, "&{%s}": 1, "@media all{&.me{%s}}": 1, "*{%s}": 1,
+             "div{%s}": 0, "@scope (p){:scope{%s}}": 0}
+    root = deck({f"r{i}": f'<section class="me"><style>{css % "outline:1px solid var(--key);background:rgb(1,2,3)"}</style><p style="color:var(--bg)">文</p></section>'
+                 for i, css in enumerate(wants)})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png")
+    from PIL import Image
+    for i, (css, hit) in enumerate(wants.items()):
+        with Image.open(out / "slides" / f"slide-{i + 1:02d}.png") as im:
+            check((im.convert("RGB").getpixel((900, 700)) == (1, 2, 3)) == bool(hit), f"{css} が section に{'効かない' if hit else '効いてしまう'}")
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        f'import {{scopeCss}} from {json.dumps((SCRIPTS / "cssfix.mjs").as_uri())};'
+                        'console.log(scopeCss("html body .x{color:red}.a{&:hover{color:red}}","X",{ids:new Map(),prefix:"a--"}).css)'],
+                       capture_output=True, text=True, encoding="utf-8")
+    check("to (:scope>.qs-chrome)" in r.stdout and "[data-qs-section] .x{" in r.stdout and "&:hover{" in r.stdout, r.stdout + r.stderr)
+
+
 def t_viewport_units():
     """vw・vh は舞台の px に直す（画面の大きさで組みが変わらない）"""
     r = subprocess.run(["node", "--input-type=module", "-e",
                         f'import {{scopeCss,fixInline}} from {json.dumps((SCRIPTS / "cssfix.mjs").as_uri())};'
-                        'const c={ids:new Set(),prefix:"a--",onUrl:(u)=>null};'
+                        'const c={ids:new Map(),prefix:"a--",onUrl:(u)=>null};'
                         'console.log(JSON.stringify([scopeCss(".a{width:50vw;height:10dvh;--m:{x:1}}.b{content:\\"}\\"}","#p-a",c).css,fixInline("width:10vw;}body{color:red",c)]))'],
                        capture_output=True, text=True, encoding="utf-8")
     check(r.returncode == 0, r.stderr)

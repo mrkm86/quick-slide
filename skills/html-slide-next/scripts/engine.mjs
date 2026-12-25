@@ -140,7 +140,7 @@ const result = { pages: [], doc: [], slots: [], outputs: {}, chrome: await brows
 try {
   const tool = await browser.newPage();
   const src = fs.readFileSync(path.join(HERE, "cssfix.mjs"), "utf8").replace(/^export /gm, "");
-  await tool.evaluate(`window.CSSFIX = (() => { ${src}\nreturn { scopeCss, fixInline, fixValue, tokenize }; })()`);
+  await tool.evaluate(`window.CSSFIX = (() => { ${src}\nreturn { scopeCss, collectNames, fixInline, fixValue, tokenize }; })()`);
 
   // テイスト
   const tasteRefs = new Set();
