@@ -53,4 +53,4 @@ my-taste/
 
 ## 字体
 
-既定は Noto Sans JP・Noto Serif JP。ファイルは設定（`config.example.yaml`）の `fonts` か、`~/.quick-slide/fonts/` に置く。無ければ、その機械の似た字体で描いて知らせる。`deck.html` には、使った字だけを埋め込む（`fonttools` と `brotli` が要る）。
+既定は Noto Sans JP・Noto Serif JP。ファイルは設定（`config.example.yaml`）の `fonts` か、データの置き場の `fonts/` に置く（場所は `scripts/places.py` が決める）。無ければ、その機械の似た字体で描いて知らせる。`deck.html` には、使った字だけを埋め込む（`fonttools` と `brotli` が要る）。

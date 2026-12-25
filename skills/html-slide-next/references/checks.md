@@ -1,7 +1,7 @@
 # 検査の規則と直し方
 
 `check`・`build` は、全ページを描いて測り、1 回で全部の結果を返す。画面に出る 1 行と、`inspect.md`（人が読む）・`inspect.json`（機械が読む）は同じ中身。
-同じ検査は、`deck.html` を開いた画面の上でも走る（`?check` を付けて開くか Shift+C。[without-tools.md](without-tools.md)）。
+画面を測る規則は、`deck.html` を開いた画面の上でも走る（`?check` を付けて開くか Shift+C）。変数を通さない色・字体・大きさと、外への参照・スクリプトは、手元の `check` だけが見る（[without-tools.md](without-tools.md)）。
 
 - **誤り**（rc=2）: 壊れている。直すまで渡さない
 - **警告**（rc は変わらない）: 中身に合っていれば残してよい。読んで決める

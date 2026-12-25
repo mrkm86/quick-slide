@@ -82,4 +82,4 @@ description: 試用中のエンジン。1 ページ 1 ファイルの自由な H
 ## 出力
 
 `deck.html`（1 枚で完結。←→ で送る・`?print` で全ページ・`?check` で開いた画面の上の検査）・`deck.pdf`・`slides/slide-NN.png`・`thumbs.png`・`deck.pptx`（ページの画像を貼り、ノートに台本。文字は直せない）・`inspect.md`・`deck-info.json`。
-`--format` を省くと全部出す。
+`--format` を省くと全部出す。**出力先の前の出力は、始めるときに消す**（古い版の PDF が混ざらないように。頼まなかった形式も消える）。残したい版があれば、別の `--out` にする。
