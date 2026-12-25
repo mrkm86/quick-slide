@@ -26,7 +26,6 @@ import html
 import json
 import os
 import re
-import shutil
 import signal
 import sys
 import time
@@ -312,14 +311,13 @@ def cmd_revise(a) -> int:
     deck, taste = load(a)
     slots = I.find(deck, taste)
     s = I.pick(deck, slots, a.page, a.slot)
-    kept = None
-    if Path(s["path"]).is_file():
-        kept = E.keep(deck.root, [Path(s["path"]), Path(s["path"]).with_suffix(".json")], f"{s['no']} ページ目の絵を直した")
+    files = [Path(s["path"]), Path(s["path"]).with_suffix(".json")]
+    was = {f: f.read_bytes() if f.is_file() else None for f in files}
     rc = I.revise(deck, slots, s, a.note, remake=a.remake, attach=a.attach or [], retries=a.retries)
     if rc == 0:
+        if was[files[0]] is not None:                    # 描けてから控える（描いている間の、ほかの直しや undo と混ざらない。直せなければ何も残らない）
+            E.keep(deck.root, was, f"{s['no']} ページ目の絵を直した")
         print(s["path"])
-    elif kept:
-        shutil.rmtree(kept, ignore_errors=True)          # 直せなかったので、戻すものが無い
     return rc
 
 

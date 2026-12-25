@@ -117,15 +117,18 @@ def t_undo_stays_inside():
     """受け取った資料の控えが外のファイルを指していても、消さない・書き換えない"""
     root = deck(THREE)
     out = root.parent / f"{root.name}-outside.txt"
-    out.write_text("大事", encoding="utf-8")
+    gen = root.parent / "gen-0123abcd.png"                     # 描いた絵と同じ名前の、別の場所のファイル
+    for f in (out, gen):
+        f.write_text("大事", encoding="utf-8")
     h = root / ".slide" / "history" / "0001"
     h.mkdir(parents=True)
     (h / "0.txt").write_text("差し替え", encoding="utf-8")
-    for name, kept in ((f"../{out.name}", None), (str(out), "0.txt"), (str(out), None), ("pages/fig.html", "../../../deck.json")):
+    for name, kept in ((f"../{out.name}", None), (str(out), "0.txt"), (str(out), None), (str(gen), "0.txt"), ("pages/fig.html", "../../../deck.json")):
         (h / "note.json").write_text(json.dumps({"say": "x", "files": [{"file": name, "kept": kept}]}), encoding="utf-8")
         refused(E.undo, root)
-        check(out.read_text(encoding="utf-8") == "大事" and h.is_dir(), f"{name} に触った")
+        check(out.read_text(encoding="utf-8") == gen.read_text(encoding="utf-8") == "大事" and h.is_dir(), f"{name} に触った")
     out.unlink()
+    gen.unlink()
 
 
 def t_edit_at_once():
@@ -318,7 +321,7 @@ def t_phrases():
         check(got["pages"] == pages and (got["item"] or {}).get("id") == ident, f"{text}: {got}")
     for text, op in (("全体をピッチ向けに", {"do": "set", "key": "taste", "value": "pitch"}), ("2 番で", {"do": "pick", "no": 2}), ("二番がいい", {"do": "pick", "no": 2}), ("やっぱり元に戻して", {"do": "undo"}),
                      ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("4ページ目はいらない", {"do": "remove", "page": "x4"}), ("4枚目を丸ごと消して", {"do": "remove", "page": "x4"}), ("全体をもう少し落ち着いた感じにして", {"do": "set", "key": "taste", "value": "quiet"}),
-                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
+                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("このページの変更を元に戻して", None), ("2ページ目を元に戻して", None), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
         check(P.as_op(text, d) == op, f"{text}: {P.as_op(text, d)}")
     try:
         P.where("9ページ目を直して", d)
@@ -340,7 +343,11 @@ def t_undo_picture():
     f = next((root / ".slide" / "pictures").glob("gen-*.png"))
     was = f.read_bytes()
     st("revise", root, "--here", "--page", 1, "--note", "夜にする")
+    now = f.read_bytes()
     f.write_bytes(b"later")
+    cli("undo", root, ok=2)
+    check(f.read_bytes() == b"later", "あとから差し替えた絵を消した")
+    f.write_bytes(now)
     cli("undo", root, ok=0)
     check(f.read_bytes() == was, "絵が戻らない")
     cli("revise", root, "--here", "--page", 1, "--note", "夜にする", ok=4)

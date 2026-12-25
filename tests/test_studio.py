@@ -231,6 +231,8 @@ class EditByWordsTests(StudioCase):
             self.assertEqual(how["kind"], "write", ask)
             with self.assertRaises(ValueError, msg=ask):
                 S.check(deck, {"ops": [{"do": "remove", "page": 3}]}, how, ask)
+        with self.assertRaises(deckio.DeckError):              # 別のページの直しを、黙って戻さない
+            S.read("このページの変更を元に戻して", deck, "end")
         self.assertEqual(S.read("画像で書き出して", deck, "end")["kind"], "export")
         self.assertEqual(S.read("それでも戻して", deck, "end"), {"kind": "undo", "force": True})
 

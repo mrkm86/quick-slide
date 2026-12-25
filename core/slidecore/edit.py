@@ -27,6 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import cache as K
 from . import deckio as D
 from . import layers as L
 from . import modes as M
@@ -115,20 +116,22 @@ def _seal(root: Path, d: Path) -> None:
 
 
 def _target(root: Path, name: str) -> Path:
-    """控えに書いてある戻し先。資料の中か、描いた絵（gen-…）だけ。受け取った資料の控えで、外のファイルに触らない。"""
+    """控えに書いてある戻し先。資料の中か、この資料の描いた絵の置き場だけ。受け取った資料の控えで、外のファイルに触らない。"""
     to = root / name
-    if not to.resolve().is_relative_to(root.resolve()) and not (Path(name).is_absolute() and re.fullmatch(r"gen-[0-9a-f]+\.(png|json)", to.name)):
+    pictures = K.area_path(K.root("slide", PL.load_config("slide")), root)
+    if not any(to.resolve().is_relative_to(d.resolve()) for d in (root, pictures)):
         raise D.DeckError(f"控えの戻し先が、資料の外を指している: {name}")
     return to
 
 
-def keep(root: Path, files: list[Path], say: str) -> Path:
-    """files（資料の中でも外でも）の今の形を控える。無いファイルは「無かった」と書く。"""
+def keep(root: Path, was: dict[Path, bytes | None], say: str) -> None:
+    """もう書き換えたファイル（資料の中でも外でも）の、前の中身を控える。長くかかる直し（絵）が、できあがってから呼ぶ。"""
     with alone(root):
-        return _keep(root, files, say)
+        _seal(root, _keep(root, list(was), say, was))
 
 
-def _keep(root: Path, files: list[Path], say: str) -> Path:
+def _keep(root: Path, files: list[Path], say: str, was: dict | None = None) -> Path:
+    """files の今の形（was があれば、その中身）を控える。無いファイルは「無かった」と書く。"""
     old = _entries(root)
     to = _history(root) / f"{int(old[-1].name) + 1 if old else 1:04d}"
     d = to.with_name(f".{to.name}.new")            # 書き終えてから名前を付ける（読んでいる画面に、書きかけを見せない）
@@ -137,9 +140,10 @@ def _keep(root: Path, files: list[Path], say: str) -> Path:
     rows = []
     for i, f in enumerate(files):
         rel = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
-        rows.append({"file": rel, "kept": f"{i}{f.suffix}" if f.is_file() else None})
-        if f.is_file():
-            shutil.copy2(f, d / f"{i}{f.suffix}")
+        body = was[f] if was is not None else f.read_bytes() if f.is_file() else None
+        rows.append({"file": rel, "kept": None if body is None else f"{i}{f.suffix}"})
+        if body is not None:
+            (d / f"{i}{f.suffix}").write_bytes(body)
     _save(d, {"id": uuid.uuid4().hex[:12], "say": say, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "files": rows})
     OS.replace(d, to)
     return to
@@ -173,7 +177,7 @@ def undo(path, force: bool = False) -> str:
         if not got:
             raise D.DeckError("戻せる直しが無い")
         note = _note(got[-1])
-        later = [r["file"] for r in note["files"] if "made" in r and _mark(_target(root, r["file"])) != r["made"]]
+        later = [Path(r["file"]).name if Path(r["file"]).is_absolute() else r["file"] for r in note["files"] if "made" in r and _mark(_target(root, r["file"])) != r["made"]]
         if later and not force:
             raise D.DeckError(f"「{note['say'][:60]}」のあとに、{'・'.join(later)} が別の手で書き換わっている。戻すとその分も消えるので、戻さなかった。それでもよければ「それでも戻して」（undo --force）")
         return _restore(root, got[-1])["say"]
@@ -387,7 +391,7 @@ def _apply(path, op: dict) -> dict:
             raise D.DeckError("前と何も変わっていない")
         if do == "set" and op["key"] in ("taste", "brand"):       # 描けなくなる値は書かない
             T.load(raw.get("taste"), root, raw.get("brand"))
-    kept = keep(root, [*writes, *moved], say)
+    kept = _keep(root, [*writes, *moved], say)
     try:
         for f in moved:
             f.unlink()

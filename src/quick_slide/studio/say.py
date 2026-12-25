@@ -52,6 +52,8 @@ def read(text: str, deck, now: str | None) -> dict:
         return {"kind": "pick", "no": int(m[1])}
     if re.fullmatch(r"それでも(?:元に)?(?:戻して|戻す)", t):
         return {"kind": "undo", "force": True}
+    if phrases.undo_of_a_page(text):
+        raise deckio.DeckError("戻せるのは、いちばん新しい直しから 1 つずつ。ページを選んで戻すことはできない。それでよければ「元に戻して」と頼む")
     op = phrases.as_op(text, deck, now)
     if op:
         return {"kind": op["do"]} | ({"no": op["no"]} if op["do"] == "pick" else {}) if op["do"] in ("undo", "pick") else {"kind": "op", "op": op}

@@ -152,7 +152,7 @@ def t_open_brackets():
 
 def t_page_parts():
     """<section> の外の <style> は書いた順。選択の部品の印はページごと。SVG の動きは PDF でも最後の形。影の DOM は取り除いて誤り"""
-    pick = "<section><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
+    pick = "<section><style>input[name='s']:checked{outline:1px solid} a[name=t]{top:0}</style><h2>選ぶ</h2><input type='radio' name='s' checked><input type='radio' name='s'></section>"
     root = deck({"order": "<style>section{background:rgb(9,9,9)}</style><style>section{background:rgb(1,2,3)}</style><section><p>順番の文</p></section>",
                  "r1": pick, "r2": pick,
                  "smil": '<section><svg width="1600" height="700"><rect width="1600" height="700" fill="rgb(200,0,0)" opacity="0"><animate attributeName="opacity" from="0" to="1" dur="20s" fill="freeze"/></rect></svg></section>',
@@ -161,7 +161,7 @@ def t_page_parts():
     cli("build", root, "--out", out, "--format", "png,pdf", ok=None)
     t = (out / "deck.html").read_text(encoding="utf-8")
     check(t.index("rgb(9,9,9)") < t.index("rgb(1,2,3)"), "後ろの style が前に来た")
-    check('name="r1--s"' in t and 'name="r2--s"' in t, "選択の名前がページで分かれていない")
+    check('name="r1--s"' in t and 'name="r2--s"' in t and '[name="r2--s"]:checked' in t and "a[name=t]" in t, "選択の名前がページで分かれていない")
     check("隠れた字" not in t and "script" in rules(inspect(root, rc=2), "shadow"), "影の DOM を通した")
     raw = (out / "deck.pdf").read_bytes()
     import zlib
@@ -283,6 +283,19 @@ def t_outputs_keep_others():
         (out / "slides" / f"slide-{n:02d}.png").write_bytes(b"x")
     OUT.prune_pages(out / "slides", 99)
     check(sorted(p.name for p in (out / "slides").iterdir()) == ["mine.png", "slide-07.png", "slide-99.png"], "古い絵")
+
+
+def t_review_keeps_others():
+    """--out を省いた review も、同じ名前の別の資料の出力を消さない"""
+    base = tmp()
+    roots = []
+    for side in ("x", "y"):
+        root = deck({"a": f"<section><h2>{side} の見出しが決まる</h2></section>"})
+        (base / side).mkdir()
+        roots.append(root.rename(base / side / "report"))
+    said = [cli("review", r, ok=0)[1] for r in roots]
+    f = [Path(next(t for t in s.splitlines() if Path(t).is_absolute())) for s in said]
+    check(f[0] != f[1] and all(side in (d / "deck.html").read_text(encoding="utf-8") for side, d in zip(("x の見出し", "y の見出し"), f)), str(f))
 
 
 def t_rc4_without_browser():

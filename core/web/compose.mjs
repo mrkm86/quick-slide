@@ -75,7 +75,8 @@ export function composeInPage({ page, map, gen }) {
   if (section.id) ids.set(section.id, `p-${page.id}`);        // 一番外の id は舞台用の id になる
   const names = { frames: new Set(), fonts: new Set(), props: new Set() };
   section.querySelectorAll("style").forEach((s) => collectNames(s.textContent, names));
-  const ctx = { ids, names, prefix, onUrl: null, onDecl: null };
+  const fields = new Set([...section.querySelectorAll("input[name],details[name]")].map((e) => e.getAttribute("name")).filter(Boolean));
+  const ctx = { ids, names, prefix, fields, onUrl: null, onDecl: null };
   const fixId = (v) => v.split(/\s+/).map((x) => ids.get(x) || x).join(" ");
 
   // --- テイストの変数から来ていない値（警告の材料） ---
@@ -94,7 +95,7 @@ export function composeInPage({ page, map, gen }) {
   const slotNames = new Set();
   for (const el of all) {
     if (el.id) el.id = ids.get(el.id);
-    if (/^(input|details)$/.test(el.localName) && el.getAttribute("name")) el.setAttribute("name", prefix + el.getAttribute("name"));      // 同じ名前の選択は、資料の中で 1 つしか印が付かない
+    if (fields.has(el.getAttribute("name"))) el.setAttribute("name", prefix + el.getAttribute("name"));      // 同じ名前の選択は、資料の中で 1 つしか印が付かない
     for (const k of ["for", "headers", "list", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details"]) if (el.hasAttribute(k)) el.setAttribute(k, fixId(el.getAttribute(k)));
     ctx.onUrl = (r) => onRef(r, el, "CSS の画像");
     ctx.onDecl = (w, p, v) => onDecl(say(el), p, v);

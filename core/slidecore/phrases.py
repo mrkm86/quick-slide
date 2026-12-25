@@ -136,6 +136,15 @@ def _whole(it: dict, text: str) -> bool:
     return False
 
 
+_PAGE = re.compile(r"\d+(?:ページ|枚|頁)|表紙|最後の(?:ページ|枚)|(?:この|その|今の|いまの)(?:ページ|枚|頁)")
+
+
+def undo_of_a_page(text: str) -> bool:
+    """「3 ページ目の直しを戻して」。控えは新しい順にしか戻せないので、いちばん新しい直しを黙って戻さない。"""
+    t = _flat(text)
+    return bool(_PAGE.search(_digits(t))) and any(it["do"] == "undo" and any(_hit(s, t) for s in it["say"]) and _whole(it, t) for it in load()[0])
+
+
 def _between(say: str, got: str) -> list[str]:
     """「ページ*消し」の * に挟まった言葉。"""
     m = re.fullmatch("(.*?)".join(re.escape(x) for x in _flat(say).split("*") if x), got)
@@ -182,7 +191,7 @@ def match(text: str, deck: D.Deck | None = None, now: str | None = None) -> dict
     t = _flat(text)
     scored = [(max(_hit(s, t) for s in it["say"]), -i, it) for i, it in enumerate(items)]
     hits = [it for n, _, it in sorted((x for x in scored if x[0]), key=lambda x: x[:2], reverse=True)]
-    hits = [it for it in hits if it["do"] not in ("undo", "remove", "pick") or _whole(it, t)]
+    hits = [it for it in hits if it["do"] not in ("undo", "remove", "pick") or _whole(it, t) and not (it["do"] == "undo" and _PAGE.search(_digits(t)))]
     return {"pages": where(text, deck, now) if deck else None, "item": hits[0] if hits else None, "others": [h["title"] for h in hits[1:4]]}
 
 

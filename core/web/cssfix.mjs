@@ -150,6 +150,7 @@ function fixPrelude(tokens, ctx, top = false, own = false) {
     else if (!own && /^(root|scope)$/i.test(k) && prev === ":" && tokens[i - 2] !== ":") s = s.slice(0, -1) + SECTION;
     else if (!own && /^(html|body)$/i.test(k) && !/[.\]:-]$/.test(prev)) s += SECTION;
     else if (top && !own && k === "&") s += SECTION;
+    else if (ctx.fields && /^["']|^[-\w\u0080-\uffff]/.test(k) && ctx.fields.has(unquote(k)) && /\[\s*name\s*\^?=\s*$/i.test(s)) s += JSON.stringify(ctx.prefix + unquote(k));      // [name="…"]
     else s += k;
   }
   // 「html body .x」は同じ印が 2 つ続くと何にも当たらないので 1 つにまとめる

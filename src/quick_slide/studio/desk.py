@@ -265,34 +265,38 @@ class Desk:
 
     def do_op(self, op: dict) -> str:
         root = self._need()
-        got = edit.apply_all(root, [op])
-        return self._after(got, {p for g in got for p in g["pages"]})
+        with edit.alone(root):
+            got, mine = edit.apply_all(root, [op]), edit.last_id(root)
+        return self._after(got, {p for g in got for p in g["pages"]}, mine)
 
     def do_undo(self, force: bool = False) -> str:
         root = self._need()
-        ideas = self._ideas()
-        said = edit.undo(root, force)
-        if ideas and ideas["chosen"]:                         # 案を当てた直しを戻したら、案はまだ選べる
-            self._keep_ideas(ideas["asked"], ideas["options"], None, ideas.get("seen"))
+        with edit.alone(root):
+            ideas = self._ideas()
+            said = edit.undo(root, force)
+            if ideas and ideas["chosen"]:                     # 案を当てた直しを戻したら、案はまだ選べる
+                self._keep_ideas(ideas["asked"], ideas["options"], None, ideas.get("seen"))
         self.engine.build(root)
         self.seen = self.engine.drew[2]
         return f"戻した（{said}）"
 
     def do_pick(self, no: int) -> str:
-        root, ideas = self._need(), self._ideas()
-        if not ideas:
-            raise deckio.DeckError("選べる案が無い（案を出したあとに、別の直しが入った）。もう一度頼む")
-        if not 1 <= no <= len(ideas["options"]):
-            raise deckio.DeckError(f"案は {len(ideas['options'])} 番まで")
-        if ideas["chosen"] == no:
-            return f"{no} 番は、いま入っている案"
-        with edit.alone(root):
+        root = self._need()
+        with edit.alone(root):                                # 案がまだ生きているかを見てから当て終えるまで、ほかの直しを入れない
+            ideas = self._ideas()
+            if not ideas:
+                raise deckio.DeckError("選べる案が無い（案を出したあとに、別の直しが入った）。もう一度頼む")
+            if not 1 <= no <= len(ideas["options"]):
+                raise deckio.DeckError(f"案は {len(ideas['options'])} 番まで")
+            if ideas["chosen"] == no:
+                return f"{no} 番は、いま入っている案"
             if ideas["chosen"]:
                 edit.undo(root)
                 self._keep_ideas(ideas["asked"], ideas["options"], None, ideas.get("seen"))
             got = edit.apply_all(root, ideas["options"][no - 1]["ops"], seen=ideas.get("seen"))
+            mine = edit.last_id(root)
             self._keep_ideas(ideas["asked"], ideas["options"], no, ideas.get("seen"))
-        return f"{no} 番の案にした。" + self._after(got, {p for g in got for p in g["pages"]})
+        return f"{no} 番の案にした。" + self._after(got, {p for g in got for p in g["pages"]}, mine)
 
     def do_fill(self, pages: list[str] | None = None) -> str:
         root = self._need()
@@ -346,13 +350,15 @@ class Desk:
             self._keep_ideas(text, ideas, None, seen)
             return "案を出した。" + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas, 1)) + "番号で選ぶ"
         before = report(root)
-        got = edit.apply_all(root, ideas[0]["ops"], seen=seen)
+        with edit.alone(root):
+            got, mine = edit.apply_all(root, ideas[0]["ops"], seen=seen), edit.last_id(root)
+            if len(ideas) > 1:
+                self._keep_ideas(text, ideas, 1, seen)
         hit = {p for g in got for p in g["pages"]}
-        said = self._after(got, hit, before, how["layer"] if how["layer"] in edit.L.ALLOW else "whole" if how["whole"] else "look")
+        said = self._after(got, hit, mine, before, how["layer"] if how["layer"] in edit.L.ALLOW else "whole" if how["whole"] else "look")
         if skipped:
             said += f"。{'・'.join(skipped)} ページ目は、直す所が無いか、直せなかった"
         if len(ideas) > 1:
-            self._keep_ideas(text, ideas, 1, seen)
             said += "。ほかの案: " + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas[1:], 2))
         return said
 
@@ -367,14 +373,13 @@ class Desk:
         self.seen = self.engine.drew[2]
         return f"{page.no} ページ目の絵を直した"
 
-    def _after(self, got: list[dict], hit: set[str], before: dict | None = None, layer: str = "whole") -> str:
+    def _after(self, got: list[dict], hit: set[str], mine: str, before: dict | None = None, layer: str = "whole") -> str:
         """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
         root = self.root
         deck = deckio.load(root)
         if len(hit) == 1:
             self.look(next(iter(hit)))
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
-        mine = edit.last_id(root)
         try:
             rep = self.engine.build(root)
         except EngineFailed as e:                             # 直しは入っている。描く所だけが終わっていない

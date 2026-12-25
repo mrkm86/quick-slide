@@ -60,10 +60,12 @@ def out_mark(root: pathlib.Path) -> str:
 def default_out(skill: str, cfg: dict, root: pathlib.Path) -> pathlib.Path:
     """--out を省いたときの、この資料の出力。同じ名前の別の資料が先に使っていれば、名前に印を足して分ける。"""
     to = out_root(skill, cfg) / pathlib.Path(root).name
-    try:
-        owner = json.loads((to / "deck-info.json").read_text(encoding="utf-8")).get("from")
-    except (OSError, ValueError, AttributeError):
-        owner = None
+    owner = None
+    for f in (to / "deck-info.json", to / "review" / "deck-info.json"):       # review だけで使っていることもある
+        try:
+            owner = owner or json.loads(f.read_text(encoding="utf-8")).get("from")
+        except (OSError, ValueError, AttributeError):
+            continue
     return to if owner in (None, out_mark(root)) else to.with_name(f"{to.name}-{out_mark(root)[:6]}")
 
 
