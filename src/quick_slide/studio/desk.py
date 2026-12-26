@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from . import make as M
 from . import say as S
-from .engine import Engine, EngineFailed, deckio, edit, gallery, newest, out_of, painter, places, report, sources, stamp
+from .engine import Engine, EngineFailed, deckio, edit, newest, out_of, painter, places, report, sources, stamp, tastes
 from .writer import Writer, WriterFailed
 
 WAITING = 5                       # 順番待ちの上限
@@ -466,5 +466,5 @@ def _one(ask, deck, how: dict, text: str) -> tuple[list[dict] | None, str]:
 
 
 def _taste_title(name: str) -> str:
-    f = gallery.T.ROOT / name / "taste.md"
+    f = tastes.ROOT / name / "taste.md"
     return f.read_text(encoding="utf-8").splitlines()[0].split("—")[-1].strip() if f.is_file() else name

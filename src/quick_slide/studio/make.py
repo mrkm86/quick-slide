@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import prompts as P
 from . import say as S
-from .engine import deckio, edit, gallery, layers
+from .engine import deckio, edit, layers, tastes
 from .writer import WriterFailed
 
 PARALLEL = 4
@@ -40,7 +40,7 @@ def material_of(work: Path, text: str, given: str) -> tuple[str, list[str]]:
 
 
 def taste_names() -> list[tuple[str, str]]:
-    return [(t, gallery.taste_line(t)) for t in TASTES]
+    return [(t, tastes.taste_line(t)) for t in TASTES]
 
 
 def _numbers(t: str) -> set[str]:
@@ -76,7 +76,7 @@ def _plan(raw: dict, known: set[str]) -> dict:
             raise ValueError(f"{i} 枚目は image なので、draw に words と scene が要る")
         talk = p.get("talk") or ""
         talk = [str(x) for x in talk] if isinstance(talk, list) else str(talk)
-        out.append({"id": pid, "title": title, "mode": mode, "show": str(p.get("show") or ""), "facts": [str(x) for x in p.get("facts") or []], "recipe": str(p.get("recipe") or ""), "talk": talk,
+        out.append({"id": pid, "title": title, "mode": mode, "show": str(p.get("show") or ""), "facts": [str(x) for x in p.get("facts") or []], "talk": talk,
                     **({"draw": {"words": [str(w) for w in draw["words"]][:3], "scene": str(draw["scene"])}} if draw else {})})
     more = S.new_numbers(_said({"pages": out}), known)
     if more:
