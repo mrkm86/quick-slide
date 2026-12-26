@@ -6,6 +6,7 @@ body { margin: 0; }
 #top { position: sticky; top: 0; z-index: 4; }
 header { display: flex; gap: 12px; align-items: center; padding: 4px 12px; background: var(--ink); color: #fff; }
 h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#back { display: grid; place-items: center; min-width: 36px; height: 36px; color: #fff; border: 2px solid currentColor; border-radius: 6px; font-size: 24px; line-height: 1; text-decoration: none; }
 #bar { position: relative; color: var(--ink); }
 #app-menu { min-height: 36px; min-width: 44px; padding: 0 12px; font-size: 22px; line-height: 1; }
 #note { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--sub); }
@@ -90,6 +91,31 @@ details > * + * { margin-top: 12px; }
 #room.home { grid-template-columns: minmax(0, 1fr); max-width: 1100px; margin: 0 auto; }
 #room.home #pages, #room.home aside { display: none; }
 #missing { margin: 0; }
+/* 一覧の上の挿絵（前の版の見た目・同じ大きさ） */
+#hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; min-height: 304px; padding: 16px 32px 16px 48px; overflow: hidden; background: #eef3fc; border: 1px solid #cbdbf5; border-radius: 24px; }
+#hero h2 { margin: 0; font-size: 45px; line-height: 1.4; }
+#hero p { margin: 16px 0 0; line-height: 1.7; }
+#hero .hero-eyebrow { margin: 0 0 8px; color: var(--key); font-weight: 700; letter-spacing: .02em; }
+.hero-art { min-width: 0; }
+.hero-art svg { display: block; width: 100%; height: auto; }
+.hero-halo, .hero-panel, .hero-slide--back { fill: #dbe6fa; }
+.hero-guides { fill: #eef3fc; stroke: #9db7ea; stroke-width: 1; stroke-linecap: round; }
+.hero-slide { fill: var(--paper); stroke: #9db7ea; stroke-width: 1; }
+.hero-slide--back { fill: #dbe6fa; }
+.hero-slide--middle { fill: #eef3fc; }
+.hero-shadow { fill: var(--key); opacity: .07; }
+.hero-lines { fill: none; stroke: #9db7ea; stroke-width: 4; stroke-linecap: round; }
+.hero-lines--strong { stroke: var(--key); stroke-width: 6; }
+.hero-accent { fill: var(--key); }
+.hero-bar--light { fill: #9db7ea; }
+.hero-bar--mid { fill: #6c91dd; }
+.hero-bulb { fill: var(--paper); stroke: #9db7ea; stroke-width: 1.5; }
+.hero-bulb-base { fill: #9db7ea; }
+.hero-bulb-rays { fill: none; stroke: #f0b400; stroke-width: 3.5; stroke-linecap: round; }
+.hero-bulb-filament { fill: none; stroke: #c98a00; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.hero-trail { fill: none; stroke: #c98a00; stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+@media (max-width: 899px) { #hero { min-height: 264px; padding: 24px; grid-template-columns: 1.1fr 1fr; } #hero h2 { font-size: 36px; } }
+@media (max-width: 599px) { #hero { grid-template-columns: minmax(0, 1fr); padding: 24px 24px 8px; } .hero-art { width: 100%; max-width: 344px; justify-self: center; } #hero h2 { font-size: 32px; } }
 #decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 #decks a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 #decks a:hover { border-color: var(--ink); }

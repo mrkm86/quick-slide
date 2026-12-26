@@ -270,7 +270,8 @@ function draw() {
   $("new").hidden = Boolean(KEY);
   part("plan", s.plan, (x) => { $("plan").hidden = !x.length; $("plan").replaceChildren(...x.map((t, i) => el("li", {}, `${i + 1}. ${t}`))); });
   $("room").classList.toggle("home", !KEY);
-  $("home").hidden = Boolean(KEY);
+  $("home").hidden = $("hero").hidden = Boolean(KEY);
+  $("back").hidden = !KEY;
   if (!KEY) {
     part("decks", s.decks, cards);
     $("none").hidden = s.decks.length > 0;
@@ -339,7 +340,8 @@ function missing(text) {
   $("missing").hidden = false;
   $("missing").firstChild.textContent = `${text}。`;
   $("room").className = "empty home";
-  for (const id of ["view", "new", "home"]) $(id).hidden = true;
+  for (const id of ["view", "new", "home", "hero"]) $(id).hidden = true;
+  $("back").hidden = false;
   $("title").textContent = "資料が無い";
   $("say").replaceChildren();
 }

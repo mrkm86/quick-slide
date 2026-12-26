@@ -370,6 +370,11 @@ class StudioScreenTest(StudioCase):
         self.assertEqual(page.eval("document.querySelector('#app-list a').getAttribute('href')"), "/")
         page.eval("history.back()")
         page.until("location.pathname === '/' && document.querySelectorAll('#decks a').length === 2", what="戻るで一覧")
+        self.assertTrue(page.eval("document.getElementById('back').hidden && !document.getElementById('hero').hidden && document.querySelector('#hero svg').getBoundingClientRect().width > 200"), "一覧に挿絵が無い")
+        page.eval("location.assign('/slides/other')")
+        page.until(f"location.pathname === '/slides/other' && {ready} && !document.getElementById('back').hidden", seconds=90, what="資料の画面")
+        page.eval("document.getElementById('back').click()")                  # 帯の左端から 1 回で戻る
+        page.until("location.pathname === '/' && document.querySelectorAll('#decks a').length === 2", what="左端のボタンで一覧")
         page.eval("location.assign('/slides/other#2')")
         page.until(f"location.pathname === '/slides/other' && {ready} && state.deck.page === 'plan' && location.hash === '#2'", seconds=90, what="#2 で 2 ページ目")
         page.eval("location.assign('/slides/nothing')")
