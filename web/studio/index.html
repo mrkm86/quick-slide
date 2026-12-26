@@ -11,6 +11,7 @@
 <header>
   <a id="back" href="/" aria-label="資料の一覧へ" title="資料の一覧へ" hidden>‹</a>
   <h1 id="title">資料を開いていない</h1>
+  <button id="list-open" type="button" aria-label="ページの一覧" aria-expanded="false" aria-controls="pages" hidden>▤</button>
   <div id="bar" hidden>
     <button id="app-menu" type="button" aria-label="資料のメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="app-list">≡</button>
     <div id="app-list" class="menu" role="menu" aria-label="資料のメニュー" hidden>
@@ -22,12 +23,15 @@
         <button type="button" role="menuitem" tabindex="-1" data-format="html">HTML</button>
         <button type="button" role="menuitem" tabindex="-1" data-format="mp4" hidden>動画</button>
       </div>
+      <button id="open-history" type="button" role="menuitem" tabindex="-1">操作の履歴</button>
+      <button id="fill" type="button" role="menuitem" tabindex="-1" hidden>描いていない絵を描く</button>
       <a href="/" role="menuitem" tabindex="-1">資料の一覧へ</a>
     </div>
   </div>
 </header>
 <div id="note">
   <p id="say" role="status" aria-live="polite" aria-label="いまの進み"></p>
+  <button id="alerts" type="button" aria-haspopup="dialog" hidden></button>
   <span id="got"></span>
   <button id="stop" type="button" aria-label="止める" title="止める" hidden><span aria-hidden="true">■</span></button>
 </div>
@@ -36,7 +40,7 @@
 
 <div id="room" class="empty">
   <nav id="pages" aria-label="ページの一覧"></nav>
-  <p id="how" hidden>上下の矢印キーでページを選ぶ。Alt を押しながらなら、順を入れ替える。隠す・出すは、右クリック（キーボードなら Shift を押しながら F10）か、中央の右上の「このページの操作」。</p>
+  <p id="how" hidden>上下の矢印キーでページを選ぶ（中央がそこまで動く）。Alt を押しながらなら、順を入れ替える。非表示スライドの設定は、右クリック（キーボードなら Shift を押しながら F10）か、中央の各ページの右上の「操作」。</p>
 
   <main>
     <p id="missing" hidden><span></span> <a href="/">資料の一覧へ戻る</a></p>
@@ -69,51 +73,26 @@
       </div>
     </section>
 
-    <section id="view" aria-label="いまのページ" hidden>
-      <div id="corner">
-        <button id="menu" type="button" aria-label="このページの操作" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list">⋮</button>
-        <div id="menu-list" class="menu" role="menu" aria-label="このページの操作" hidden>
-          <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
-          <button id="save" type="button" role="menuitem" tabindex="-1">画像を保存</button>
-          <button id="hide-this" type="button" role="menuitem" tabindex="-1">このページを隠す</button>
-        </div>
-      </div>
-      <div id="stage">
-        <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
-        <img id="still" alt="" hidden>
-        <p id="no-still" hidden>隠したページの絵がまだ無い。出すと見られる。</p>
-      </div>
-      <div id="pager" role="group" aria-label="ページを送る">
-        <button id="prev" type="button" aria-label="前のページ">＜</button>
-        <strong id="where"><span id="count" aria-hidden="true"></span><span id="count-said" class="sr"></span></strong>
-        <button id="next" type="button" aria-label="次のページ">＞</button>
-        <button id="step" type="button" hidden>次の段を出す</button>
-      </div>
-      <section id="checks" aria-label="検査の結果" hidden><h2>検査の結果</h2><ul id="findings"></ul><button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button></section>
+    <section id="view" aria-label="スライド" hidden>
+      <ol id="deck-pages"></ol>
+      <p id="where"></p>
     </section>
 
   </main>
 
-  <aside>
-    <section id="ideas" aria-label="直しの案" hidden></section>
-    <section id="tools" hidden>
-      <button id="undo" type="button">元に戻す</button>
-      <button id="fill" type="button" hidden>描いていない絵を描く</button>
-    </section>
-    <details id="more">
-      <summary>画面から頼む</summary>
-      <form id="ask" aria-label="言葉で直す">
-        <label for="ask-text">どうするか（言葉で）</label>
-        <textarea id="ask-text" rows="3" required placeholder="3 ページ目の見出しを短く"></textarea>
-        <button type="submit">頼む</button>
-        <p id="ask-off" hidden>隠したページを見ている間は頼めない。出るページを選んでから。</p>
-      </form>
-      <section aria-label="これまでのやり取り"><h2>これまでのやり取り</h2><ol id="told"></ol></section>
-      <p id="hands"></p>
-    </details>
-  </aside>
 </div>
-<div id="page-menu" class="menu" role="menu" hidden><button id="page-hide" type="button" role="menuitem" tabindex="-1"></button></div>
+<div id="page-menu" class="menu" role="menu" hidden>
+  <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
+  <button id="save" type="button" role="menuitem" tabindex="-1">画像を保存</button>
+  <button id="page-hide" type="button" role="menuitem" tabindex="-1"></button>
+</div>
+<dialog id="drawer" aria-labelledby="drawer-h">
+  <div>
+    <header><h2 id="drawer-h"></h2><button id="drawer-close" type="button">閉じる</button></header>
+    <p id="drawer-say" role="status"></p>
+    <div id="drawer-body"></div>
+  </div>
+</dialog>
 <dialog id="rename" aria-labelledby="rename-h">
   <form method="dialog">
     <h2 id="rename-h">題名の変更</h2>

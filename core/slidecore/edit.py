@@ -199,6 +199,16 @@ def undo(path, force: bool = False) -> str:
         return _restore(root, got[-1], force)["say"]
 
 
+def history(root: Path) -> list[dict]:
+    """残っている直し（新しい順）。{say, at}。"""
+    out = []
+    for d in reversed(_entries(root)):
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            note = _note(d)
+            out.append({"say": note["say"], "at": note.get("at", "")})
+    return out
+
+
 def last(root: Path) -> str:
     """次の undo で戻る直しの言葉（無ければ空）。"""
     for _ in range(5):
@@ -354,9 +364,9 @@ def _apply(path, op: dict) -> dict:
         s, v = spec(p), op.get("value")
         if op["key"] == "hidden":
             if v not in (True, False, None):
-                raise D.DeckError("hidden は true（隠す）か false（出す）")
+                raise D.DeckError("hidden は true（非表示スライドにする）か false（表示する）")
             if v and p.no and len(deck.pages) == 1:
-                raise D.DeckError("最後の 1 ページは隠せない")
+                raise D.DeckError("最後の 1 ページは非表示にできない")
             v = v or None
         if op["key"] == "draw":
             moved = _placed(root, p.id)
@@ -368,7 +378,7 @@ def _apply(path, op: dict) -> dict:
             s[op["key"]] = v
         hit = [p.id]
         if op["key"] == "hidden":
-            say = f"{p.no} ページ目「{p.title[:30]}」を隠した" if v else f"隠していたページ「{p.title[:30]}」を出した"
+            say = f"{p.no} ページ目「{p.title[:30]}」を非表示スライドに設定した" if v else f"非表示スライド「{p.title[:30]}」を表示に戻した"
         else:
             say = f"{p.no} ページ目の{ {'title': '題', 'talk': '話す台本', 'draw': '絵の注文'}[op['key']] }を替えた"
         touched = ["picture"] if op["key"] == "draw" else []
@@ -438,14 +448,14 @@ def _apply(path, op: dict) -> dict:
             specs.insert(others[to - 1] if to <= len(others) else others[-1] + 1, moving)
         no = sum(not (isinstance(s, dict) and s.get("hidden") is True) for s in specs[:specs.index(moving) + 1])
         hit = [p.id]
-        say = f"{p.no} ページ目を {no} ページ目に動かした" if p.no else f"隠したページ「{p.title[:30]}」を動かした"
+        say = f"{p.no} ページ目を {no} ページ目に動かした" if p.no else f"非表示スライド「{p.title[:30]}」を動かした"
     elif do == "remove":
         _need(op, "page")
         p = D.pick_any(deck, op["page"])
         if p.no and len(deck.pages) == 1:
             raise D.DeckError("最後の 1 ページは外せない")
         specs.pop(p.at)
-        say = f"{p.no} ページ目「{p.title[:30]}」を外した" if p.no else f"隠したページ「{p.title[:30]}」を外した"
+        say = f"{p.no} ページ目「{p.title[:30]}」を外した" if p.no else f"非表示スライド「{p.title[:30]}」を外した"
     else:
         raise D.DeckError(f"知らない直し: {do!r}（使えるのは words・page・set・page-set・mode・add・move・remove）")
 

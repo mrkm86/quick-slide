@@ -81,7 +81,6 @@ Claude Code で使ってください。Cowork での利用は、実行環境か�
 | Python 3.12 以上 | 未導入なら python.org から導入。Windows は `py -3` で実行 |
 | Node.js 18 以上 | 未導入なら nodejs.org から導入 |
 | Codex CLI と ChatGPT のログイン | `npm install -g @openai/codex`、続いて `codex login` |
-| 言葉で直す画面を使うなら、文を書く CLI | Codex または Claude Code のどちらかにログイン。会話から作って直すだけなら要らない |
 | Python のパッケージ・描画用ブラウザ | セットアップスキルが導入 |
 
 次の 2 つは任意です。無くても資料は作れます。

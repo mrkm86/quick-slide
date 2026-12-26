@@ -535,15 +535,15 @@ class ReadingTests(StudioCase):
 
 class DoorTests(StudioCase):
     def test_frame_script_only_in_the_screen(self) -> None:
-        """直す画面の中の動きは、画面の枠で開くときだけ足す。資料の CSP には、その分のハッシュが入る。"""
+        """画面の側の動きは、スライドショーの枠で開くときだけ足す。資料の CSP には、その分のハッシュが入る。"""
         root = make(self.work)
         d = self.desk([])
         url = self.serve(d)
         disk = (root / "out" / "deck.html").read_bytes()
         self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html")[2], disk)
-        got = self.hit(url, "GET", "/d/desk/deck.html?frame=1")[2].decode("utf-8")
+        got = self.hit(url, "GET", "/d/desk/deck.html?show=1")[2].decode("utf-8")
         js = got.rsplit("<script>", 1)[1].split("</script>")[0]
-        self.assertIn('qs: "wheel"', js)
+        self.assertIn('qs: "leave"', js)
         self.assertIn("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'", got.split("</head>")[0])
 
     def test_only_our_screen_can_write(self) -> None:

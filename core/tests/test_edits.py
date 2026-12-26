@@ -482,7 +482,7 @@ def t_hidden_pages():
     E.apply(root, {"do": "remove", "page": "end"})
     check(order() == ["cover", "extra", "fig"], str(order()))
     E.apply(root, {"do": "remove", "page": "extra"})
-    check("隠せない" in refused(E.apply, root, {"do": "page-set", "page": 1, "key": "hidden", "value": True}), "全部隠した")
+    check("非表示にできない" in refused(E.apply, root, {"do": "page-set", "page": 1, "key": "hidden", "value": True}), "全部隠した")
     check("外せない" in refused(E.apply, root, {"do": "remove", "page": 1}), "出すページが無くなる")
     E.apply(root, {"do": "page-set", "page": "fig", "key": "hidden", "value": False})
     check(shown() == [(1, "cover"), (2, "fig")] and "hidden" not in (root / "deck.json").read_text(encoding="utf-8"), str(shown()))

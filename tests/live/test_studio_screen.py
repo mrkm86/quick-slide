@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
-from studio_helpers import StudioCase, make, one  # noqa: E402
+from studio_helpers import WIDE, StudioCase, make  # noqa: E402
 from quick_slide.studio.engine import edit  # noqa: E402
 
 from . import browser  # noqa: E402
@@ -77,30 +77,43 @@ class StudioScreenTest(StudioCase):
     def said(self, page, text: str) -> None:
         page.until(f"document.querySelector('[role=status]').textContent.includes({json.dumps(text)}) && !state.busy", seconds=90, what=text)
 
-    def test_edit_by_name_only(self) -> None:
-        make(self.work)
+    def test_checks_steps_and_history_by_name(self) -> None:
+        """検査の件数から結果を開いて印を出し、段を送り、直しを履歴の引き出しから元に戻す。"""
+        root = make(self.work)
+        (root / "pages" / "end.html").write_text(WIDE, encoding="utf-8", newline="\n")
+        edit.apply(root, {"do": "add", "id": "steps", "title": "段のあるページ", "html": '<section><h2>段のあるページ</h2><p data-step="1">一</p><p data-step="2">二</p></section>'})
+        edit.apply(root, {"do": "mode", "page": "steps", "value": "motion"})
+        page, by = self.screen(self.desk([]))
+        page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
+        self.assertEqual([n for r, n, _ in by.nodes() if r == "textbox"], [], "画面に、言葉で頼む欄は置かない")
+        by.press("検査の誤り 1 件")
+        page.until("document.getElementById('drawer').open && document.activeElement.id === 'drawer-close'", what="結果の引き出し")
+        by.press("検査の印を表示")
+        self.assertEqual(page.eval("[document.querySelectorAll('#deck-pages .marks i').length, document.getElementById('overlay').textContent]"), [1, "検査の印を消す"])
+        self.key(page, "Escape")
+        page.until("!document.getElementById('drawer').open", what="Esc で閉じる")
 
-        def ask(prompt: str) -> dict:
-            if "表紙だけ絵に" in prompt:
-                return one({"do": "mode", "page": 1, "value": "image", "draw": {"words": ["窓口をひとつに"], "scene": "朝の受付"}})
-            return {"options": [{"title": t, "ops": [{"do": "words", "page": 3, "layer": "text", "item": 1, "to": t}]} for t in ("来月から始める", "始める月を決める")]}
-        page, by = self.screen(self.desk(ask, self.painter()))
-        by.open("画面から頼む")
-        by.write("どうするか（言葉で）", "3 ページ目の見出しを短く")
-        by.press("頼む")
-        self.said(page, "3 ページ目の見出しを「来月から始める」にした")
-        self.assertEqual(page.eval("document.getElementById('count').textContent + ' ' + document.getElementById('count-said').textContent"), "3 / 3 3 ページ中 3 ページ目")
-        self.assertTrue(page.eval("document.getElementById('checks').hidden"), "誤りも注意も無いのに、検査の欄が出ている")
-        by.press("2 番の案にする: 始める月を決める")
-        self.said(page, "2 番の案にした")
-        by.write("どうするか（言葉で）", "表紙だけ絵に")
-        by.press("頼む")
-        self.said(page, "絵を描いた")
-        self.assertEqual(page.eval("state.deck.pages.map((p) => p.mode).join()"), "image,html,html")
-        by.press("1 ページ目を開く: 窓口を、ひとつにする")
-        page.until("state.deck.page === 'cover'")
-        by.press("次のページ")
-        page.until("state.deck.page === 'plan'")
+        step = "sheets.get('steps').img.getAttribute('src')"
+        first = page.eval(step)
+        by.press("次の段を出す（1 / 3）")
+        page.until(f"{step} !== {json.dumps(first)} && state.deck.page === 'steps'", what="次の段")
+        self.assertIn("slides/steps/", page.eval(step))
+
+        by.press("1 ページ目の操作")
+        by.choose("非表示スライドに設定")
+        self.settled(page, "cover(隠),plan,end,steps")
+        by.press("資料のメニュー")
+        by.choose("操作の履歴")
+        page.until("document.getElementById('drawer').open", what="履歴の引き出し")
+        rows = page.eval("[...document.querySelectorAll('#drawer-body li span')].map((x) => x.textContent)")
+        self.assertIn("非表示スライドに設定した", rows[0])
+        self.assertEqual(len(rows), 3, "新しい順に、残っている直しが全部並ぶ")
+        by.press("元に戻す")
+        self.settled(page, "cover,plan,end,steps")
+        self.assertTrue(page.eval("document.getElementById('drawer').open"))
+        self.mouse(page, "mousePressed", 100, 500)                      # 引き出しの外側を押すと閉じる
+        self.mouse(page, "mouseReleased", 100, 500)
+        page.until("!document.getElementById('drawer').open", what="外側で閉じる")
         names = [n for r, n, _ in by.nodes() if r in ("button", "textbox", "link")]
         self.assertEqual([n for n in names if not n.strip()], [], "名前の無いボタン・欄がある")
         self.assertEqual(sorted(n for n in set(names) if names.count(n) > 1), [], "同じ名前が 2 つある")
@@ -130,19 +143,8 @@ class StudioScreenTest(StudioCase):
     def middle(self, page, selector: str) -> list[float]:
         return page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
 
-    def wheel(self, page, by: int, to: str) -> None:
-        """枠の上でホイールを回して、ページが替わるまで。描いた直後の枠には届かないことがあるので、替わらないときだけ回し直す。"""
-        for _ in range(5):
-            time.sleep(1)
-            self.mouse(page, "mouseWheel", *self.middle(page, "#frame"), deltaX=0, deltaY=by)
-            for _ in range(20):
-                if page.eval(f"state.deck.page === '{to}'"):
-                    return
-                time.sleep(0.1)
-        self.fail(f"ホイールで {to} へ移らない")
-
     def test_page_menu_on_the_thumbnail(self) -> None:
-        """小さな絵の右クリックと Shift+F10 で、そのページを隠す・出す。見ているページは選び直さない。"""
+        """小さな絵の右クリックと Shift+F10 で、そのページの非表示を切り替える。見ているページは選び直さない。"""
         make(self.work)
         page, by = self.screen(self.desk([]))
         page.until("document.querySelectorAll('#pages li').length === 3")
@@ -153,15 +155,15 @@ class StudioScreenTest(StudioCase):
         self.mouse(page, "mouseReleased", x, y, button="right")
         page.until("!document.getElementById('page-menu').hidden && document.activeElement.id === 'page-hide'", what="右クリックで開く")
         self.assertEqual(page.eval("state.deck.page"), "cover")
-        by.choose("このページを隠す")
+        by.choose("非表示スライドに設定")
         self.settled(page, "cover,plan(隠),end")
-        by.focus("隠したページ: 受付の手順は 3 つに減らせる")
+        by.focus("非表示スライド: 受付の手順は 3 つに減らせる")
         self.key(page, "F10", 8)
-        page.until("document.activeElement.textContent === 'このページを出す'", what="キーで開く")
+        page.until("document.activeElement.textContent === 'スライドを表示'", what="キーで開く")
         self.key(page, "Escape")
         self.assertTrue(page.eval("document.getElementById('page-menu').hidden && document.activeElement.closest('li').dataset.id === 'plan'"))
         self.key(page, "F10", 8)
-        by.choose("このページを出す")
+        by.choose("スライドを表示")
         self.settled(page, "cover,plan,end")
         self.assertFalse(page.eval("document.querySelector('h1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) === false"), "小さな絵の外では、ブラウザのメニューを止めない")
         for width in (900, 600, 390):
@@ -170,45 +172,58 @@ class StudioScreenTest(StudioCase):
             self.assertEqual(page.eval("[document.documentElement.scrollWidth, [...document.querySelectorAll('#pages li')].every((l) => l.scrollWidth <= l.clientWidth)]"), [width, True])
         page.raise_if_broken()
 
-    def test_wheel_keeps_going_and_keys_do_not_bounce(self) -> None:
-        """回し続ければ続けて移り、惰性だけでは 1 ページ。一覧で ↓ を続けて押しても、前のページに戻されない。"""
+    def test_scroll_follows_and_keeps_the_place(self) -> None:
+        """縦に送ると一覧の選択が追い、最後のページまで選べる。描き直しと非表示では、見ている位置が動かない。画像は近くの分だけ読む。"""
         root = make(self.work)
-        for n in range(4):                                            # 段のあるページを足して、7 ページにする
-            edit.apply(root, {"do": "add", "id": f"more{n}", "title": f"足した {n}", "html": f'<section><h2>足した {n}</h2><p data-step="1">一</p><p data-step="2">二</p></section>'})
-            edit.apply(root, {"do": "mode", "page": f"more{n}", "value": "motion"})
-        page, by = self.screen(self.desk([]))
-        page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
-        no = "state.deck.pages.findIndex((p) => p.id === state.deck.page) + 1"
-        self.wheel(page, 120, "plan")
+        for n in range(4, 31):
+            edit.apply(root, {"do": "add", "id": f"p{n}", "title": f"足した {n}", "html": f"<section><h2>足した {n}</h2></section>"})
+        desk = self.desk([])
+        page, by = self.screen(desk)
+        ready = "!pending && !state.busy && !state.waiting && state.deck.pages.every((p) => p.checked)"
+        page.until(ready, seconds=180, what="描けること")
+        page.call("Page.reload")
+        page.until("typeof state === 'object' && !!state && !!state.deck && document.querySelectorAll('#deck-pages li').length === 30", what="開き直し")
         time.sleep(1)
-        x, y = self.middle(page, "#frame")
-        for delta in (100, 80, 60, 45, 30, 20, 12, 8, 5, 3):          # 指で払ったあとの惰性
-            self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=delta)
-            time.sleep(0.08)
+        loaded = "[...document.querySelectorAll('#deck-pages img')].filter((i) => i.complete && i.naturalWidth).length"
+        self.assertLess(page.eval(loaded), 20, "開いた直後に、遠いページまで読んでいる")
+        current = "[cur, location.hash, document.querySelector('#pages [aria-current]').closest('li').dataset.id]"
+        for width in (1280, 390):
+            page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(0.5)
+            page.eval("scrollTo(0, document.documentElement.scrollHeight)")
+            page.until(f"{current}.join() === 'p30,#30,p30' && state.deck.page === 'p30'", what=f"{width}: 下まで送ると最後のページ")
+            page.eval("scrollTo(0, 0)")
+            page.until(f"{current}.join() === 'cover,#1,cover'", what=f"{width}: 先頭")
+        page.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.5)
+        by.press("30 ページ目を開く: 足した 30")
         time.sleep(1)
-        self.assertEqual(page.eval(no), 3, "惰性で 2 ページ以上進んだ")
-        for _ in range(12):                                           # 回し続ける
-            self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=120)
-            time.sleep(0.1)
-        time.sleep(1)
-        self.assertGreaterEqual(page.eval(no), 5, "回し続けても進まない")
-
+        self.assertEqual(page.eval("cur"), "p30", "末尾を選んだあと、前のページに戻った")
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
-        page.until("state.deck.page === 'cover'")
-        time.sleep(1)
         by.focus("1 ページ目を開く: 窓口を、ひとつにする")
-        for _ in range(6):
+        for _ in range(19):
             self.key(page, "ArrowDown")
-        time.sleep(3)
-        self.assertEqual(page.eval(f"[{no}, shownUrl.split('#')[1]]"), [7, "7"])
+        time.sleep(1.5)
+        self.assertEqual(page.eval(current), ["p20", "#20", "p20"])
+        y, far, near = page.eval("[scrollY, sheets.get('plan').img.src, sheets.get('p20').img.src]")
+        edit.apply(root, {"do": "words", "page": "plan", "layer": "text", "item": 1, "to": "受付は 2 つにできる"})
+        page.until(f"{ready} && sheets.get('plan').img.src !== {json.dumps(far)}", seconds=90, what="替わったページだけ差し替わる")
+        self.assertEqual(page.eval("[scrollY, cur, sheets.get('p20').img.src]"), [y, "p20", near])
+        top = "Math.round(sheets.get('p20').li.getBoundingClientRect().top)"
+        was = page.eval(top)
+        page.eval("hide(entry('plan'), true)")
+        page.until(f"{ready} && state.deck.order[1].hidden && location.hash === '#19'", seconds=90, what="遠いページを非表示に")
+        self.assertEqual(page.eval(f"[{top}, cur]"), [was, "p20"])
+        page.call("Page.reload")
+        page.until("typeof state === 'object' && !!state && !!state.deck && cur === 'p20' && scrollY > 0", what="開き直すと、見ていたページ")
         page.raise_if_broken()
 
     def test_order_hide_scroll_show_and_pdf(self) -> None:
-        """一覧はキーとつまむ操作で並べ替えられ、隠せる。中央は押しても送らずホイールで送る。スライドショーと PDF は、隠したページを出さず、並び順のとおり。"""
+        """一覧はキーとつまむ操作で並べ替えられ、非表示にできる。スライドショーと PDF は、非表示スライドを出さず、並び順のとおり。"""
         root = make(self.work)
         page, by = self.screen(self.desk([]))
         page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
-        on = lambda pid: page.until(f"state.deck.page === '{pid}'", what=pid)
+        on = lambda pid: page.until(f"cur === '{pid}'", what=pid)
 
         by.focus("1 ページ目を開く: 窓口を、ひとつにする")             # ↑↓ はページ送り
         self.key(page, "ArrowDown")
@@ -217,7 +232,7 @@ class StudioScreenTest(StudioCase):
         on("end")
         self.key(page, "ArrowUp")
         on("plan")
-        self.assertEqual(page.eval("[scrollY, document.activeElement.closest('li').dataset.id]"), [0, "plan"])
+        self.assertEqual(page.eval("document.activeElement.closest('li').dataset.id"), "plan")
 
         self.key(page, "ArrowUp")
         on("cover")
@@ -233,38 +248,30 @@ class StudioScreenTest(StudioCase):
         self.mouse(page, "mouseReleased", to[0], to[1] - 10)
         self.settled(page, "cover,plan,end")
 
-        def menu(item: str) -> None:
-            by.press("このページの操作")
+        def menu(name: str, item: str) -> None:
+            by.press(name)
             by.choose(item)
 
+        second, gone = "2 ページ目の操作", "非表示スライド「受付の手順は 3 つに減らせる」の操作"
         self.assertEqual(page.eval("[...document.querySelectorAll('#pages button')].filter((b) => !b.classList.contains('thumb')).length"), 0, "一覧には小さな絵のほかにボタンを置かない")
         by.press("2 ページ目を開く: 受付の手順は 3 つに減らせる")
         on("plan")
-        menu("このページを隠す")
+        menu(second, "非表示スライドに設定")
         self.settled(page, "cover,plan(隠),end")
-        self.assertEqual(page.eval("state.deck.page"), "end")
-        by.press("隠したページ: 受付の手順は 3 つに減らせる")           # 隠したページも選べて、中身が見える
-        page.until("!document.getElementById('still').hidden && document.getElementById('still').naturalWidth > 0", what="隠したページの絵")
-        self.assertEqual(page.eval("[document.getElementById('count').textContent, document.getElementById('hide-this').textContent, getComputedStyle(document.getElementById('frame')).display, document.querySelector('[aria-current=page]').closest('li').dataset.id]"),
-                         ["隠したページ", "このページを出す", "none", "plan"])
-        by.press("次のページ")
-        on("end")
-        self.assertTrue(page.eval("document.getElementById('still').hidden && getComputedStyle(document.getElementById('frame')).display !== 'none'"))
-        by.focus("隠したページ: 受付の手順は 3 つに減らせる")
-        self.key(page, "ArrowUp", 1)                                  # 隠したページも、キーで並べ替えられる
+        self.assertEqual(page.eval("[cur, sheets.get('plan').li.classList.contains('off'), sheets.get('plan').img.naturalWidth > 0, sheets.get('plan').tag.textContent]"), ["plan", True, True, "非表示スライド"])
+        by.focus("非表示スライド: 受付の手順は 3 つに減らせる")
+        self.key(page, "ArrowUp", 1)                                  # 非表示スライドも、キーで並べ替えられる
         self.settled(page, "plan(隠),cover,end")
         self.key(page, "ArrowDown", 1)
         self.settled(page, "cover,plan(隠),end")
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
         on("cover")
         by.focus("1 ページ目を開く: 窓口を、ひとつにする")
-        self.key(page, "ArrowDown")                                   # ↑↓ は隠したページにも止まる
-        page.until("!document.getElementById('still').hidden", what="矢印で隠したページ")
-        menu("このページを出す")
-        self.settled(page, "cover,plan,end")
+        self.key(page, "ArrowDown")                                   # ↑↓ は非表示スライドにも止まる
         on("plan")
-        self.assertTrue(page.eval("document.getElementById('still').hidden"))
-        menu("このページを隠す")
+        menu(gone, "スライドを表示")
+        self.settled(page, "cover,plan,end")
+        menu(second, "非表示スライドに設定")
         self.settled(page, "cover,plan(隠),end")
 
         self.pick(by, "PDF")                                    # 隠したページは入らない
@@ -275,17 +282,7 @@ class StudioScreenTest(StudioCase):
 
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
         on("cover")
-        time.sleep(2)
-        x, y = self.middle(page, "#frame")
-        self.wheel(page, 120, "end")                                  # ホイールで次へ。枠に届くことを先に確かめる
-        self.wheel(page, -120, "cover")
-        time.sleep(1)
-        self.mouse(page, "mousePressed", x, y)                        # 押しても送らない
-        self.mouse(page, "mouseReleased", x, y)
-        time.sleep(1)
-        self.assertEqual(page.eval("state.deck.page"), "cover")
-
-        page.eval("window.blank = 0; new MutationObserver(() => { if (document.getElementById('frame').hidden) window.blank++; }).observe(document.getElementById('frame'), { attributes: true })")
+        page.eval("window.blank = 0; new MutationObserver(() => { if (document.getElementById('view').hidden) window.blank++; }).observe(document.getElementById('view'), { attributes: true })")
         done = page.eval("state.done")
         self.pick(by, "PDF")                                           # 出来ていて古くなければ、書き出し直さずに渡す
         page.until("[...document.querySelectorAll('#got a')].map((a) => a.textContent).join() === 'PDF を開く,PDF を保存する'", what="出来ている PDF の入口")
@@ -304,7 +301,7 @@ class StudioScreenTest(StudioCase):
         frame.close()
         page.until("showing === null && !document.querySelector('#showing iframe')", what="Esc で戻る")
         on("end")
-        page.eval("go('cover')")
+        page.eval("choose('cover')")
         on("cover")
         page.until("!document.fullscreenElement", what="全画面を抜けた")
         by.press("資料のメニュー")
@@ -331,23 +328,25 @@ class StudioScreenTest(StudioCase):
         status = "document.querySelector('[role=status]').textContent"
         page.eval("window.saved = []; HTMLAnchorElement.prototype.click = function () { window.saved.push(this.download); };"
                   "navigator.clipboard.write = async (items) => { const b = await items[0].getType('image/png'); window.copied = [b.type, b.size > 1000]; }")
-        by.focus("このページの操作")                                   # キーだけで開けて選べる
+        first = "1 ページ目の操作"
+        page.eval("choose('cover')")
+        by.focus(first)                                               # キーだけで開けて選べる
         self.key(page, "Enter")
         page.until("document.activeElement.textContent === '画像をコピー'", what="メニューが開く")
         self.key(page, "ArrowDown")
         self.assertEqual(page.eval("document.activeElement.textContent"), "画像を保存")
         self.key(page, "Escape")
-        self.assertTrue(page.eval("document.getElementById('menu-list').hidden && document.activeElement.id === 'menu'"))
-        by.press("このページの操作")
+        self.assertTrue(page.eval("document.getElementById('page-menu').hidden && document.activeElement === sheets.get('cover').more"))
+        by.press(first)
         by.choose("画像をコピー")
         page.until(f"{status}.includes('画像をコピーした')", what="コピーできた")
         self.assertEqual(page.eval("window.copied"), ["image/png", True])
         page.eval("navigator.clipboard.write = async () => { throw new DOMException('NotAllowedError'); }")
-        by.press("このページの操作")
+        by.press(first)
         by.choose("画像をコピー")                                      # 許されない場では、保存に切り替えて、そう言う
         page.until(f"{status}.includes('画像を保存した')", what="保存に切り替わる")
         self.assertEqual(page.eval("window.saved.length"), 1)
-        by.press("このページの操作")
+        by.press(first)
         by.choose("画像を保存")
         page.until(f"{status}.includes('ページ目の画像を保存した')", what="ページの画像を保存")
         self.assertEqual(page.eval("window.saved.length"), 2)
@@ -366,7 +365,7 @@ class StudioScreenTest(StudioCase):
         self.assertTrue(page.eval("document.getElementById('app-list').hidden && document.activeElement.id === 'app-menu'"))
         page.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": False})
         time.sleep(0.5)
-        self.assertEqual(page.eval("[document.querySelector('header').offsetHeight <= 52, Math.round(document.getElementById('frame').getBoundingClientRect().width), document.documentElement.scrollWidth]"), [True, 390, 390])
+        self.assertEqual(page.eval("[document.querySelector('header').offsetHeight <= 52, Math.round(sheets.get('cover').li.getBoundingClientRect().width), document.documentElement.scrollWidth]"), [True, 390, 390])
 
         for width in (900, 600, 400):                                 # 狭い幅でも、一覧はほかの欄に重ならない。下まで送っても同じ
             page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 420, "deviceScaleFactor": 1, "mobile": False})
@@ -374,12 +373,9 @@ class StudioScreenTest(StudioCase):
                 page.eval(f"scrollTo(0, {y})")
                 time.sleep(0.3)
                 self.assertEqual(page.eval("(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), p = r('#pages'); const hit = (b) => p.left < b.right && b.left < p.right && p.top < b.bottom && b.top < p.bottom;"
-                                           " return [hit(r('main')), hit(r('aside')), document.documentElement.scrollWidth <= innerWidth]; })()"), [False, False, True], f"幅 {width}・送り {y}")
+                                           " return [hit(r('main')), document.documentElement.scrollWidth <= innerWidth]; })()"), [False, True], f"幅 {width}・送り {y}")
         page.call("Emulation.clearDeviceMetricsOverride")
         page.eval("scrollTo(0, 0)")
-
-        # 作り直しを止めた・失敗したあと（描いたものが無く、何もしていない）は、古い絵を残さない
-        self.assertTrue(page.eval("state.deck.url = '', state.busy = '', state.waiting = 0, place(), document.getElementById('frame').hidden"))
 
         names = [n for r, n, _ in by.nodes() if r in ("button", "textbox", "link")]
         self.assertEqual([n for n in names if not n.strip()], [], "名前の無いボタン・欄がある")

@@ -32,7 +32,7 @@ mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml
 
 
 def framed(deck: bytes) -> bytes:
-    """画面の枠で開く資料に、直す画面の中での動き（frame.js）を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
+    """スライドショーの枠で開く資料に、画面の側の動き（frame.js）を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
     js = (WEB / "frame.js").read_text(encoding="utf-8").encode("utf-8")
     allow = f"script-src 'sha256-{base64.b64encode(hashlib.sha256(js).digest()).decode()}' ".encode()
     head, end, tail = deck.replace(b"script-src ", allow, 1).rpartition(b"</body>")
@@ -130,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": str(e)})
             return self._json(200, desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else desk.state())
         if u.path.startswith("/d/"):
-            return self._deck(unquote(u.path[3:]), bool({"frame", "show"} & set(parse_qs(u.query))))
+            return self._deck(unquote(u.path[3:]), "show" in parse_qs(u.query))
         return self._json(404, {"error": "無い"})
 
     do_HEAD = do_GET
