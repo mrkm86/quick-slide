@@ -15,7 +15,7 @@ OPS = """{"do":"words","page":番号,"layer":"text か figure（1 枚の絵な�
 {"do":"set","key":"taste・brand・title・footer・watermark のどれか","value":…}  … 資料全体の設定（taste は quiet 落ち着いた報告・pitch 発表や売り込み・paper 配って読む物。brand は #rrggbb）。資料全体の調子や色を替える頼みは、これ 1 つで足りる
 {"do":"add","id":"英小文字の名前","title":"題","html":"<section>…</section>","after":番号}  … ページを足す
 {"do":"move","page":番号,"to":番号} / {"do":"remove","page":番号}
-{"do":"page-set","page":番号,"key":"hidden","value":true}  … ページを隠す（消さない。出力とページ番号から外れる）"""
+{"do":"page-set","page":番号,"key":"hidden","value":true}  … ページを隠す（非表示スライドにする。消さない。出力とページ番号から外れる）"""
 
 RULES = """- 頼まれた所だけを直す。ほかの文・図・ページは変えない
 - **数字・固有の名前・事実を足さない。** 使ってよいのは、いまの資料と頼みごとと素材にあるものだけ

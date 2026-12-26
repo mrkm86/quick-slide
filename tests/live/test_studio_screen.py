@@ -81,7 +81,7 @@ class StudioScreenTest(StudioCase):
         """検査の件数から結果を開いて印を出し、段を送り、直しを履歴の引き出しから元に戻す。"""
         root = make(self.work)
         (root / "pages" / "end.html").write_text(WIDE, encoding="utf-8", newline="\n")
-        edit.apply(root, {"do": "add", "id": "steps", "title": "段のあるページ", "html": '<section><h2>段のあるページ</h2><p data-step="1">一</p><p data-step="2">二</p></section>'})
+        edit.apply(root, {"do": "add", "id": "steps", "title": "段のあるページ", "html": '<section><h2>段のあるページ</h2><p data-step="1">一</p><p data-step="3">二</p></section>'})
         edit.apply(root, {"do": "mode", "page": "steps", "value": "motion"})
         page, by = self.screen(self.desk([]))
         page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
@@ -98,6 +98,9 @@ class StudioScreenTest(StudioCase):
         by.press("次の段を出す（1 / 3）")
         page.until(f"{step} !== {json.dumps(first)} && state.deck.page === 'steps'", what="次の段")
         self.assertIn("slides/steps/", page.eval(step))
+        # 段の値が飛んでいても（1 と 3）、指摘は何番目の画像かで合わせる。作業が無いのに絵が無ければ、古い絵を残さない
+        self.assertEqual(page.eval("state.deck.pages.find((p) => p.id === 'end').findings[0].at"), 0)
+        self.assertEqual(page.eval("(() => { const x = state.deck.pages[0], was = x.image; x.image = ''; render(); const gone = !sheets.get('cover').img.hasAttribute('src') && !sheets.get('cover').blank.hidden; x.image = was; render(); return gone; })()"), True)
 
         by.press("1 ページ目の操作")
         by.choose("非表示スライドに設定")
@@ -108,8 +111,10 @@ class StudioScreenTest(StudioCase):
         rows = page.eval("[...document.querySelectorAll('#drawer-body li span')].map((x) => x.textContent)")
         self.assertIn("非表示スライドに設定した", rows[0])
         self.assertEqual(len(rows), 3, "新しい順に、残っている直しが全部並ぶ")
+        by.focus("元に戻す")
         by.press("元に戻す")
         self.settled(page, "cover,plan,end,steps")
+        page.until("document.activeElement.id === 'undo'", what="続けて戻せる")
         self.assertTrue(page.eval("document.getElementById('drawer').open"))
         self.mouse(page, "mousePressed", 100, 500)                      # 引き出しの外側を押すと閉じる
         self.mouse(page, "mouseReleased", 100, 500)
@@ -186,6 +191,9 @@ class StudioScreenTest(StudioCase):
         time.sleep(1)
         loaded = "[...document.querySelectorAll('#deck-pages img')].filter((i) => i.complete && i.naturalWidth).length"
         self.assertLess(page.eval(loaded), 20, "開いた直後に、遠いページまで読んでいる")
+        asked = page.eval("new Set(performance.getEntriesByType('resource').map((x) => x.name).filter((n) => /slide-\\d+\\.png/.test(n))).size")
+        print(f"開いた直後に読んだページの画像: {asked} / 30")
+        self.assertLess(asked, 25, "開いた直後に、遠いページの画像まで取りに行っている")
         current = "[cur, location.hash, document.querySelector('#pages [aria-current]').closest('li').dataset.id]"
         for width in (1280, 390):
             page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
@@ -199,6 +207,12 @@ class StudioScreenTest(StudioCase):
         by.press("30 ページ目を開く: 足した 30")
         time.sleep(1)
         self.assertEqual(page.eval("cur"), "p30", "末尾を選んだあと、前のページに戻った")
+        for width in (600, 1280):                                     # 幅が変わっても、見ているページが残る
+            by.press("20 ページ目を開く: 足した 20")
+            time.sleep(0.5)
+            page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(1)
+            self.assertEqual(page.eval("[cur, Math.abs(fromHead(sheets.get('p20').li)) < 40]"), ["p20", True], f"幅 {width}")
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
         by.focus("1 ページ目を開く: 窓口を、ひとつにする")
         for _ in range(19):
@@ -209,7 +223,7 @@ class StudioScreenTest(StudioCase):
         edit.apply(root, {"do": "words", "page": "plan", "layer": "text", "item": 1, "to": "受付は 2 つにできる"})
         page.until(f"{ready} && sheets.get('plan').img.src !== {json.dumps(far)}", seconds=90, what="替わったページだけ差し替わる")
         self.assertEqual(page.eval("[scrollY, cur, sheets.get('p20').img.src]"), [y, "p20", near])
-        top = "Math.round(sheets.get('p20').li.getBoundingClientRect().top)"
+        top = "Math.round(fromHead(sheets.get('p20').li))"
         was = page.eval(top)
         page.eval("hide(entry('plan'), true)")
         page.until(f"{ready} && state.deck.order[1].hidden && location.hash === '#19'", seconds=90, what="遠いページを非表示に")

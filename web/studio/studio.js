@@ -87,7 +87,7 @@ function line() {
 
 function thumb(x) {
   if (!x.image && !thumbs.has(x.id)) return el("span", { class: "blank" }, x.hidden ? "非表示スライド" : "まだ描いていない");
-  if (!thumbs.has(x.id)) thumbs.set(x.id, el("img", { alt: "", draggable: "false" }));
+  if (!thumbs.has(x.id)) thumbs.set(x.id, el("img", { alt: "", draggable: "false", loading: "lazy" }));
   const img = thumbs.get(x.id);
   if (x.image && img.getAttribute("src") !== x.image) img.src = x.image;
   return img;
@@ -131,7 +131,8 @@ function sheet(id) {
 function fill(x, item, no) {
   const p = item.hidden ? null : visible(item.id), steps = p ? p.steps : [], stop = steps.length ? (stopAt.get(item.id) || 0) % steps.length : 0;
   const src = (steps.length ? steps[stop] : p ? p.image : item.image) || "";
-  if (src && x.img.getAttribute("src") !== src) x.img.src = src;              // 描き直しの間は、前の絵を残す
+  if (src && x.img.getAttribute("src") !== src) x.img.src = src;
+  else if (!src && !state.busy && !state.waiting) x.img.removeAttribute("src");      // 描き直しの間だけ前の絵を残す。止めた・失敗したあとは、古い絵を正しい絵に見せない
   x.img.hidden = !x.img.getAttribute("src");
   x.blank.hidden = !x.img.hidden;
   x.img.alt = item.hidden ? `非表示スライド: ${item.title}` : `${no} ページ目: ${item.title}`;
@@ -140,7 +141,7 @@ function fill(x, item, no) {
   x.tag.hidden = !item.hidden;
   x.step.hidden = !steps.length;
   x.step.textContent = steps.length ? `${stop < steps.length - 1 ? "次の段を出す" : "最初の段に戻す"}（${stop + 1} / ${steps.length}）` : "";
-  const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (f.stop == null ? !steps.length || stop === steps.length - 1 : f.stop === stop)) : [];
+  const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (!steps.length || f.at === stop)) : [];
   x.marks.replaceChildren(...rows.map((f) => {
     const m = el("i", { class: f.level }), [left, top, w, h] = f.rect;
     Object.assign(m.style, { left: `${(left - 6) / 19.2}%`, top: `${(top - 6) / 10.8}%`, width: `${(w + 12) / 19.2}%`, height: `${(h + 12) / 10.8}%` });
@@ -148,14 +149,22 @@ function fill(x, item, no) {
   }));
 }
 
+// 見ているページの、帯の下からの位置。帯の高さ・窓の幅・ページの大きさが変わっても、ここへ戻す
+let held = 0;
+const fromHead = (li) => li.getBoundingClientRect().top - $("top").offsetHeight;
+function hold() { const li = sheets.get(cur)?.li; if (li?.isConnected) held = fromHead(li); }
+function nudge(by) { if (Math.abs(by) >= 1) { scrollBy(0, by); jumped = scrollY; } }
+new ResizeObserver(() => { const li = sheets.get(cur)?.li; if (li?.isConnected) nudge(fromHead(li) - held); }).observe($("deck-pages"));
+
 /** 中央に、全部のページを順に並べる。並べ替え・非表示の前後で、見ているページの画面の上の位置を変えない。 */
 function render() {
-  const d = state.deck, list = $("deck-pages"), held = sheets.get(cur)?.li, was = held?.isConnected ? held.getBoundingClientRect().top : null;
+  const d = state.deck, list = $("deck-pages"), kept = sheets.get(cur)?.li, was = kept?.isConnected ? fromHead(kept) : null;
   let no = 0;
   const rows = d.order.map((item) => { const x = sheet(item.id); fill(x, item, item.hidden ? 0 : ++no); x.li.classList.toggle("on", item.id === cur); return x.li; });
   for (const li of [...list.children]) if (!rows.includes(li)) { li.remove(); sheets.delete(li.dataset.id); }
   rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
-  if (was !== null && held.isConnected) { const moved = held.getBoundingClientRect().top - was; if (moved) { scrollBy(0, moved); jumped = scrollY; } }
+  if (was !== null && kept.isConnected) nudge(fromHead(kept) - was);
+  hold();
 }
 
 /** 見ているページを決める。jump なら、中央をそのページまで動かす。 */
@@ -166,6 +175,7 @@ function choose(id, jump = true) {
     document.documentElement.style.setProperty("--head", `${$("top").offsetHeight}px`);
     if (li && !li.previousElementSibling) scrollTo(0, 0); else li?.scrollIntoView({ block: "start" });      // 先頭は、いちばん上
     jumped = scrollY;
+    hold();
   }
   follow();
 }
@@ -203,10 +213,11 @@ function locate() {
   if (!rows.length || max <= 0) return;
   const head = $("top").offsetHeight, at = head + (innerHeight - head) * Math.min(1, scrollY / max);
   const li = rows.filter((x) => x.getBoundingClientRect().top <= at).pop() || rows[0];
-  if (li.dataset.id !== cur) choose(li.dataset.id, false);
+  if (li.dataset.id !== cur) { choose(li.dataset.id, false); hold(); }
 }
 let waiting = false;
 addEventListener("scroll", () => {
+  hold();
   if (jumped !== null && Math.abs(scrollY - jumped) < 2) return;
   jumped = null;
   if (waiting || !state?.deck) return;
@@ -339,6 +350,11 @@ for (const name of ["blur", "resize", "wheel"]) addEventListener(name, () => clo
 
 // 右から出る引き出し（操作の履歴・検査の結果）
 const when = (at) => at.replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*/, "$1/$2 $3");
+/** そのページを、印を出せる段にする（いまの段に指摘が無ければ、最初の指摘の段）。 */
+function toMarked(p) {
+  const at = (stopAt.get(p.id) || 0) % Math.max(1, p.steps.length), rows = p.findings.filter((f) => f.rect);
+  if (p.steps.length && rows.length && !rows.some((f) => f.at === at)) stopAt.set(p.id, rows[0].at);
+}
 function historyBody(rows) {
   return [el("p", { class: "hint" }, "戻せるのは、いちばん新しい直しから 1 つずつ。戻した直しは、やり直せない。ファイルを直接書き換えた分は載らない。"),
     rows.length ? el("ol", {}, ...rows.map((h, i) => el("li", {}, el("time", { datetime: h.at }, when(h.at)), el("span", {}, h.say),
@@ -346,8 +362,8 @@ function historyBody(rows) {
 }
 function checksBody(pages) {
   const rows = pages.filter((p) => p.checked && p.findings.length);
-  return [el("button", { type: "button", id: "overlay", "aria-pressed": String(overlay), onclick: () => { overlay = !overlay; delete shown.drawer; render(); drawer(); $("overlay").focus(); } }, overlay ? "検査の印を消す" : "検査の印を表示"),
-    ...rows.map((p) => el("section", {}, el("h3", {}, el("button", { type: "button", onclick: () => { $("drawer").close(); choose(p.id); } }, `${p.no} ページ目: ${p.title}`)),
+  return [el("button", { type: "button", id: "overlay", "aria-pressed": String(overlay), onclick: () => { overlay = !overlay; if (overlay) rows.forEach(toMarked); delete shown.drawer; render(); drawer(); $("overlay").focus(); } }, overlay ? "検査の印を消す" : "検査の印を表示"),
+    ...rows.map((p) => el("section", {}, el("h3", {}, el("button", { type: "button", onclick: () => { $("drawer").close(); if (overlay) { toMarked(p); render(); } choose(p.id); } }, `${p.no} ページ目: ${p.title}`)),
       el("ul", {}, ...p.findings.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text))))),
     rows.length ? null : el("p", {}, "このページの検査の結果は無い。")];
 }
@@ -356,7 +372,11 @@ function drawer() {
   if (!$("drawer").open || !d) return;
   $("drawer-h").textContent = opened === "history" ? "操作の履歴" : "検査の結果";
   part("drawer", [opened, overlay, opened === "history" ? d.history : d.pages.map((p) => [p.id, p.no, p.checked, p.findings])],
-    () => $("drawer-body").replaceChildren(...(opened === "history" ? historyBody(d.history) : checksBody(d.pages)).filter(Boolean)));
+    () => {
+      const had = $("drawer-body").contains(document.activeElement);
+      $("drawer-body").replaceChildren(...(opened === "history" ? historyBody(d.history) : checksBody(d.pages)).filter(Boolean));
+      if (had) ($("undo") || $("drawer-close")).focus();           // 続けて戻せるように
+    });
 }
 function openDrawer(kind) {
   opened = kind;
