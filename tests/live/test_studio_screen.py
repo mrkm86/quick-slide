@@ -107,6 +107,11 @@ class StudioScreenTest(StudioCase):
         self.assertEqual(sorted(n for n in set(names) if names.count(n) > 1), [], "同じ名前が 2 つある")
         page.raise_if_broken()
 
+    def pick(self, by, item: str) -> None:
+        """上の帯のメニューから選ぶ。"""
+        by.press("資料のメニュー")
+        by.choose(item)
+
     def order(self, page) -> str:
         return page.eval("state.deck.order.map((x) => x.id + (x.hidden ? '(隠)' : '')).join()")
 
@@ -232,7 +237,7 @@ class StudioScreenTest(StudioCase):
         menu("このページを隠す")
         self.settled(page, "cover,plan(隠),end")
 
-        by.press("PDF を書き出す")                                    # 隠したページは入らない
+        self.pick(by, "PDF を書き出す")                                    # 隠したページは入らない
         self.said(page, "書き出した")
         pdf = (root / "out" / "deck.pdf").read_bytes()
         self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", pdf)), 2)
@@ -252,10 +257,10 @@ class StudioScreenTest(StudioCase):
 
         page.eval("window.blank = 0; new MutationObserver(() => { if (document.getElementById('frame').hidden) window.blank++; }).observe(document.getElementById('frame'), { attributes: true })")
         done = page.eval("state.done")
-        by.press("PDF を書き出す")
+        self.pick(by, "PDF を書き出す")
         page.until(f"state.done > {done}", seconds=90, what="PDF ができる")
         self.assertEqual(page.eval("window.blank"), 0, "書き出しの間に、中央のスライドが消えた")
-        by.press("スライドショー（全画面）")
+        self.pick(by, "スライドショー（全画面）")
         page.until("showing !== null && showing.frame.src.endsWith('#1')", what="いまのページから始まる")
         time.sleep(1.5)
         self.key(page, "ArrowRight")
@@ -268,6 +273,7 @@ class StudioScreenTest(StudioCase):
         page.eval("go('cover')")
         on("cover")
         page.until("!document.fullscreenElement", what="全画面を抜けた")
+        by.press("資料のメニュー")
         where = self.middle(page, "#show")                              # 本物の押し方なら全画面になる。そこでも押して進む
         self.mouse(page, "mousePressed", *where)
         self.mouse(page, "mouseReleased", *where)
@@ -307,6 +313,18 @@ class StudioScreenTest(StudioCase):
         by.choose("画像をコピー")                                      # 許されない場では、保存に切り替えて、そう言う
         page.until(f"{status}.includes('画像を保存した')", what="保存に切り替わる")
         self.assertEqual(page.eval("window.saved.length"), 1)
+
+        page.eval("scrollTo(0, 0)")
+        by.focus("資料のメニュー")                                       # 上の帯のメニューも、キーだけで開けて選べる
+        self.key(page, "Enter")
+        page.until("document.activeElement.id === 'show'", what="資料のメニューが開く")
+        self.key(page, "ArrowDown")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "PDF を書き出す")
+        self.key(page, "Escape")
+        self.assertTrue(page.eval("document.getElementById('app-list').hidden && document.activeElement.id === 'app-menu'"))
+        page.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.5)
+        self.assertEqual(page.eval("[document.querySelector('header').offsetHeight <= 52, Math.round(document.getElementById('frame').getBoundingClientRect().width), document.documentElement.scrollWidth]"), [True, 390, 390])
 
         for width in (900, 600, 400):                                 # 狭い幅でも、一覧はほかの欄に重ならない。下まで送っても同じ
             page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 420, "deviceScaleFactor": 1, "mobile": False})

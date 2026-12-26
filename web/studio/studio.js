@@ -39,11 +39,36 @@ function part(name, data, draw) {
   draw(data);
 }
 
+/** 裏で動いている事を、利用者に通じる言い方にする。 */
+function doing(s) {
+  const label = s.busy, at = s.say || "", head = "作業中: ";
+  let m;
+  if ((m = /^(.+) を書き出す$/.exec(label))) return `${head}${m[1]} を書き出しています…`;
+  if ((m = /絵を (\d+) 枚中 (\d+) 枚描いた/.exec(at))) return `${head}絵を描いています（${m[1]} 枚中 ${m[2]} 枚できた）…`;
+  if ((m = /絵を (\d+) 枚描いている/.exec(at))) return `${head}絵を描いています（${m[1]} 枚）…`;
+  if (label === "元に戻す") return `${head}元に戻しています…`;
+  if ((m = /(\d+ ページ中 \d+ ページ目)を確かめている/.exec(at))) return `${head}描き直しています（${m[1]}）…`;
+  if (label === "資料のファイルが変わった" || /一覧を作っている|絵の枠を見ている|できた。/.test(at)) return `${head}描き直しています…`;
+  if (/(考えている|決めている|読んでいる|書いている|書いた|直している)/.test(at)) return `${head}${at}…`;        // 新しい資料を作る途中
+  return `${head}資料を修正しています…`;
+}
+
+/** 帯のすぐ下の 1 行。動いている間は何をしているか、終わったら結果。何も起きていなければ空。 */
 function line() {
-  const s = state;
-  $("say").textContent = failed || note || (s ? (s.busy && s.say ? s.say : s.say || (s.deck ? "資料を開いている" : "どんな資料を作るかを書く")) + (s.waiting ? `（順番待ち ${s.waiting} つ）` : "") : "つないでいる");
+  const s = state, d = s && s.deck, last = s && s.told[s.told.length - 1], waiting = s && s.waiting ? `（順番待ち ${s.waiting} つ）` : "";
+  let text = failed || note, bad = Boolean(failed), alerts = "";
+  if (!s) text = text || "つないでいる";
+  else if (!text && (s.busy || s.waiting)) text = (s.busy ? doing(s) : "作業中: 順番を待っています…") + waiting;
+  else if (!text && last) {
+    text = last.said.replace(/。検査の誤りは無い/, "");
+    bad = !last.ok;
+    if (d && (d.errors || d.warnings)) alerts = [d.errors && `検査の誤り ${d.errors} 件`, d.warnings && `注意 ${d.warnings} 件`].filter(Boolean).join("・");
+  }
+  const now = JSON.stringify([text, alerts]);
+  if (shown.say !== now) { shown.say = now; $("say").replaceChildren(text, ...(alerts ? [el("strong", {}, ` ${alerts}`)] : [])); }      // 同じ文は書き直さない（読み上げが繰り返さないように）
+  $("say").classList.toggle("ng", bad);
+  $("note").classList.toggle("busy", Boolean(s && (s.busy || s.waiting)));
   $("stop").hidden = !(s && s.busy);
-  const d = s && s.deck;
   $("show").disabled = !(d && d.url) || Boolean(s.busy) || s.waiting > 0;      // 描き直しの前の資料には、隠したページが残っている
   $("pdf").disabled = !(d && d.pages.length);
 }
@@ -143,7 +168,7 @@ function arrange(s) {
 }
 
 // 上の帯の高さは幅で変わる。一覧は、そのすぐ下に残す
-new ResizeObserver(() => document.documentElement.style.setProperty("--head", `${document.querySelector("header").offsetHeight}px`)).observe(document.querySelector("header"));
+new ResizeObserver(() => document.documentElement.style.setProperty("--head", `${$("top").offsetHeight}px`)).observe($("top"));
 
 // 一覧の中の ↑↓ はページを送り、Alt を押しながらなら並べ替える
 $("pages").addEventListener("keydown", (e) => {
@@ -238,6 +263,7 @@ function draw() {
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
   if (d) peekKey = peek ? peekKey || d.key : d.key;
+  $("bar").hidden = empty;
   if (empty) { peek = null; $("pdf-files").replaceChildren(); delete shown.pdf; place(); return; }
   if (!drag?.on) {
     const sel = peek || d.page, moved = shown.at !== sel;   // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
@@ -261,7 +287,7 @@ function draw() {
   part("fill", d.empty, (x) => { $("fill").hidden = !x.length; $("fill").textContent = `描いていない絵を描く（${x.join("・")} ページ目）`; });
   part("pdf", { title: d.title, file: d.files.find((f) => f.name === "deck.pdf") }, ({ title, file }) => $("pdf-files").replaceChildren(...(file
     ? [el("a", { href: file.url, target: "_blank", rel: "noopener" }, "PDF を開く"), el("a", { href: file.url, download: `${title}.pdf` }, "PDF を保存する")] : [])));
-  part("files", d.files, (x) => $("files").replaceChildren(...x.filter((f) => f.name !== "deck.pdf").map((f) => el("li", {}, el("a", { href: f.url, target: "_blank", rel: "noopener" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`)))));
+  part("files", d.files, (x) => $("files").replaceChildren(...x.filter((f) => f.name !== "deck.pdf").map((f) => el("a", { href: f.url, target: "_blank", rel: "noopener", role: "menuitem", tabindex: "-1" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`))));
   place();
 }
 
@@ -301,21 +327,28 @@ $("still").addEventListener("wheel", (e) => {                           // 隠�
   turned = e.timeStamp;
 }, { passive: false });
 // このページの操作（⋮）
-function menu(open) {
-  $("menu-list").hidden = !open;
-  $("menu").setAttribute("aria-expanded", String(open));
-  if (open) $("copy").focus();
+/** 開くボタンと項目の並び。矢印で選び、Esc で閉じる。閉じる・開く の関数を返す。 */
+function dropdown(button, list) {
+  const box = button.parentElement, items = () => [...list.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  const set = (open) => {
+    list.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (open) items()[0]?.focus();
+  };
+  button.onclick = () => set(list.hidden);
+  box.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    const all = items(), at = all.indexOf(document.activeElement), by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (by) { e.preventDefault(); all[(at + by + all.length) % all.length].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); set(false); button.focus(); }
+  });
+  box.addEventListener("focusout", (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) set(false); });
+  addEventListener("click", (e) => { if (!box.contains(e.target)) set(false); });
+  addEventListener("blur", () => set(false));                                       // 枠（スライド）を押したときも閉じる
+  return set;
 }
-$("menu").onclick = () => menu($("menu-list").hidden);
-$("corner").addEventListener("keydown", (e) => {
-  if ($("menu-list").hidden) return;
-  const items = [...$("menu-list").children], at = items.indexOf(document.activeElement), by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-  if (by) { e.preventDefault(); items[(at + by + items.length) % items.length].focus(); }
-  else if (e.key === "Escape") { e.preventDefault(); menu(false); $("menu").focus(); }
-});
-$("corner").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("corner").contains(e.relatedTarget)) menu(false); });
-addEventListener("click", (e) => { if (!$("corner").contains(e.target)) menu(false); });
-addEventListener("blur", () => menu(false));                                                   // 枠（スライド）を押したときも閉じる
+const menu = dropdown($("menu"), $("menu-list")), appMenu = dropdown($("app-menu"), $("app-list"));
+$("app-list").addEventListener("click", (e) => { if (e.target.closest('[role="menuitem"]')) { appMenu(false); $("app-menu").focus(); } });
 
 function tell(text) { note = text; line(); }
 /** いまのページの画像（書き出しと同じ絵）をクリップボードへ。許されない場では、画像を保存する。 */
@@ -369,9 +402,9 @@ function endShow() {
   $("showing").hidden = true;
   const p = state.deck?.pages.find((x) => x.out === at);
   if (p) go(p.id);                                        // 終えたページを開いておく
-  $("show").focus();
+  $("app-menu").focus();
 }
-$("show").onclick = startShow;
+$("show").onclick = startShow;                  // 押した直後に呼ぶ（全画面は、利用者の操作からだけ）
 $("leave").onclick = endShow;
 addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) endShow(); });
 addEventListener("keydown", (e) => { if (e.key === "Escape") endShow(); });

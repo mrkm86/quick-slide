@@ -7,16 +7,29 @@
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
+<div id="top">
 <header>
   <h1 id="title">資料を開いていない</h1>
-  <p id="say" role="status" aria-live="polite" aria-label="いまの進み">つないでいる</p>
-  <div id="bar" class="row">
-    <button id="stop" type="button" hidden>止める</button>
-    <span id="pdf-files" class="row"></span>
-    <button id="show" type="button" disabled>スライドショー（全画面）</button>
-    <button id="pdf" type="button" disabled>PDF を書き出す</button>
+  <div id="bar" hidden>
+    <button id="app-menu" type="button" aria-label="資料のメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="app-list">≡</button>
+    <div id="app-list" class="menu" role="menu" aria-label="資料のメニュー" hidden>
+      <button id="show" type="button" role="menuitem" tabindex="-1" disabled>スライドショー（全画面）</button>
+      <button id="pdf" type="button" role="menuitem" tabindex="-1" disabled>PDF を書き出す</button>
+      <div id="exports" role="none">
+        <button type="button" role="menuitem" tabindex="-1" data-format="png">画像を書き出す</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="pptx">PPTX を書き出す</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="mp4">動画を書き出す</button>
+      </div>
+      <div id="files" role="none"></div>
+    </div>
   </div>
 </header>
+<div id="note">
+  <p id="say" role="status" aria-live="polite" aria-label="いまの進み"></p>
+  <button id="stop" type="button" hidden>止める</button>
+  <span id="pdf-files"></span>
+</div>
+</div>
 <div id="showing" hidden><button id="leave" type="button">スライドショーを終える</button></div>
 
 <div id="room" class="empty">
@@ -27,7 +40,7 @@
     <section id="view" aria-label="いまのページ" hidden>
       <div id="corner">
         <button id="menu" type="button" aria-label="このページの操作" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list">⋮</button>
-        <div id="menu-list" role="menu" aria-label="このページの操作" hidden>
+        <div id="menu-list" class="menu" role="menu" aria-label="このページの操作" hidden>
           <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
           <button id="hide-this" type="button" role="menuitem" tabindex="-1">このページを隠す</button>
         </div>
@@ -64,7 +77,6 @@
     <section id="tools" hidden>
       <button id="undo" type="button">元に戻す</button>
       <button id="fill" type="button" hidden>描いていない絵を描く</button>
-      <details id="others"><summary>ほかの書き出し</summary><div id="exports" class="row"><button type="button" data-format="png">画像を書き出す</button><button type="button" data-format="pptx">PPTX を書き出す</button><button type="button" data-format="mp4">動画を書き出す</button></div><ul id="files"></ul></details>
     </section>
     <section aria-label="資料の一覧"><h2>資料の一覧</h2><ul id="decks"></ul></section>
     <details id="more">
