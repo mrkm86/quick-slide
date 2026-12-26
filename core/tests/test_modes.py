@@ -208,6 +208,34 @@ def t_image_logo():
     check("1枚目: ロゴを置く空き" in said[2] and at(1, 130, 1042) != LOGO, "塞がった表紙に載せた")
 
 
+def t_image_footer():
+    """1 枚絵のページのフッタは前の口の位置（上端が 1015px 前後）と濃さ。図解のページのフッタは変えない。字体は配る 1 枚に埋め込まない"""
+    from PIL import Image, ImageChops
+    root, out = tmp(), tmp()
+    words = {"words": ["朝の受付"], "scene": "受付"}
+    pages = [{"id": "a", "title": "表紙", "draw": words}, {"id": "b", "title": "絵", "draw": words},
+             {"id": "c", "title": "図解", "mode": "html", "file": "pages/c.html"}]
+    (root / "pages").mkdir()
+    (root / "pages" / "c.html").write_text("<section><h2>図解</h2></section>", encoding="utf-8")
+    (root / "deck.json").write_text(json.dumps({"title": "試験", "mode": "image", "footer": "MMMM HHHH", "page_numbers": False, "pages": pages}, ensure_ascii=False), encoding="utf-8")
+    (root / "assets" / "gen").mkdir(parents=True)
+    for pid in "ab":
+        Image.new("RGB", (1920, 1080), (255, 255, 255)).save(root / "assets" / "gen" / f"{pid}-page.png")
+    cli("build", root, "--out", out, "--format", "png", "--no-fill", ok=0)
+
+    def foot(no):
+        with Image.open(out / "slides" / f"slide-{no:02d}.png") as im:
+            part = im.convert("RGB").crop((100, 980, 700, 1079))
+        box = ImageChops.difference(part, Image.new("RGB", part.size, part.getpixel((0, 0)))).convert("L").point(lambda v: 255 if v > 60 else 0).getbbox()
+        return 980 + box[1], min(part.getdata(), key=sum)
+    pic, diagram = foot(2), foot(3)
+    check(1012 <= pic[0] <= 1020, f"絵のページのフッタの位置: {pic}")
+    check(diagram[0] >= 1024 and sum(pic[1]) < sum(diagram[1]), f"図解のページのフッタが変わった: {diagram} / {pic}")
+    html = (out / "deck.html").read_text(encoding="utf-8")
+    check(html.count('class="qs-foot qs-foot-pic') == 1 and 'src:local("qs-foot-pic")' in html, "フッタのクラスか、字体の扱いが違う")
+    check("qs-foot-pic が無い" not in (out / "inspect.md").read_text(encoding="utf-8"), "内部の字体の名前を知らせた")
+
+
 def t_convert_same_order():
     """前の口に渡していた画風・絵の画風・ロゴ・テーマを convert に渡すと、描く指示が前の口と 1 字も違わない"""
     src, root = tmp(), tmp() / "deck"

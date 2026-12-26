@@ -93,7 +93,8 @@ function chromeHtml(p, i, d) {
   if (p.chrome) {
     const at = d || {};
     const style = (o) => (o ? ` style="${o}"` : "");
-    if (job.chrome.footer) parts.push(`<div class="qs-foot${at.foot?.plate ? " qs-plate" : ""}"${style([at.foot?.css, logo?.corner === "bottom-left" ? `left:calc(var(--pad-x) + ${logo.box[2] + 24}px)` : ""].filter(Boolean).join(";"))}>${esc(job.chrome.footer)}</div>`);
+    const pic = p.mode === "image";                      // 1 枚絵のページのフッタは、前の呼び方（image_slide.py）の位置・大きさ・濃さ
+    if (job.chrome.footer) parts.push(`<div class="qs-foot${pic ? " qs-foot-pic" : ""}${at.foot?.plate ? " qs-plate" : ""}"${style([at.foot?.css, logo?.corner === "bottom-left" ? `left:calc(var(--pad-x) + ${logo.box[2] + (pic ? 28 : 24)}px)` : ""].filter(Boolean).join(";"))}>${esc(job.chrome.footer)}</div>`);
     if (job.chrome.page_numbers) parts.push(`<div class="qs-no${at.no?.plate ? " qs-plate" : ""}"${style([at.no?.css, logo?.corner === "bottom-right" ? `right:calc(var(--pad-x) + ${logo.box[2] + 24}px)` : ""].filter(Boolean).join(";"))}>${i + 1}</div>`);
   }
   if (logo) {
@@ -254,7 +255,8 @@ try {
       for (const k of ["foot", "no"]) {
         if (!g[k]) continue;
         const worst = (c) => Math.min(ratio(lumOf(c), g[k].dark), ratio(lumOf(c), g[k].light));
-        const pick = [["var(--sub)", at.col["--sub"]], ["var(--ink)", at.col["--ink"]], ["var(--bg)", at.col["--bg"]], ["#ffffff", "#ffffff"], ["#111111", "#111111"]].find(([, c]) => worst(c) >= 4.7);
+        const tones = [["var(--sub)", at.col["--sub"]], ["var(--ink)", at.col["--ink"]], ["var(--bg)", at.col["--bg"]], ["#ffffff", "#ffffff"], ["#111111", "#111111"]];
+        const pick = tones.slice(k === "foot" && pages[i].mode === "image" ? 1 : 0).find(([, c]) => worst(c) >= 4.7);   // 1 枚絵のフッタは控えめな色にしない
         d[k] = pick ? { css: `color:${pick[0]}` } : { css: "color:var(--ink);background:var(--bg)", plate: true };
       }
       if (lg && pages[i].mode !== "image") {                  // 1 枚絵のページの置き場は決まっている（絵が無いうちは、載せも知らせもしない）

@@ -92,6 +92,10 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
               "watermark": (raw.get("watermark") or "").strip(), "logo": logo}
     texts = [p.html for p in deck.pages] + [chrome["footer"], chrome["watermark"], taste.css]
     faces, notes = F.faces(taste.fonts, taste.dir, texts, cfg)
+    if chrome["footer"] and any(p.mode == "image" for p in deck.pages):
+        file = M.image().foot_font()
+        if file:   # data を持たせない: 配る deck.html には字体を埋め込まない
+            faces.append({"family": "qs-foot-pic", "weight": 700, "file": file, "data": None})
     pages = [{"id": p.id, "title": p.title, "mode": p.mode, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages]
     for page, p in zip(pages, deck.pages) if logo else ():     # 1 枚絵のページは全面が絵なので、置き場は画素を見て決める
         picture = (gen or {}).get(f"{p.id}/page")
