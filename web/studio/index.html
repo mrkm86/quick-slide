@@ -21,6 +21,7 @@
 
 <div id="room" class="empty">
   <nav id="pages" aria-label="ページの一覧"></nav>
+  <p id="how" hidden>上下の矢印キーでページを選ぶ。Alt を押しながらなら、順を入れ替える。隠す・出すは、中央の右上の「このページの操作」。</p>
 
   <main>
     <section id="view" aria-label="いまのページ" hidden>
@@ -31,11 +32,15 @@
           <button id="hide-this" type="button" role="menuitem" tabindex="-1">このページを隠す</button>
         </div>
       </div>
-      <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
-      <div class="row" role="group" aria-label="ページを送る">
-        <button id="prev" type="button">前のページ</button>
-        <strong id="where"></strong>
-        <button id="next" type="button">次のページ</button>
+      <div id="stage">
+        <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
+        <img id="still" alt="" hidden>
+        <p id="no-still" hidden>隠したページの絵がまだ無い。出すと見られる。</p>
+      </div>
+      <div id="pager" role="group" aria-label="ページを送る">
+        <button id="prev" type="button" aria-label="前のページ">＜</button>
+        <strong id="where"><span id="count" aria-hidden="true"></span><span id="count-said" class="sr"></span></strong>
+        <button id="next" type="button" aria-label="次のページ">＞</button>
         <button id="step" type="button" hidden>次の段を出す</button>
       </div>
       <section id="checks" aria-label="検査の結果" hidden><h2>検査の結果</h2><ul id="findings"></ul><button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button></section>
@@ -68,6 +73,7 @@
         <label for="ask-text">どうするか（言葉で）</label>
         <textarea id="ask-text" rows="3" required placeholder="3 ページ目の見出しを短く"></textarea>
         <button type="submit">頼む</button>
+        <p id="ask-off" hidden>隠したページを見ている間は頼めない。出るページを選んでから。</p>
       </form>
       <section aria-label="これまでのやり取り"><h2>これまでのやり取り</h2><ol id="told"></ol></section>
       <p id="hands"></p>

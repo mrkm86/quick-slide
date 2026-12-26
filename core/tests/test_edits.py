@@ -486,6 +486,10 @@ def t_hidden_left_out_of_outputs():
     check(info["pages"] == 2 and [s["id"] for s in info["scenes"]] == ["cover", "end"], out + err)
     check("待ち時間" not in html and len(list((root / "out" / "slides").glob("slide-*.png"))) == 2, "隠した中身が出力にある")
     check((root / ".slide" / "hidden" / "fig.png").is_file(), "一覧の絵の控えが無い")
+    (root / ".slide" / "hidden" / "fig.png").unlink()                 # 一度も描いていない隠したページ（資料を写してきた直後など）
+    cli("build", root, "--here", ok=0)
+    check((root / ".slide" / "hidden" / "fig.png").is_file(), "控えの無い隠したページを描いていない")
+    check(len(list((root / "out" / "slides").glob("slide-*.png"))) == 2 and "待ち時間" not in (root / "out" / "deck.html").read_text(encoding="utf-8"), "控えを描いて、出力に混ざった")
     check("隠したページ fig" in cli("layers", root, ok=0)[1], "会話の側から id が分からない")
     cli("edit", root, "--page", "fig", "--show", ok=0)
     check(len(D.load(root).pages) == 3, "出せない")

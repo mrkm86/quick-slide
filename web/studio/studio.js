@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const frame = $("frame");
 let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
+let peek = null, peekKey = "";                                                                // 隠したページを見ている間の id（サーバの「いまのページ」は、出るページのまま）
 let pending = null, drag = null, dragged = false, showing = null, note = "";             // note: 次に状態が変わるまで出す 1 行                                             // pending: 送ったがまだ返っていない並び
 const thumbs = new Map();                                                                     // id → 小さな絵。描き直しの間は、前の絵を残す
 
@@ -72,33 +73,47 @@ function thumb(x) {
 }
 
 function pagesList() {
-  const d = state.deck, was = document.activeElement, held = $("pages").contains(was) && { id: was.closest("li").dataset.id, act: was.dataset.act };
+  const d = state.deck, was = document.activeElement, held = $("pages").contains(was) && was.closest("li").dataset.id;
   let no = 0;
+  const sel = peek || d.page;
   $("pages").replaceChildren(el("ol", {}, ...d.order.map((x) => {
-    const n = x.hidden ? 0 : ++no, current = x.id === d.page;
-    const act = (name, text, more) => el("button", { type: "button", "data-act": name, ...more }, text);
+    const n = x.hidden ? 0 : ++no;
     return el("li", { "data-id": x.id, class: x.hidden ? "off" : "" },
-      el("button", { type: "button", class: "thumb", "data-act": "open", "aria-label": x.hidden ? `隠したページ: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": current ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown", onclick: () => { if (!x.hidden) go(x.id); } },
-        el("span", { class: "no" }, n ? String(n) : ""), thumb(x)),
-      x.hidden ? el("div", { class: "acts" }, act("show", "出す", { "aria-label": `隠したページ「${x.title}」を出す`, onclick: () => hide(x, false) }))
-        : current ? el("div", { class: "acts" }, act("up", "前へ", { onclick: () => shift(x.id, -1) }), act("down", "後ろへ", { onclick: () => shift(x.id, 1) }), act("hide", "隠す", { onclick: () => hide(x, true) })) : null);
+      el("button", { type: "button", class: "thumb", "aria-label": x.hidden ? `隠したページ: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": x.id === sel ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown", "aria-describedby": "how", onclick: () => choose(x) },
+        el("span", { class: "no" }, n ? String(n) : ""), thumb(x)));
   })));
-  if (held) focusPage(held.id, held.act);
+  if (held) focusPage(held);
 }
 
-function focusPage(id, act = "open") {
+function focusPage(id) {
   const li = [...$("pages").querySelectorAll("li")].find((x) => x.dataset.id === id);
   if (!li) return;
-  (li.querySelector(`[data-act="${act}"]`) || li.querySelector("button")).focus({ preventScroll: true });
+  li.querySelector("button").focus({ preventScroll: true });
   li.scrollIntoView({ block: "nearest" });
 }
 
 /** 返事を待たずに、見ているページを移す（続けて押しても、進む）。 */
 function go(id) {
-  const d = state.deck;
-  if (id !== d.page) { d.page = id; d.stop = 0; d.stops = 1; draw(); }
+  const d = state.deck, was = peek;
+  peek = null;
+  if (id !== d.page || was) { if (id !== d.page) { d.page = id; d.stop = 0; d.stops = 1; } draw(); }
   const mine = want = { id };
   send("page", { page: id }).then(() => setTimeout(() => { if (want === mine) want = null; }, 1000));
+}
+
+/** 一覧で選ぶ。隠したページは出力の HTML に無いので、控えの絵を中央に出すだけにする。 */
+function choose(x) {
+  if (!x.hidden) return go(x.id);
+  peek = x.id;
+  draw();
+}
+const selected = () => state.deck.order.find((x) => x.id === (peek || state.deck.page));
+
+/** 並びで from から by の向きにある、次の出るページ。 */
+function beside(from, by) {
+  const order = state.deck.order;
+  for (let i = order.findIndex((x) => x.id === from) + by; order[i]; i += by) if (!order[i].hidden) return order[i];
+  return null;
 }
 
 const hide = (x, value) => send("op", { op: { do: "page-set", page: x.id, key: "hidden", value }, label: `「${x.title}」を${value ? "隠す" : "出す"}` });
@@ -137,8 +152,8 @@ $("pages").addEventListener("keydown", (e) => {
   e.preventDefault();
   const id = li.dataset.id;
   if (e.altKey) { shift(id, by); focusPage(id); return; }
-  const order = state.deck.order;
-  for (let i = order.findIndex((x) => x.id === id) + by; order[i]; i += by) if (!order[i].hidden) { go(order[i].id); focusPage(order[i].id); return; }
+  const order = state.deck.order, to = order[order.findIndex((x) => x.id === id) + by];
+  if (to) { choose(to); focusPage(to.id); }
 });
 
 // つまんで動かす
@@ -188,6 +203,23 @@ function ideas(x) {
     el("span", { class: "no" }, String(o.no)), el("span", {}, `番の案にする: ${o.title}${o.no === x.chosen ? "（いま入っている）" : ""}`))));
 }
 
+/** 見ている隠したページの、中央の絵と操作。出されたら（ほかの所からでも）、そのページを開く。 */
+function peeking() {
+  const d = state.deck;
+  if (peek && (!d || d.key !== peekKey || !d.order.some((x) => x.id === peek))) peek = null;
+  const x = peek && d.order.find((y) => y.id === peek);
+  if (x && !x.hidden) return go(x.id);
+  $("still").hidden = !x || !x.image;
+  if (x && x.image && $("still").getAttribute("src") !== x.image) $("still").src = x.image;
+  if (x) $("still").alt = `隠したページの見た目: ${x.title}`;
+  $("no-still").hidden = !x || !!x.image;
+  $("frame").classList.toggle("away", !!x);                          // 枠は読み直さないように、残したまま見えなくする
+  $("hide-this").textContent = x ? "このページを出す" : "このページを隠す";
+  $("ask").querySelector("button[type=submit]").disabled = !!x;        // 「このページ」が別のページを指さないように
+  $("ask-off").hidden = !x;
+  return x;
+}
+
 function draw() {
   arrange(state);
   const s = state, d = s.deck, p = now(), empty = !d || !d.pages.length;
@@ -205,16 +237,26 @@ function draw() {
   if (d && d.wrong) failed = failed || `資料が読めない: ${d.wrong}`;
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
-  if (empty) { $("pdf-files").replaceChildren(); delete shown.pdf; place(); return; }
+  if (d) peekKey = peek ? peekKey || d.key : d.key;
+  if (empty) { peek = null; $("pdf-files").replaceChildren(); delete shown.pdf; place(); return; }
   if (!drag?.on) {
-    const moved = shown.at !== d.page;                  // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
-    part("pages", { order: d.order, page: d.page }, pagesList);
-    shown.at = d.page;
+    const sel = peek || d.page, moved = shown.at !== sel;   // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
+    part("pages", { order: d.order, page: sel }, pagesList);
+    shown.at = sel;
     if (moved) $("pages").querySelector("[aria-current]")?.closest("li").scrollIntoView({ block: "nearest" });
   }
   part("ideas", d.ideas, ideas);
-  part("findings", { no: p.no, findings: p.findings, checked: p.checked }, findings);
-  part("where", [p.no, d.pages.length, d.stop, d.stops], ([no, n, stop, stops]) => { $("where").textContent = `${n} ページ中 ${no} ページ目${stops > 1 ? `（${stops} 段中 ${stop + 1}）` : ""}`; $("prev").disabled = no === 1; $("next").disabled = no === n; $("step").hidden = stops < 2; $("step").textContent = stop < stops - 1 ? "次の段を出す" : "最初の段に戻す"; });
+  const x = peeking();
+  part("findings", x ? { findings: [], checked: false } : { no: p.no, findings: p.findings, checked: p.checked }, findings);
+  part("where", [p.no, d.pages.length, d.stop, d.stops, x && x.id, x && !beside(x.id, -1), x && !beside(x.id, 1)], ([no, n, stop, stops, off, first, last]) => {
+    // 数えるのは出るページだけ（PDF のページ番号と同じ）
+    $("count").textContent = off ? "隠したページ" : `${no} / ${n}`;
+    $("count-said").textContent = off ? "隠したページ（出力に入らない）" : `${n} ページ中 ${no} ページ目${stops > 1 ? `（${stops} 段中 ${stop + 1}）` : ""}`;
+    $("prev").disabled = off ? first : no === 1;
+    $("next").disabled = off ? last : no === n;
+    $("step").hidden = !!off || stops < 2;
+    $("step").textContent = `${stop < stops - 1 ? "次の段を出す" : "最初の段に戻す"}（${stop + 1} / ${stops}）`;
+  });
   part("undo", d.undo, (x) => { $("undo").disabled = !x; $("undo").replaceChildren("元に戻す", el("small", {}, x ? `戻るもの: ${x}` : "戻せる直しは無い")); });
   part("fill", d.empty, (x) => { $("fill").hidden = !x.length; $("fill").textContent = `描いていない絵を描く（${x.join("・")} ページ目）`; });
   part("pdf", { title: d.title, file: d.files.find((f) => f.name === "deck.pdf") }, ({ title, file }) => $("pdf-files").replaceChildren(...(file
@@ -250,7 +292,14 @@ async function watch() {
   }
 }
 
-const move = (by) => { const d = state.deck, i = d.pages.findIndex((p) => p.id === d.page) + by; if (d.pages[i]) go(d.pages[i].id); };
+const move = (by) => { const to = beside(peek || state.deck.page, by); if (to) go(to.id); };
+let turned = 0;
+$("still").addEventListener("wheel", (e) => {                           // 隠したページの絵の上でも、ホイールで前後へ
+  if (e.ctrlKey || !e.deltaY) return;
+  e.preventDefault();
+  if (e.timeStamp - turned > 300) move(e.deltaY > 0 ? 1 : -1);
+  turned = e.timeStamp;
+}, { passive: false });
 // このページの操作（⋮）
 function menu(open) {
   $("menu-list").hidden = !open;
@@ -271,25 +320,26 @@ addEventListener("blur", () => menu(false));                                    
 function tell(text) { note = text; line(); }
 /** いまのページの画像（書き出しと同じ絵）をクリップボードへ。許されない場では、画像を保存する。 */
 async function copyPage() {
-  const d = state.deck, p = now();
+  const d = state.deck, p = peek ? selected() : now();
   menu(false);
   $("menu").focus();
-  if (!p || !p.image || !p.checked) return tell("描き直しの途中なので、終わってからもう一度選ぶ");
+  if (!p || !p.image || (!peek && !p.checked)) return tell(peek ? "このページの画像はまだ無い" : "描き直しの途中なので、終わってからもう一度選ぶ");
+  const name = peek ? "隠したページ" : `${p.no} ページ目`;
   const png = fetch(p.image).then((r) => { if (!r.ok) throw new Error("画像が無い"); return r.blob(); });
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);        // 押した直後に呼ぶ（待ってからだと、断るブラウザがある）
-    tell(`${p.no} ページ目の画像をコピーした`);
+    tell(`${name}の画像をコピーした`);
   } catch {
     try {
       const url = URL.createObjectURL(await png);
-      el("a", { href: url, download: `${d.title}-${p.no}.png` }).click();
+      el("a", { href: url, download: `${d.title}-${p.no || p.id}.png` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      tell(`このブラウザではコピーできないので、${p.no} ページ目の画像を保存した`);
-    } catch { tell(`${p.no} ページ目の画像をコピーも保存もできなかった。少し待ってもう一度選ぶ`); }
+      tell(`このブラウザではコピーできないので、${name}の画像を保存した`);
+    } catch { tell(`${name}の画像をコピーも保存もできなかった。少し待ってもう一度選ぶ`); }
   }
 }
 $("copy").onclick = copyPage;
-$("hide-this").onclick = () => { const x = state.deck.order.find((y) => y.id === state.deck.page); menu(false); $("menu").focus(); if (x) hide(x, true); };
+$("hide-this").onclick = () => { const x = selected(); menu(false); $("menu").focus(); if (x) hide(x, !x.hidden); };
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
 $("step").onclick = () => { const d = state.deck; send("page", { page: d.page, stop: d.stop < d.stops - 1 ? d.stop + 1 : 0, stops: d.stops }); };
@@ -299,7 +349,8 @@ $("pdf").onclick = () => send("export", { format: "pdf" });
 
 /** 書き出した 1 枚の HTML を、いまのページから全画面で開く。再生の仕組みは、資料の中の物をそのまま使う。 */
 function startShow() {
-  const d = state.deck, p = now();
+  const d = state.deck, next = peek && (beside(peek, 1) || beside(peek, -1));      // 隠したページを見ているときは、次の出るページから
+  const p = next ? d.pages.find((x) => x.id === next.id) : now();
   if (showing || !p || !d.url) return;
   const f = el("iframe", { title: "スライドショー", sandbox: "allow-scripts", allow: "fullscreen" });
   f.src = `${d.url}?v=${d.stamp}&show=1#${p.out}`;

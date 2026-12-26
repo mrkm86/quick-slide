@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import html
 import json
 import os
@@ -26,6 +27,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -174,6 +176,26 @@ def keep_hidden(deck: D.Deck, out: Path) -> None:
             shutil.copyfile(shot, to / f"{p.id}.png")
 
 
+def draw_hidden(deck: D.Deck, taste: T.Taste) -> None:
+    """控えの無い（か、ページのファイルより古い）隠したページは、ここで描く。画面で中身を見られるように。描けなくても、書き出しは続ける。"""
+    to = PL.work(deck.root) / "hidden"
+    lack = [p for p in deck.hidden if not (to / f"{p.id}.png").is_file() or (p.file and p.file.stat().st_mtime > (to / f"{p.id}.png").stat().st_mtime)]
+    if not lack:
+        return
+    try:
+        to.mkdir(parents=True, exist_ok=True)
+        only = dataclasses.replace(deck, pages=[dataclasses.replace(p, no=p.at + 1) for p in lack], hidden=[])
+        with tempfile.TemporaryDirectory(dir=to) as tmp:
+            shots = Path(tmp) / "slides"
+            shots.mkdir()
+            job, _ = R.job_of(only, taste, out={"html": str(Path(tmp) / "deck.html"), "shots": str(shots)}, gen=I.gen_map(I.find(only, taste)))
+            R.run(job)
+            for i, p in enumerate(lack, 1):
+                shutil.copyfile(shots / f"slide-{i:02d}.png", to / f"{p.id}.png")
+    except Exception as e:  # noqa: BLE001 - 控えが無くても、出力はできる
+        err(f"隠したページの絵を描けなかった: {type(e).__name__}: {e}")
+
+
 def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
     with alone(out):
         return _make(deck, taste, out, fmts, slots, fill_rc, review, wanted)
@@ -188,6 +210,7 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
     shots = out / "slides"
     want = {"html": str(out / "deck.html")}
     if images:
+        draw_hidden(deck, taste)
         want["shots"] = str(shots)
     if "pdf" in fmts:
         want["pdf"] = str(out / "deck.pdf")

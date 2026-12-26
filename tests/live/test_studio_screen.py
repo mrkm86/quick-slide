@@ -90,7 +90,7 @@ class StudioScreenTest(StudioCase):
         by.write("どうするか（言葉で）", "3 ページ目の見出しを短く")
         by.press("頼む")
         self.said(page, "3 ページ目の見出しを「来月から始める」にした")
-        self.assertEqual(page.eval("document.getElementById('where').textContent"), "3 ページ中 3 ページ目")
+        self.assertEqual(page.eval("document.getElementById('count').textContent + ' ' + document.getElementById('count-said').textContent"), "3 / 3 3 ページ中 3 ページ目")
         self.assertTrue(page.eval("document.getElementById('checks').hidden"), "誤りも注意も無いのに、検査の欄が出ている")
         by.press("2 番の案にする: 始める月を決める")
         self.said(page, "2 番の案にした")
@@ -198,21 +198,38 @@ class StudioScreenTest(StudioCase):
         self.mouse(page, "mouseReleased", to[0], to[1] - 10)
         self.settled(page, "cover,plan,end")
 
+        def menu(item: str) -> None:
+            by.press("このページの操作")
+            by.choose(item)
+
+        self.assertEqual(page.eval("[...document.querySelectorAll('#pages button')].filter((b) => !b.classList.contains('thumb')).length"), 0, "一覧には小さな絵のほかにボタンを置かない")
         by.press("2 ページ目を開く: 受付の手順は 3 つに減らせる")
         on("plan")
-        by.press("後ろへ")
-        self.settled(page, "cover,end,plan")
-        by.press("隠す")
-        self.settled(page, "cover,end,plan(隠)")
-        self.assertEqual(page.eval("[state.deck.pages.map((p) => p.id).join(), state.deck.page]"), ["cover,end", "end"])
-        by.press("隠したページ「受付の手順は 3 つに減らせる」を出す")
-        self.settled(page, "cover,end,plan")
-        by.focus("3 ページ目を開く: 受付の手順は 3 つに減らせる")
-        self.key(page, "ArrowUp", 1)
+        menu("このページを隠す")
+        self.settled(page, "cover,plan(隠),end")
+        self.assertEqual(page.eval("state.deck.page"), "end")
+        by.press("隠したページ: 受付の手順は 3 つに減らせる")           # 隠したページも選べて、中身が見える
+        page.until("!document.getElementById('still').hidden && document.getElementById('still').naturalWidth > 0", what="隠したページの絵")
+        self.assertEqual(page.eval("[document.getElementById('count').textContent, document.getElementById('hide-this').textContent, getComputedStyle(document.getElementById('frame')).display, document.querySelector('[aria-current=page]').closest('li').dataset.id]"),
+                         ["隠したページ", "このページを出す", "none", "plan"])
+        by.press("次のページ")
+        on("end")
+        self.assertTrue(page.eval("document.getElementById('still').hidden && getComputedStyle(document.getElementById('frame')).display !== 'none'"))
+        by.focus("隠したページ: 受付の手順は 3 つに減らせる")
+        self.key(page, "ArrowUp", 1)                                  # 隠したページも、キーで並べ替えられる
+        self.settled(page, "plan(隠),cover,end")
+        self.key(page, "ArrowDown", 1)
+        self.settled(page, "cover,plan(隠),end")
+        by.press("1 ページ目を開く: 窓口を、ひとつにする")
+        on("cover")
+        by.focus("1 ページ目を開く: 窓口を、ひとつにする")
+        self.key(page, "ArrowDown")                                   # ↑↓ は隠したページにも止まる
+        page.until("!document.getElementById('still').hidden", what="矢印で隠したページ")
+        menu("このページを出す")
         self.settled(page, "cover,plan,end")
-        by.press("2 ページ目を開く: 受付の手順は 3 つに減らせる")
         on("plan")
-        by.press("隠す")
+        self.assertTrue(page.eval("document.getElementById('still').hidden"))
+        menu("このページを隠す")
         self.settled(page, "cover,plan(隠),end")
 
         by.press("PDF を書き出す")                                    # 隠したページは入らない
@@ -290,6 +307,16 @@ class StudioScreenTest(StudioCase):
         by.choose("画像をコピー")                                      # 許されない場では、保存に切り替えて、そう言う
         page.until(f"{status}.includes('画像を保存した')", what="保存に切り替わる")
         self.assertEqual(page.eval("window.saved.length"), 1)
+
+        for width in (900, 600, 400):                                 # 狭い幅でも、一覧はほかの欄に重ならない。下まで送っても同じ
+            page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 420, "deviceScaleFactor": 1, "mobile": False})
+            for y in (0, 100000):
+                page.eval(f"scrollTo(0, {y})")
+                time.sleep(0.3)
+                self.assertEqual(page.eval("(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), p = r('#pages'); const hit = (b) => p.left < b.right && b.left < p.right && p.top < b.bottom && b.top < p.bottom;"
+                                           " return [hit(r('main')), hit(r('aside')), document.documentElement.scrollWidth <= innerWidth]; })()"), [False, False, True], f"幅 {width}・送り {y}")
+        page.call("Emulation.clearDeviceMetricsOverride")
+        page.eval("scrollTo(0, 0)")
 
         # 作り直しを止めた・失敗したあと（描いたものが無く、何もしていない）は、古い絵を残さない
         self.assertTrue(page.eval("state.deck.url = '', state.busy = '', state.waiting = 0, place(), document.getElementById('frame').hidden"))
