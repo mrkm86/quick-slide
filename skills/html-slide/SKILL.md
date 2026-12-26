@@ -5,10 +5,10 @@ description: 自由な HTML と SVG で、図解の資料を 1 ページずつ�
 
 # html-slide — 自由な HTML で組む資料
 
-**型は入口。縛るのは結果。そろえるのはテイスト。** ページに書いてよいものの一覧は無い。描いた画面を測って、壊れている所だけを返す。
+**型は持たない。縛るのは結果。そろえるのはテイスト。** ページに書いてよいものの一覧は無い。描いた画面を測って、壊れている所だけを返す。
 
 > **着手前に読む**: [`references/authoring.md`](references/authoring.md)（書き方。最初のページを書く前に必ず）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
-> **要るときに読む**: [`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（ブランドの色・テイスト・字体・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`dictionary.md`](../../core/references/dictionary.md)（組み見本の読み方と足し方）・[`without-tools.md`](../../core/references/without-tools.md)（Python も Chrome も無い場で使う）
+> **要るときに読む**: [`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（ブランドの色・テイスト・字体・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`without-tools.md`](../../core/references/without-tools.md)（Python も Chrome も無い場で使う）
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)。検品役が読むのは `<出力先>/inspect.md`。設計の理由は [`core/docs/adr/`](../../core/docs/adr/) と [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 >
 > 芯の文書は 3 つのスキルで同じ（`core/`）。このフォルダだけがリンクで置かれていて上のリンクが切れるときは、`where` が在りかを絶対パスで出す
@@ -21,7 +21,6 @@ description: 自由な HTML と SVG で、図解の資料を 1 ページずつ�
 |---|---|
 | 文書とテイスト・見本の在りかを絶対パスで出す | `where` |
 | 資料のフォルダの雛形を作る | `new <フォルダ> --title "…" [--taste quiet\|pitch\|paper] [--brand "#1c4fd6"]` |
-| 見せ方に迷ったとき、組み見本を見る（合う中身・合わない中身・替える所） | `catalog` |
 | 検査だけ | `check <資料> --out <フォルダ>` |
 | 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx] [--no-fill]` |
 | 全ページを並べて、メモと検査の結果を見る | `review <資料>` |
@@ -63,7 +62,7 @@ description: 自由な HTML と SVG で、図解の資料を 1 ページずつ�
    - 数字の扱いで失格になる条件は、[`INSPECTION.md`](../../core/INSPECTION.md) の共通の章に先に目を通す
    - もとの話に無い数字は書かない。足りなければ聞くか、数字の無い見せ方にする
 2. **テイストを選ぶ。** 報告・社内の提案は `quiet`、承認や出資を取りに行く・大きな画面は `pitch`、配って読ませるのは `paper`。選んだ `core/tastes/<名前>/taste.md` を読む。色を言われていれば `brand` に入れる
-3. **見せ方を決める。** 中身に合わせて、ゼロから描く。同じ見せ方を続けない。迷ったときだけ `catalog` を見て、合う見本の HTML を写して中身を替える
+3. **見せ方を決める。** 中身に合わせて、ゼロから描く。同じ見せ方を続けない
 4. **ページを書く。** [`references/authoring.md`](references/authoring.md) に沿う。主役を 1 つ決め、大きさに差を付ける。箱で囲まず、罫と余白で分ける。色・字の大きさ・余白は変数（`var(--ink)`・`var(--t-lead)`・`var(--space-3)`）で書く
 5. **`build <資料> --out <フォルダ> --format png,thumbs --no-fill`** を流し、`NG:` を直す。px と直し方がそのまま書いてある。字を小さくして収めない
 6. **画像を自分の目で見る。** `slides/slide-01.png` から全部。検査は、主役の弱さ・間延び・意味の取り違えまでは見ない。見る所は次の 5 つ

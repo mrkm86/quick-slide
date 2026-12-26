@@ -64,7 +64,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 1. **`new <フォルダ> --title "…" [--taste …] [--brand …]`**。フォルダは、いまの作業フォルダの中に作る
 2. **筋を決める。** ページごとに「主張の 1 文」と「何で見せるか」を決めて `deck.json` に並べる。**数字・固有の名前・主張は、素材と会話にあるものだけ。** 足りなければ、数字の無い見せ方にする
    - 人に配る大事な資料なら、この並びを短く見せて一度確かめる。急ぎや自分用なら、そのまま進む
-3. **ページを書く。** [`authoring.md`](../html-slide/references/authoring.md) に沿って `pages/*.html` を 1 枚ずつ。見せ方に迷ったら `catalog`。同じ組み方を続けない
+3. **ページを書く。** [`authoring.md`](../html-slide/references/authoring.md) に沿って `pages/*.html` を 1 枚ずつ。同じ組み方を続けない
 4. **`build <フォルダ> --here --progress --format png,thumbs --no-fill`** → `NG:` を全部直す → もう一度。直したあとは `--changed` を付けると速い
 5. **画像を自分の目で見る**（`out/thumbs.png` と `out/slides/`）。主役が弱い・片側が空いている・図の長さが数字と合わない、は検査に出ない
 6. 絵のページがあれば `fill <フォルダ> --here`（枠を使う。Codex のログインが要る）。描けたら **`build <フォルダ> --here --changed --no-fill`** で資料に入れ直し、絵の中の文字が一字一句合っているかを見る

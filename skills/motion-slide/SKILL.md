@@ -8,7 +8,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 **html-slide のページに、時間を書き足したもの。** 1 回のクリックで変わるのは 1 つだけ。動きは、どこを見ればよいかを教えるために使う。
 
 > **着手前に読む**: [`references/authoring.md`](references/authoring.md)（時間の書き方と、段の割り方）・html-slide の [`authoring.md`](../html-slide/references/authoring.md)（ページの組み方。同じ決まりが全部効く）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
-> **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`dictionary.md`](../../core/references/dictionary.md)（組み見本）
+> **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）
 > **出荷検品**: 芯の [`INSPECTION.md`](../../core/INSPECTION.md) と、[`INSPECTION.md`](INSPECTION.md)（動きのページの章）。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 
 ## 入口
@@ -22,7 +22,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 | 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx,mp4] [--no-fill]`（`mp4` は書いたときだけ） |
 | 動画を途中から・コマ数を変えて撮る／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
 
-ほかの入口（`where`・`catalog`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
+ほかの入口（`where`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
 
 ## 資料のフォルダ
 

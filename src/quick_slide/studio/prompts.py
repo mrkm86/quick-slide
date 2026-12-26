@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from pathlib import Path
 
-from .engine import REPO, gallery, layers, modes
+from .engine import REPO, layers, modes
 
 OPS = """{"do":"words","page":番号,"layer":"text か figure（1 枚の絵なら picture）","item":文字の番号,"to":"新しい文字"}  … 文字を 1 つ言い換える（改行は \\n。1 枚の絵は、その 1 枚を描き直す）
 {"do":"page","page":番号,"layer":"text・look・figure・picture・ground・motion","html":"直したページの全文"}  … 1 つの層だけを直す。look は文字の大きさ・色・余白（文は変えない）。その層のほかは 1 字も変えない
@@ -83,7 +82,6 @@ def edit(deck, pages: list, text: str, many: int, ask_only: bool, back: str = ""
 
 
 def outline(text: str, material: str, tastes: list[tuple[str, str]], back: str = "") -> str:
-    recipes = "\n".join(f"- {r['name']}: {r['title']}。{r['choose']}" for r in gallery.recipes())
     return f"""1 冊のスライドの筋を決める。返すのは JSON 1 つだけ。
 
 # 頼みごと
@@ -103,12 +101,9 @@ def outline(text: str, material: str, tastes: list[tuple[str, str]], back: str =
 # テイスト
 {chr(10).join(f"- {n}: {s}" for n, s in tastes)}
 
-# 組み見本（recipe。合うものが無ければ空にして、中身に合う図を考える）
-{recipes}
-
 # 返す形
 {{"title":"資料の題","slug":"英小文字とハイフンの短い名前","taste":"quiet か pitch か paper","brand":"#rrggbb（色を言われたときだけ。無ければ null）",
- "pages":[{{"id":"英小文字の名前","mode":"html","title":"主張の文","show":"主役と図の中身を 1〜2 文で","facts":["このページに書く事実と数字（素材にあるものだけ）"],"recipe":"","talk":"話す台本を 1〜3 文"}}]}}
+ "pages":[{{"id":"英小文字の名前","mode":"html","title":"主張の文","show":"主役と図の中身を 1〜2 文で","facts":["このページに書く事実と数字（素材にあるものだけ）"],"talk":"話す台本を 1〜3 文"}}]}}
 - image のページには "draw":{{"words":["絵の中の文字。2 つまで・1 つ 15 字まで"],"scene":"場面。固有の名前は書かない"}} を足す
 - motion のページの talk は、段ごとの配列（最初の画面 → 1 段目 → …）にする
 {f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
@@ -116,8 +111,6 @@ def outline(text: str, material: str, tastes: list[tuple[str, str]], back: str =
 
 def page(plan: dict, no: int, text: str, material: str, taste_doc: str, back: str = "") -> str:
     p = plan["pages"][no - 1]
-    rec = next((r for r in gallery.recipes() if r["name"] == p.get("recipe")), None)
-    sample = Path(rec["file"]).read_text(encoding="utf-8") if rec else ""
     return f"""スライドを 1 ページ書く。返すのは JSON 1 つだけ: {{"html":"<section>…</section>"}}
 
 # 資料「{plan['title']}」の {no} ページ目
@@ -146,7 +139,6 @@ def page(plan: dict, no: int, text: str, material: str, taste_doc: str, back: st
 
 # ページの書き方
 {guide(p['mode'] == 'motion')}
-{f"{chr(10)}# 組み見本（形だけを参考に。中の文と数字は全部替える）{chr(10)}```html{chr(10)}{sample}{chr(10)}```" if sample else ""}
 {f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
 
 

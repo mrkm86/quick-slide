@@ -27,14 +27,14 @@ def t_core_missing():
     lone = here / "a" / "b" / "scripts" / "html_slide.py"
     lone.parent.mkdir(parents=True)
     shutil.copy(CLI, lone)
-    r = subprocess.run([sys.executable, str(lone), "catalog"], capture_output=True)
+    r = subprocess.run([sys.executable, str(lone), "where"], capture_output=True)
     check(r.returncode == 4 and "共通の芯が無い" in r.stderr.decode("utf-8"), str(r))
     try:
         (here / "link").symlink_to(CLI.parents[1], target_is_directory=True)
     except OSError:
         return                              # Windows でリンクを作る権限が無い
-    r = subprocess.run([sys.executable, str(here / "link" / "scripts" / "html_slide.py"), "catalog"], capture_output=True)
-    check(r.returncode == 0 and "timeline" in r.stdout.decode("utf-8"), str(r))
+    r = subprocess.run([sys.executable, str(here / "link" / "scripts" / "html_slide.py"), "where"], capture_output=True)
+    check(r.returncode == 0 and "authoring.md" in r.stdout.decode("utf-8"), str(r))
 
 
 def t_core_config():

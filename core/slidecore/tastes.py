@@ -146,3 +146,10 @@ def load(name: str | None, root: Path, brand=None) -> Taste:
     font_css, fonts, font_notes = _font(brand, css, fonts)
     css += "\n:root{" + ";".join(f"{k}:{v}" for k, v in colors.items()) + (f";{font_css}" if font_css else "") + "}\n"
     return Taste(name if d.parent == ROOT else d.name, d, css, limits, fonts, str(meta.get("image_style") or ""), brand, colors, [*brand.notes, *notes, *font_notes], motion)
+
+
+def taste_line(name: str) -> str:
+    """taste.md の最初の文（見出しを除く）。"""
+    f = ROOT / name / "taste.md"
+    lines = [ln.strip() for ln in (f.read_text(encoding="utf-8").splitlines() if f.is_file() else [])]
+    return re.sub(r"^-\s*\*\*場面\*\*\s*[:：]\s*", "", next((ln for ln in lines if ln and not ln.startswith("#")), ""))
