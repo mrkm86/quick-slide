@@ -131,14 +131,15 @@ def t_motion_tempo():
 def t_motion_review():
     """review は、段のあるページの下に、段の順に画面と語りを並べる。段の番号が飛んでいても、画像は出る順。押すと大きな枠に映る。動かないページには出さない"""
     import re
-    page = '<section><h2>題が決まる</h2><p data-step="1">一</p><p data-step="3" data-until="3" style="font-size:9px;line-height:6">小さすぎる字</p><p data-step="5">五</p></section>'
+    page = '<section><h2>題が決まる</h2><p data-step="1">一</p><p data-step="3" data-until="3" style="font-size:9px">小さすぎる字</p><p data-step="5">五</p></section>'
     out = tmp()
     cli("review", deck({"move": (page, {"talk": ["始め", "<b>一つ目", "二つ目", "三つ目"]}), "still": "<section><h2>止まったまま</h2></section>"}, mode="motion"), "--out", out, ok=2)
     t = (out / "review.html").read_text(encoding="utf-8")
     seen = re.findall(r'data-step-src="([^"?]+)', t)
     check(seen == [f"slides/steps/slide-01-{k}.png" for k in range(4)] and all((out / x).is_file() for x in seen), str(seen))
     cells = re.findall(r"<li><button.*?</li>", t, re.S)
-    check(len(cells) == 4 and "最初の画面" in cells[0] and "2 段目（data-step 3）" in cells[2] and "誤り 1" in cells[2] and "誤り" not in cells[1] + cells[3], str([re.sub("<[^>]+>", " ", c) for c in cells]) + "\n" + re.sub("<[^>]+>", " ", t[-6000:]))
+    # 数は決め打ちしない。線の細い代わりの字体（Windows の游ゴシック）では、9px の字に「コントラスト不足」も付く
+    check(len(cells) == 4 and "最初の画面" in cells[0] and "2 段目（data-step 3）" in cells[2] and "誤り " in cells[2] and "誤り" not in cells[1] + cells[3], str([re.sub("<[^>]+>", " ", c) for c in cells]) + "\n" + re.sub("<[^>]+>", " ", t[-6000:]))
     check("&lt;b&gt;一つ目" in cells[1] and "三つ目" in cells[3], cells[1])
     got = probe("motion_probe.mjs", out / "review.html", "review")
     check(got["shown"] == ["slide-01-2.png", True, "true"] and got["back"] == ["slide-01-3.png", False] and got["wide"] and not got["errors"], str(got))
