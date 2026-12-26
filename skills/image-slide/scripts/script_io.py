@@ -1,15 +1,10 @@
-"""台本を読む。台本は html-slide と同じ JSON で、html-slide の側は何も変えない。
+"""台本（JSON）を読む。書き方は references/script-format.md。使える型・キーはこのファイルが決める。
 
-同じ台本を html-slide にも image-slide にも渡せることが、このエンジンの受け口の約束（ADR 0001）。
-だから一番外のキー・型の名前・型ごとのキーは html-slide の `scripts/deck.py`・`deck_types.py` と同じにする
-（ずれていないかは tests/test_logic.py が html-slide の定義と見比べる）。
+文字を絵として描くので、文字の長さ・talk の数・画像の有無では止めない。止めるのは「何を描くかが分からない」ときだけ。
 
-違うのは検査の厳しさだけ。image-slide は文字を絵として描くので、文字の長さ・talk とクリックの数の照合・
-画像の有無では止めない（クリックが無い・画像は生成が描く）。止めるのは「何を描くかが分からない」ときだけ。
-
-- 一番外・型ごとに知らないキーは rc=2（html-slide でも止まるので、片方だけで通る台本を作らない）
-- `_` で始まるキーは html-slide が読み飛ばす。image-slide はこのうち `_visual`（このページの描き方の追加の指示）と
-  `_characters`（このページに登場させるキャラの絵・characters_of）を読む
+- 一番外・型ごとに知らないキーは rc=2（書き間違いを黙って落とさない）
+- `_` で始まるキーは読み飛ばす。ただし `_visual`（このページの描き方の追加の指示）と
+  `_characters`（このページに登場させるキャラの絵・characters_of）は読む
 """
 from __future__ import annotations
 
@@ -24,13 +19,13 @@ SKILL = pathlib.Path(__file__).resolve().parent.parent
 THEMES = SKILL / "themes"
 
 TOP_KEYS = {"title", "theme", "mode", "footer", "page_numbers", "outline", "slides"}
-# overlays は html-slide のキー（どの型のページにも重ねる絵。html-slide の ADR 0032）。同じ台本を受けるために通すが、描かない
+# overlays は前からの台本にあるキー（どの型のページにも重ねる絵）。同じ台本を受けるために通すが、描かない
 COMMON_KEYS = {"type", "talk", "transition", "steps", "fx", "id", "role", "overlays"}
 HEAD_KEYS = {"kicker", "headline", "sub", "source", "footnote"}
 THEME_KEYS = {"background", "ink", "primary", "accent", "muted", "surface", "font", "font_files"}
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
-# 型 → (使えるキー, 下の帯（フッタ・ページ番号）を出すか, 必須のキー)。html-slide の deck_types.TYPES と同じ並び
+# 型 → (使えるキー, 下の帯（フッタ・ページ番号）を出すか, 必須のキー)
 TYPES = {
     "cover": ({"label", "title", "subtitle", "meta", "image", "layout", "text_side", "tone", "motif"}, False, ("title",)),
     "agenda": (HEAD_KEYS | {"items", "highlight"}, True, ("items",)),
@@ -65,7 +60,7 @@ TYPES = {
     "layers": (HEAD_KEYS | {"rows", "links"}, True, ("headline", "rows")),
     "free": (HEAD_KEYS | {"body"}, True, ("headline", "body")),
 }
-# 締めの帯（takeaway）を置ける型（html-slide の deck_types.TAKEAWAY_TYPES と同じ）
+# 締めの帯（takeaway）を置ける型
 TAKEAWAY_TYPES = ("cards", "flow", "compare", "bullets", "timeline", "summary", "kpi", "bar-chart", "line-chart",
                   "table", "matrix", "equation", "hub", "pairs", "deflist", "steps", "layers", "free")
 for _t in TAKEAWAY_TYPES:
@@ -181,7 +176,7 @@ def load(path) -> dict:
         if "_visual" in spec and not isinstance(spec["_visual"], str):
             raise ScriptError(f"{no}枚目（{typ}）: _visual は文字で書く")
         characters_of(spec, path.parent, no)   # 書き方の誤りは読むときに止める（ファイルの有無も）
-        if typ == "photo" and "hide_text" in spec:   # html-slide と同じ所で止める（ADR 0018）
+        if typ == "photo" and "hide_text" in spec:   # 使えない置き方では止める（ADR 0018）
             if not isinstance(spec["hide_text"], bool):
                 raise ScriptError(f"{no}枚目（photo）: hide_text は true か false")
             if spec["hide_text"] and spec.get("layout", "full") != "full":
@@ -191,7 +186,7 @@ def load(path) -> dict:
         out.append({"no": no, "type": typ, "spec": spec, "chrome": chrome})
     return {"path": path, "dir": path.parent, "title": str(sc.get("title") or path.stem),
             "theme": sc.get("theme"), "footer": str(sc.get("footer") or ""),
-            "page_numbers": sc.get("page_numbers", False) is True,   # 既定はオフ（html-slide と同じ・2026-10-06）
+            "page_numbers": sc.get("page_numbers", False) is True,   # 既定はオフ
             "slides": out}
 
 
@@ -220,7 +215,7 @@ def headline_of(spec) -> str:
 
 def image_only(spec) -> bool:
     """photo の全面の hide_text: 画像だけを描くページ（扉絵）。見出しはページの名前（文脈の一覧・代替テキスト）として
-    持つだけで、絵には描かせない（html-slide の ADR 0026 と同じ意味・ADR 0018）。"""
+    持つだけで、絵には描かせない（ADR 0018）。"""
     return spec.get("type") == "photo" and spec.get("hide_text") is True
 
 
@@ -232,7 +227,7 @@ def plain(s: str) -> str:
 # --- 画像の枠 ----------------------------------------------------------------------------
 
 def item_slot(typ: str, key: str, i: int) -> str:
-    """並びの i 番目（1から）の画像の枠の名前。html-slide の deck_types と同じ（gallery は image1・cards は item1・team は member1）。"""
+    """並びの i 番目（1から）の画像の枠の名前（gallery は image1・cards は item1・team は member1）。"""
     if key == "members":
         return f"member{i}"
     return f"image{i}" if typ == "gallery" else f"item{i}"
@@ -256,7 +251,7 @@ def _image_specs(spec):
 def images_of(spec, script_dir: pathlib.Path, no: int) -> list[dict]:
     """このページの画像の枠。在るファイルは参照画像として Codex に見せ、無いものは prompt を言葉で描かせる。
 
-    置き場の規則は html-slide と同じ: path が無ければ <台本のフォルダ>/images/s{NN}-{枠の名前}.png（.jpg・.webp も）。
+    置き場: path が無ければ <台本のフォルダ>/images/s{NN}-{枠の名前}.png（.jpg・.webp も）。
     """
     out = []
     for slot, im in _image_specs(spec):
@@ -281,7 +276,7 @@ def images_of(spec, script_dir: pathlib.Path, no: int) -> list[dict]:
             found = next((stem.with_suffix(e) for e in IMAGE_EXTS if stem.with_suffix(e).is_file()), None)
             if found is None and not im.get("prompt"):
                 raise ScriptError(f"{no}枚目: {slot} に path も prompt も無い")
-        # 絵で描く図解（html-slide の labels）: 図の中に描く文字の一覧。こちらでは、描く絵の言葉に続けて渡す
+        # 絵で描く図解（labels）: 図の中に描く文字の一覧。こちらでは、描く絵の言葉に続けて渡す
         labels = [str(x).strip() for x in im.get("labels") or [] if isinstance(x, str) and x.strip()] if isinstance(im.get("labels"), list) else []
         prompt = str(im.get("prompt") or "")
         if prompt and labels:
@@ -292,10 +287,10 @@ def images_of(spec, script_dir: pathlib.Path, no: int) -> list[dict]:
 
 
 def free_texts(body) -> list[str]:
-    """自由なページ（型 free）の body（html-slide が組む HTML）から、見える文字と数を上から順に拾う。
+    """自由なページ（型 free）の body（HTML）から、見える文字と数を上から順に拾う。
 
     絵で描くエンジンは、HTML の組みではなく中身だけを受ける。割合のマス（f-cells）は「100 のうち 21」、
-    棒（f-bar）は「名前: 値（最大 尺度）」にする（html-slide の free_body.visible_text と同じ考え方。こちらは組みを検査しない）。"""
+    棒（f-bar）は「名前: 値（最大 尺度）」にする（組みは検査しない）。"""
     from html.parser import HTMLParser
     if not isinstance(body, str):
         return []

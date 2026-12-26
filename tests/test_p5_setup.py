@@ -1,4 +1,4 @@
-"""P5: 導入の確かめ（`--doctor`）と入れる（`--setup`）。`skills/quick-slide/scripts/quick_slide_setup.py`。
+"""導入の確かめ（`--doctor`）と入れる（`--setup`）。`skills/quick-slide/scripts/quick_slide_setup.py`。
 
 使い捨ての HOME と、本物の python・node だけの PATH で走らせる（本物の claude・codex は PATH に入れない）。
 npm と Chrome を入れる道具（`@puppeteer/browsers`）は偽物にして、ネットワークに出ない。本物を入れる通しは
@@ -20,7 +20,6 @@ from pathlib import Path
 from helpers import FAKES, REPO, runnable, temp_dir, windows_base_env
 
 SETUP = REPO / "skills" / "quick-slide" / "scripts" / "quick_slide_setup.py"
-START = REPO / "skills" / "quick-slide" / "scripts" / "quick_slide_start.py"
 FAKE_CODEX = REPO / "skills" / "image-slide" / "tests" / "fake_codex.py"
 
 
@@ -47,8 +46,6 @@ class SetupBase(unittest.TestCase):
         self.tmp = temp_dir(self, "qs-setup-")
         self.home = self.tmp / "home"
         self.home.mkdir()
-        self.chromium = self.tmp / "chromium-bin"
-        self.chromium.write_text("", encoding="utf-8")
         self.qs = self.home / ".quick-slide"
         self.fakebin = self.tmp / "bin"
         self.fakebin.mkdir()
@@ -58,19 +55,17 @@ class SetupBase(unittest.TestCase):
         env = {**windows_base_env(), "HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": os.pathsep.join([str(self.fakebin), *self.tool_dirs]),
                "LANG": "ja_JP.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.tmp),
                "IMAGE_SLIDE_CODEX": runnable(FAKE_CODEX), "FAKE_CODEX_LOG": str(self.tmp / "codex-log"),
-               "QUICK_SLIDE_CLAUDE": runnable(FAKES / "fake_claude.py"),
                # PATH の外のよくある置き場は探させない（そこにある本物の claude・codex・node を見つけてしまう）
                "QUICK_SLIDE_CLI_DIRS": "",
-               # 偽物の Playwright（モーションに要る。本物の Chromium を探さない・入れない）。既定は入っている。
-               # 本物の pip も呼ばせない（no_pip）。HOME・USERPROFILE を差し替えても、この Python の利用者の場所の
+               # 本物の pip は呼ばせない（no_pip）。HOME・USERPROFILE を差し替えても、この Python の利用者の場所の
                # パッケージは見えるようにする（PYTHONUSERBASE。見えないと診断が「無い」と言い、pip で入れに行く。N19）
-               "PYTHONPATH": os.pathsep.join([str(FAKES / "playwright_stub"), str(FAKES / "no_pip")]),
-               "PYTHONUSERBASE": site.getuserbase(), "FAKE_PLAYWRIGHT_CHROMIUM": str(self.chromium)}
+               "PYTHONPATH": str(FAKES / "no_pip"),
+               "PYTHONUSERBASE": site.getuserbase()}
         env.update(extra)
         return env
 
-    def run_tool(self, *args: str, script: Path = SETUP, **extra: str) -> tuple[int, str, dict]:
-        r = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, env=self.env(**extra),
+    def run_tool(self, *args: str, **extra: str) -> tuple[int, str, dict]:
+        r = subprocess.run([sys.executable, str(SETUP), *args], capture_output=True, text=True, env=self.env(**extra),
                            timeout=120, stdin=subprocess.DEVNULL, encoding="utf-8")
         last = json.loads(r.stdout.strip().splitlines()[-1])
         return r.returncode, r.stdout, last
@@ -87,13 +82,13 @@ class DoctorTests(SetupBase):
         self.assertEqual(out["status"], "doctor")
         c = self.checks(out)
         for key in ("python", "package:python-pptx", "package:lxml", "package:Pillow", "package:PyYAML", "node",
-                    "puppeteer-core", "chrome", "font", "codex", "codex_login", "writer", "home", "port"):
+                    "puppeteer-core", "chrome", "codex", "codex_login", "writer", "home"):
             self.assertIn(key, c)
         self.assertEqual((c["puppeteer-core"]["level"], c["chrome"]["level"]), ("ng", "ng"))
         self.assertIn(str(self.qs / "engines" / "html-slide"), c["chrome"]["detail"])
         self.assertEqual(c["codex_login"]["level"], "ok", "偽物の codex は ChatGPT でログイン済みと答える")
-        self.assertEqual(c["writer"]["found"], ["claude"])
-        self.assertFalse(out["ready"]["presentation"])
+        self.assertEqual((c["writer"]["level"], c["writer"]["found"]), ("warn", []), "書き手は画面を使うときだけ要る")
+        self.assertEqual(out["ready"], {"pages": False, "images": False})
         self.assertIn("--setup", out["setup"])
         self.assertIn("足りない", text)
         self.assertFalse(self.qs.exists(), "doctor は何も書かない")
@@ -109,54 +104,41 @@ class DoctorTests(SetupBase):
         c = self.checks(out)
         self.assertEqual((c["puppeteer-core"]["level"], c["puppeteer-core"]["source"]), ("ok", "env"))
         self.assertEqual((c["chrome"]["level"], c["chrome"]["source"]), ("ok", "env"))
+        self.assertEqual((rc, out["ready"]), (0, {"pages": True, "images": True}))
 
-    def test_motion_needs_playwright_and_its_chromium_only_for_motion(self) -> None:
-        # 入っている（既定の偽物）: モーションは使える
-        rc, text, out = self.run_tool("--doctor")
-        c = self.checks(out)
-        self.assertEqual((c["playwright"]["level"], c["playwright-chromium"]["level"]), ("ok", "ok"))
-        self.assertEqual(c["playwright"]["needed_for"], ["motion"])
-        self.assertTrue(out["ready"]["motion"])
-        # Chromium が無い: モーションだけが使えない（プレゼン・ピッチの可否には効かない）
-        rc, text, out = self.run_tool("--doctor", FAKE_PLAYWRIGHT_CHROMIUM="")
-        c = self.checks(out)
-        self.assertEqual((c["playwright"]["level"], c["playwright-chromium"]["level"]), ("ok", "ng"))
-        self.assertEqual(c["playwright-chromium"]["needed_for"], ["motion"])
-        self.assertIn("モーションを使わないなら要りません", c["playwright-chromium"]["fix"])
-        self.assertFalse(out["ready"]["motion"])
-        self.assertEqual(out["ready"]["presentation"], c["font"]["level"] != "ng" and c["node"]["level"] != "ng"
-                         and c["puppeteer-core"]["level"] != "ng" and c["chrome"]["level"] != "ng")
-        self.assertIn("モーション（まだ）", text)
-
-    def test_codex_logged_out_and_no_writer(self) -> None:
-        rc, text, out = self.run_tool("--doctor", FAKE_CODEX_LOGGEDOUT="1", QUICK_SLIDE_CLAUDE="")
+    def test_only_pictures_need_the_codex_login(self) -> None:
+        nm = self.tmp / "nm" / "node_modules"
+        (nm / "puppeteer-core").mkdir(parents=True)
+        chrome = self.tmp / "chrome-bin"
+        chrome.write_text("", encoding="utf-8")
+        rc, text, out = self.run_tool("--doctor", FAKE_CODEX_LOGGEDOUT="1", HTML_SLIDE_NODE_MODULES=str(nm), HTML_SLIDE_CHROME=str(chrome))
         c = self.checks(out)
         self.assertEqual(c["codex_login"]["level"], "ng")
         self.assertIn("codex login", c["codex_login"]["fix"])
-        self.assertEqual(c["writer"]["level"], "ng")
+        self.assertEqual((rc, out["ready"]), (0, {"pages": True, "images": False}), text)
 
     def test_inside_codex_it_does_not_tell_to_install_what_may_only_be_hidden(self) -> None:
         """Codex の砂場の中では、入っている codex・claude が見えないことがある。入れる案内の前にターミナルで確かめてもらう。"""
         for marker in ("CODEX_SANDBOX", "CODEX_THREAD_ID"):
             with self.subTest(marker=marker):
-                rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="", QUICK_SLIDE_CLAUDE="", **{marker: "1"})
+                rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="", **{marker: "1"})
                 c = self.checks(out)
                 self.assertTrue(out["inside_codex"])
-                self.assertEqual((c["codex"]["level"], c["writer"]["level"]), ("ng", "ng"))
+                self.assertEqual((c["codex"]["level"], c["writer"]["level"]), ("ng", "warn"))
                 for key in ("codex", "codex_login", "writer"):
                     self.assertTrue(c[key]["fix"].startswith("Codex の中からは、入っているものが見えないことがあります"), c[key]["fix"])
                     self.assertIn("--doctor", c[key]["fix"])
                 self.assertIn("Codex の中で確かめています", text)
                 self.assertIn("Codex の中から見えたものだけでの判断です", text)
         # 外（利用者のターミナル）では、いままでどおり入れ方を言う
-        rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="", QUICK_SLIDE_CLAUDE="")
+        rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="")
         c = self.checks(out)
         self.assertFalse(out["inside_codex"])
         self.assertTrue(c["codex"]["fix"].startswith("`npm install -g @openai/codex`"), c["codex"]["fix"])
         self.assertNotIn("Codex の中で確かめています", text)
         self.assertNotIn("Codex の中から見えたものだけでの判断です", text)
 
-    def test_it_finds_the_clis_outside_path_like_the_server_does(self) -> None:
+    def test_it_finds_the_clis_outside_path(self) -> None:
         extra = self.tmp / "npm-global"
         extra.mkdir()
         if os.name == "nt":
@@ -164,14 +146,9 @@ class DoctorTests(SetupBase):
         else:
             (extra / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
             (extra / "claude").chmod(0o755)
-        rc, text, out = self.run_tool("--doctor", QUICK_SLIDE_CLAUDE="", QUICK_SLIDE_CLI_DIRS=str(extra))
+        rc, text, out = self.run_tool("--doctor", QUICK_SLIDE_CLI_DIRS=str(extra))
         c = self.checks(out)
         self.assertEqual((c["writer"]["level"], c["writer"]["found"]), ("ok", ["claude"]))
-
-    def test_the_start_script_runs_the_doctor_too(self) -> None:
-        rc, text, out = self.run_tool("--doctor", script=START)
-        self.assertEqual((rc, out["status"]), (4, "doctor"))
-        self.assertFalse(list((REPO / "skills" / "quick-slide" / "scripts").glob("__pycache__")))
 
 
 @unittest.skipIf(shutil.which("node") is None, "node が無い")
@@ -250,7 +227,7 @@ class SetupTests(SetupBase):
         c = self.checks(out)
         self.assertEqual((c["puppeteer-core"]["level"], c["puppeteer-core"]["source"]), ("ok", "quick-slide"))
         self.assertEqual((c["chrome"]["level"], c["chrome"]["source"]), ("ok", "quick-slide"))
-        self.assertEqual(out["ready"]["presentation"], c["font"]["level"] != "ng")
+        self.assertEqual((rc, out["ready"]["pages"]), (0, True))
         # 入れたのは Quick Slide の置き場の中だけ（HOME の直下に .npm・.cache などを作らない＝偽物なので作らない）
         made = sorted(p.name for p in self.home.iterdir())
         self.assertEqual(made, [".quick-slide"])
@@ -258,20 +235,6 @@ class SetupTests(SetupBase):
         rc2, text2, out2 = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(log))
         self.assertEqual(out2["installed"], [])
         self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 2)
-
-    def test_setup_plans_the_motion_chromium_when_it_is_missing(self) -> None:
-        self.fake_npm()
-        log = self.tmp / "playwright-log"
-        installed = self.tmp / "chromium-installed"
-        rc, text, out = self.run_tool("--setup", FAKE_NPM_LOG=str(self.tmp / "npm-log"), FAKE_PLAYWRIGHT_CHROMIUM="")
-        self.assertEqual(out["planned"], ["puppeteer-core", "chrome", "playwright-chromium"])
-        self.assertIn("-m playwright install chromium", text)
-        rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(self.tmp / "npm-log"),
-                                      FAKE_PLAYWRIGHT_CHROMIUM=str(installed), FAKE_PLAYWRIGHT_INSTALLS=str(installed),
-                                      FAKE_PLAYWRIGHT_LOG=str(log))
-        # Chromium の確かめは「あるか」だけ。偽物のインストーラがファイルを置いたので、入れ終えたあとは使える
-        self.assertEqual(json.loads(log.read_text(encoding="utf-8").splitlines()[0]), ["install", "chromium"])
-        self.assertTrue(out["ready"]["motion"], out["checks"])
 
     def test_yes_alone_is_an_input_error(self) -> None:
         rc, _, out = self.run_tool("--yes")

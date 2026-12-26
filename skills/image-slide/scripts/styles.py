@@ -1,6 +1,6 @@
 """スタイル（ADR 0007）。画風・字体・余白の調子を、描く指示の「スタイル」の節として渡す。
 
-組み込みは3つ。standard・visual は html-slide と同じ名前。既定は visual（ピッチモードのエンジンなので）。
+組み込みは3つ。既定は visual（ピッチモードのエンジンなので）。
 infographic は image-slide だけのもので、台本の全ページを1枚に凝縮する（one_page）。
 カスタムスタイルは YAML のファイルで持ち込む（`--style <yaml>`）。ファイルはエンジンの外（呼ぶ側のスキル・自分のフォルダ）に置く。
 
@@ -53,8 +53,8 @@ BUILTIN = {
 DEFAULT = "visual"
 FIELDS = {"name", "description", "text", "one_page", "bleed", "image_look"}
 
-# 絵の部分の画風（--image-look・スタイルの image_look）。html-slide の imagegen.IMAGE_LOOKS の写し（テストで見比べる）。
-# 指定しなければ足さない（画風はスタイルの文章のまま）。html-slide では Codex で描く画像の枠の画風になる
+# 絵の部分の画風（--image-look・スタイルの image_look）。
+# 指定しなければ足さない（画風はスタイルの文章のまま）
 IMAGE_LOOKS = {
     "photo": "画風: 自然光の写実的な写真。実在の特定の人物・商品・ロゴに似せない",
     "illustration": "画風: やわらかい色の平らなイラスト（フラットデザイン）。輪郭はすっきり、影は控えめ",

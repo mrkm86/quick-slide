@@ -73,7 +73,7 @@
    "html": {"state": "core", "text": "HTML はいつも。ほかは --format で選ぶ", "paths": ["core/slidecore/cli.py", "core/slidecore/outputs.py"], "count": "形式 {fmts}＋HTML"},
    "image": {"state": "core", "text": "同じ", "paths": ["core/slidecore/outputs.py"], "old": {"text": "帯を PowerPoint の部品で直せる PPTX は、台本の口だけが出す", "paths": ["skills/image-slide/scripts/pptx_out.py"]}},
    "motion": {"state": "own", "text": "動画も --format mp4 で選ぶ（書いたときだけ）。撮る中身は自前。途中から・コマ数を変えるときの video の入口も残る", "paths": ["core/slidecore/cli.py", "skills/motion-slide/scripts/video.py", "skills/motion-slide/scripts/record.mjs"], "count": "足す形式 1"},
-   "core": {"state": "core", "text": "PPTX はページの画像を貼る形。文字を直せる PPTX は前の版にだけある", "paths": ["core/slidecore/outputs.py", "core/slidecore/pptx_pages.py"], "count": "形式 {fmts}＋HTML", "old": {"text": "文字を直せる PPTX は前の版だけ。前の画面のサーバが呼ぶ", "paths": ["legacy/html-slide/SKILL.md", "src/quick_slide/paths.py"]}}},
+   "core": {"state": "core", "text": "PPTX はページの画像を貼る形（文字は直せない）", "paths": ["core/slidecore/outputs.py", "core/slidecore/pptx_pages.py"], "count": "形式 {fmts}＋HTML"}},
   {"name": "指摘の記録", "what": "同じ書式。共通の指摘は着手前に読む",
    "html": {"state": "core", "text": "芯の記録を読む", "paths": ["core/FEEDBACK.md"]},
    "image": {"state": "own", "text": "着手前に芯の「共通」の指摘を読み、絵のページだけの指摘は自前に残す", "paths": ["core/FEEDBACK.md", "skills/image-slide/FEEDBACK.md", "skills/image-slide/SKILL.md"], "count": "絵の指摘 {fbi}"},

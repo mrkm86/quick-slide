@@ -1,6 +1,6 @@
 ---
 name: quick-slide
-description: スライド・資料を頼まれたら、まずここ。会話の続きから 1 冊作り、言葉で直す。図解（html-slide）・1 枚の絵（image-slide）・順に出る動き（motion-slide）を中身に合わせて選び、1 冊の中で混ぜる。「スライドにして」「資料にまとめて」「プレゼンを作って」「提案書にして」「ピッチ資料にして」「〇〇について 5 ページで」「表紙は絵で、中は図解で」と言われたら、ツール名が出なくても使う。作った資料への「3 ページ目の見出しを短く」「全体をピッチ向けに」「この 1 枚だけ絵にして」「元に戻して」も受ける。見ながら直す画面も開ける。口頭の短い指示だけで進められる。PDF・画像・1 枚で完結する HTML・画像を貼った PPTX・動画で渡す。手元の PPTX の取り込み・デザインテンプレートの登録・Quick Slide の導入と更新もここ。
+description: スライド・資料を頼まれたら、まずここ。会話の続きから 1 冊作り、言葉で直す。図解（html-slide）・1 枚の絵（image-slide）・順に出る動き（motion-slide）を中身に合わせて選び、1 冊の中で混ぜる。「スライドにして」「資料にまとめて」「プレゼンを作って」「提案書にして」「ピッチ資料にして」「〇〇について 5 ページで」「表紙は絵で、中は図解で」と言われたら、ツール名が出なくても使う。作った資料への「3 ページ目の見出しを短く」「全体をピッチ向けに」「この 1 枚だけ絵にして」「元に戻して」も受ける。見ながら直す画面も開ける。口頭の短い指示だけで進められる。PDF・画像・1 枚で完結する HTML・画像を貼った PPTX・動画で渡す。Quick Slide の導入と更新もここ。
 ---
 
 # quick-slide — 話しながら 1 冊作る
@@ -9,7 +9,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 > **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）
 > **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
-> **別の用事**: PPTX の取り込み・デザインテンプレート・前の画面・導入と更新・Windows と Codex での注意 → [`references/app.md`](references/app.md)
+> **別の用事**: 導入と更新・Windows と Codex での注意・無くなった前の画面のこと → [`references/setup.md`](references/setup.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
 入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の細かい指定をする `video` と、画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
@@ -108,4 +108,4 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 ## 道具が足りないとき
 
-終了コード 4 は、Node・Chrome・Codex のログインなどの不足。`python3 <このスキルのフォルダ>/scripts/quick_slide_setup.py --doctor` で確かめ、入れてよいかを聞いてから [`app.md`](references/app.md) の「導入を確かめる」に沿う。絵だけが描けないときは、図解で最後まで作り、絵の枠は仮の面のまま見せる。
+終了コード 4 は、Node・Chrome・Codex のログインなどの不足。`python3 <このスキルのフォルダ>/scripts/quick_slide_setup.py --doctor` で確かめ、入れてよいかを聞いてから [`setup.md`](references/setup.md) の「導入を確かめる」に沿う。絵だけが描けないときは、図解で最後まで作り、絵の枠は仮の面のまま見せる。

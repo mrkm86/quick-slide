@@ -19,7 +19,6 @@
     "_layout": "weekly-report"
     "_layout": {"name": "weekly-report", "parts": {"week_badge": "2026-W40", "takeaway": "…"}}
 
-html-slide は `_` で始まるキーを読み飛ばすので、台本は2つのエンジンで共通のまま。
 """
 from __future__ import annotations
 

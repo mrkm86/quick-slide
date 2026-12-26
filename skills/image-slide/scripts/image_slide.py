@@ -85,7 +85,7 @@ def plan(a, cfg: dict) -> dict:
     pages, warnings = [], []
     if logo:
         if logo.suffix.lower() not in (".png", ".jpg", ".jpeg"):
-            raise S.ScriptError(f"ロゴ（--logo）は PNG か JPEG（html-slide と同じ）: {logo.name}")
+            raise S.ScriptError(f"ロゴ（--logo）は PNG か JPEG: {logo.name}")
         try:
             _, geo = C.read_logo(logo)
         except ValueError as e:
@@ -96,7 +96,7 @@ def plan(a, cfg: dict) -> dict:
     layouts = Y.load(getattr(a, "layout", None))
     style = ST.load(getattr(a, "style", None))
     if getattr(a, "image_look", None):
-        style["image_look"] = a.image_look      # 絵の部分の画風（html-slide と同じ3語・同じ言い回し）
+        style["image_look"] = a.image_look      # 絵の部分の画風（3語）
     if style.get("one_page"):
         return {**plan_one_page(deck, theme, logo, refs, layouts, style, a, warnings), "logo_position": logo_position,
                 "logo_white": logo_white}
@@ -484,7 +484,7 @@ def finish(a, cfg: dict, pl: dict, out: pathlib.Path, build: dict, fmts, t0: flo
     for row, pg in zip(build["slides"], pages):
         row.update(normalize=pg["normalize"], band=pg["band"] if pg["needs_band"] else None, plate=pg["plate"],
                    chrome=pg["chrome_check"], text_plates=list(pg["text_plates"]))
-    if logo:   # html-slide の deck-info.json の logo と同じ形
+    if logo:
         build["logo"] = {"path": logo["src"], "position": pl["logo_position"], **{k: logo[k] for k in ("x", "y", "w", "h", "scale", "trim")},
                          "pages": [{"no": pg["no"], "off": True} if pg["logo"].get("off") else
                                    {"no": pg["no"], "corner": pg["logo"]["corner"], "x": pg["logo"]["x"], "plate": pg["logo"]["plate"],
@@ -597,7 +597,7 @@ def write_inspect(out: pathlib.Path, pl: dict, build: dict) -> pathlib.Path:
 
 
 FORMAT_HELP = ("作る出力を pptx,pdf,png,thumbs からカンマで選ぶ（既定は4つとも）。png はページの画像（slides/slide-NN.png）、"
-               "thumbs は全ページを並べた一覧（thumbs.png）。例: --format png（ページの画像はどの指定でも残る）。html-slide と同じ口")
+               "thumbs は全ページを並べた一覧（thumbs.png）。例: --format png（ページの画像はどの指定でも残る）")
 
 
 def cmd_convert(argv: list[str]) -> int:
@@ -636,7 +636,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
-        p.add_argument("--script", required=True, help="台本（html-slide と同じ JSON）")
+        p.add_argument("--script", required=True, help="台本（JSON。書き方は references/script-format.md）")
         p.add_argument("--theme", help="default / forest / warm / テーマの YAML（台本の theme より優先）")
         p.add_argument("--logo", help="ロゴの画像（PNG・JPEG）。329×44 の枠に縮めて、PowerPoint の部品として置く")
         p.add_argument("--logo-white", help="組織の公式の白いロゴ（任意・ロゴと同じ縦横比）。ロゴが下に沈むときに使う。無ければロゴの後ろに地を敷く（ロゴ自体は加工しない）")
@@ -650,7 +650,7 @@ def main(argv=None) -> int:
         p.add_argument("--style-note", help="スタイルへの追加の注文（文）")
         p.add_argument("--image-look", choices=list(ST.IMAGE_LOOKS),
                        help="絵の部分（写真・挿絵）の画風: photo（写実の写真風）／illustration（平らなイラスト）／handdrawn（手描きのスケッチ）。"
-                            "省けばスタイルの文章のまま。html-slide の --image-look と同じ3語")
+                            "省けばスタイルの文章のまま")
         p.add_argument("--layout", action="append",
                        help="持ち込みのレイアウト（YAML）。何度でも。台本のページに _layout で名前を書いたページだけに効く（ADR 0006）")
 
@@ -675,8 +675,7 @@ def main(argv=None) -> int:
     r.add_argument("--out", help="deck を流した出力フォルダ（省略時は config の out:/<台本の名前>）")
     r.add_argument("--page", type=int, required=True, help="直すページの番号（1から）")
     r.add_argument("--remake", action="store_true",
-                   help="作り直し: 今の絵を渡さずに作り直す（テイストを変えるとき）。付けなければ微修正（今の絵を土台に、指示だけ反映して残りは保つ）。"
-                        "html-slide の revise と同じ口")
+                   help="作り直し: 今の絵を渡さずに作り直す（テイストを変えるとき）。付けなければ微修正（今の絵を土台に、指示だけ反映して残りは保つ）。")
     r.add_argument("--note", help="直す指示（文）")
     r.add_argument("--attach", action="append", help="このページの直しに添える参考画像。何度でも")
     r.add_argument("--retries", type=int, default=1, help="描き直しの回数（既定 1）")

@@ -1,34 +1,34 @@
 # 受け口 — 台本の読み方と、描く指示の組み方
 
-## 台本は、前の版の html-slide と同じ
+## 台本の読み方
 
-台本の JSON（`--script`）の書き方は、前の版の html-slide（`legacy/html-slide`）の [`deck-format.md`](../../../legacy/html-slide/references/deck-format.md) が正本。image-slide は**同じ JSON をそのまま読む**（[ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
+台本の JSON（`--script`）の書き方は [`script-format.md`](script-format.md) が正本（形の由来は [ADR 0001](../docs/adr/0001-same-intake-as-html-slide.md)）。
 
 | 台本のキー | image-slide での扱い |
 |---|---|
 | `title` | 資料の名前。描く指示の「資料全体」と PPTX の題 |
 | `theme` | 色（`--theme` が優先）。テーマの `background`・`ink`・`primary`（主役の色）と、あれば `accent`（差し色。面積を絞って要所だけと添える）・`muted`・`surface` を描く指示に入れる |
 | `footer` | 下端の帯の左に PowerPoint の文字として置く（帯のある型だけ） |
-| `page_numbers` | 下端の帯の中央にスライド番号のフィールドとして置く（帯のある型だけ・既定 false。html-slide と同じ） |
+| `page_numbers` | 下端の帯の中央にスライド番号のフィールドとして置く（帯のある型だけ・既定 false） |
 | `mode` | 読むが使わない（絵にはクリックが無い） |
-| `outline`・`slides[].role` | 読み飛ばす（ストーリーテンプレートはやめた・html-slide の ADR 0004） |
+| `outline`・`slides[].role` | 読み飛ばす（ストーリーテンプレートはやめた） |
 | `slides[].type` | 型の描き方の言葉（`scripts/prompt.py` の `TYPE_NOTES`）を選ぶ |
 | `slides[].talk` | ノート。全部を改行でつなぐ（クリックが無いので、数は照合しない） |
 | `slides[].transition`・`steps`・`fx`・`id` | 読むが使わない |
 | `slides[]` のそのほかのキー | 「描く文字」として、そのまま描く指示に入れる |
 | `slides[]` の配置の指定（型ごと: `layout`・`split`・`side`・`text_side`・`tone`・`fit`・`widths`・`align`・`min`・`max`・`value_labels`・`arrow`） | 「描く文字」から外し、**配置の指定**として別に渡す（鍵にも入る）。外すのは一番外だけで、並びの中の `role`（体制の肩書き）や `big-number` の `side`（脇の数字）は中身として描く（`script_io.LAYOUT_KEYS`） |
 | `photo` の `hide_text: true`（`layout: full` だけ） | 画像だけの扉絵。`kicker`・`headline`・`body` を「描く文字」から外し、文字・幕を描かせない（`caption` だけ出典として右下に小さく）。`headline` はページの名前として文脈の一覧と代替テキストに使う（[ADR 0018](../docs/adr/0018-image-only-photo.md)） |
-| `slides[]._layout` | image-slide だけが読む、持ち込みのレイアウトの名前（`--layout` で渡したもの）。`{name, parts}` で部品の文字も渡せる（[ADR 0006](../docs/adr/0006-bring-your-own-layout.md)） |
-| `slides[]._visual` | image-slide だけが読む、そのページの描き方の注文。html-slide は `_` で始まるキーを読み飛ばす |
-| `slides[]._characters` | image-slide だけが読む、そのページに出すキャラ `[{name, image, pose}]`。並べた順が参照画像の順。`name`・`image` は必須で、絵が無い・知らないキーは rc=2（[ADR 0011](../docs/adr/0011-characters-per-page.md)） |
+| `slides[]._layout` | 持ち込みのレイアウトの名前（`--layout` で渡したもの）。`{name, parts}` で部品の文字も渡せる（[ADR 0006](../docs/adr/0006-bring-your-own-layout.md)） |
+| `slides[]._visual` | そのページの描き方の注文 |
+| `slides[]._characters` | そのページに出すキャラ `[{name, image, pose}]`。並べた順が参照画像の順。`name`・`image` は必須で、絵が無い・知らないキーは rc=2（[ADR 0011](../docs/adr/0011-characters-per-page.md)） |
 
 - **止めるのは「何を描くかが分からない」ときだけ**: 知らない型・知らないキー・必須のキー（`headline` など）が無い・画像の枠にファイルも `prompt` も無い。どれも rc=2
-- html-slide で止まる文字の長さ・talk の数・画像が無いことでは止めない。ただし**知らないキーは止める**（片方のエンジンだけで通る台本を作らないため）
-- 一番外にエンジン固有のキー（ロゴなど）を書くと、html-slide で止まる。だから引数で渡す（`--logo`・`--ref`・`--style`）。ページごとのキャラは `_characters`（`_` のキーは html-slide が読み飛ばす）
+- 文字の長さ・talk の数では止めない。**知らないキーは止める**（書き間違いを黙って落とさないため）
+- ロゴ・参照画像・スタイルは台本に書かず、引数で渡す（`--logo`・`--ref`・`--style`）。ページごとのキャラは `_characters`
 
 ### 帯のある型・無い型
 
-html-slide の型の定義と同じ: `cover`・`section`・`photo` と、`quote` の `layout: full` は帯（フッタ・ページ番号）を出さない。
+`cover`・`section`・`photo` と、`quote` の `layout: full` は帯（フッタ・ページ番号）を出さない。
 帯を空けさせるのは、帯のある型で、ロゴ・フッタ・ページ番号のどれかを載せるページだけ。帯の無い型には、ロゴを渡しても帯を頼まない。
 全面に描かせるスタイル（visual・`bleed: true`）では、本文のページにも帯を頼まず、下端 7% に文字や図だけ置かせない（[ADR 0009](../docs/adr/0009-visual-full-bleed.md)）。
 このページでは、フッタとページ番号を載せる所だけ、重ねる文字が読めるかを見る。新しく描くページは、読めなければ描き直し、最後まで読めなければその文字の後ろに地を敷く。前に描いた絵（使い回す絵・`--keep`・`revise` の対象でないページ）は描き直さず、地を敷く（PPTX では「フッタの地」「ページ番号の地」という部品・[ADR 0019](../docs/adr/0019-bleed-bottom-text-readable.md)）。
@@ -42,8 +42,7 @@ html-slide の型の定義と同じ: `cover`・`section`・`photo` と、`quote`
 | ファイルが無く `prompt` がある | 描く文字の中で「この位置に描く絵: {prompt}」 |
 | どちらも無い | rc=2 |
 
-置き場の規則は前の版の html-slide と同じ（`legacy/html-slide/scripts/html_slide.py images` の一覧がそのまま使える）。
-参照画像は**描き直しの手がかり**であって、貼り込むのではない（写真そのものを見せたいなら html-slide）。
+参照画像は**描き直しの手がかり**であって、貼り込むのではない（写真そのものを見せたいなら図解のページで）。
 
 ## 描く指示の組み方（`scripts/prompt.py`）
 

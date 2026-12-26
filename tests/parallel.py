@@ -96,8 +96,7 @@ def main() -> int:
             root = Path(folder)
             env = os.environ.copy()
             for key, directory in (("TMPDIR", "tmp"), ("CODEX_HOME", "no-codex-home"),
-                                   ("HTML_SLIDE_CACHE", "html-cache"), ("IMAGE_SLIDE_CACHE", "image-cache"),
-                                   ("MOTION_SLIDE_CACHE", "motion-cache")):
+                                   ("SLIDE_CACHE", "slide-cache"), ("IMAGE_SLIDE_CACHE", "image-cache")):
                 path = root / directory
                 path.mkdir()
                 env[key] = str(path)

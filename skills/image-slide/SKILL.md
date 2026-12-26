@@ -82,7 +82,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 |---|---|
 | `scripts/image_page.py` | 資料のフォルダの 1 枚絵のページ（芯が読む） |
 | `scripts/image_slide.py`・`scripts/convert.py` | 入口（資料のフォルダは芯へ、`--script` は前からの口）・台本の読み替え |
-| `scripts/script_io.py` | 台本を読む（html-slide と同じ型・キー）。画像の枠・ノート・見出し |
+| `scripts/script_io.py` | 台本を読む。画像の枠・ノート・見出し |
 | `scripts/prompt.py` | 1枚の描く指示（製品の譲れない条項・作風と色・資料全体の文脈・型＝コンテンツ・構図は任せる・描く文字） |
 | `scripts/styles.py` | スタイル（standard・visual・カスタムの YAML） |
 | `templates/` | カスタムスタイル・カスタムレイアウトの雛形（週報の例） |
@@ -90,7 +90,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 | `scripts/compose.py`・`scripts/layout.py` | 16:9 にそろえる・帯の検査・確認用の合成 ／ 帯と部品の寸法 |
 | `scripts/pptx_out.py` | PPTX（全面の絵＋帯の部品＋ノート）と PDF |
 | `core/slidecore/` | 置き場・キャッシュ・Codex の呼び方・`--format`・OS の違い（3 つのスキルで共通の芯） |
-| `themes/` | 色（html-slide と同じ3つ。値がずれていないかはテストが見る） |
+| `themes/` | 台本の口で使う色（3 つ） |
 | `tests/` | `run.sh`・`test_logic.py`・偽物の codex（`fake_codex.py`） |
 
 ## 制約・落とし穴

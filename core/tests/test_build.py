@@ -11,7 +11,7 @@ from common import CLI, EXAMPLE, ROOT, WEB, check, cli, deck, inspect, png, rule
 def t_no_copies():
     """同じ中身のプログラムのファイルが、リポの 2 か所に無い（芯の 1 本を読む）"""
     seen = {}
-    for top in ("core", "skills", "legacy", "src", "web"):
+    for top in ("core", "skills", "src", "web"):
         for f in (ROOT / top).rglob("*"):
             if f.suffix in (".py", ".mjs", ".js", ".css") and f.is_file() and f.stat().st_size > 200 and "node_modules" not in f.parts:
                 seen.setdefault(f.read_bytes(), []).append(f.relative_to(ROOT).as_posix())
@@ -70,7 +70,7 @@ def t_doc_links():
     """文書の相対のリンクが、すべて在るファイルを指す。`where` が出す場所も在る"""
     import re
     bad = []
-    for f in [p for top in ("core", "skills", "legacy", "docs") for p in (ROOT / top).rglob("*.md")] + list(ROOT.glob("*.md")):
+    for f in [p for top in ("core", "skills", "docs", "samples") for p in (ROOT / top).rglob("*.md")] + list(ROOT.glob("*.md")):
         for m in re.finditer(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", f.read_text(encoding="utf-8")):
             if not re.match(r"[a-z]+:", m[1]) and "<" not in m[1] and not (f.parent / m[1]).exists():
                 bad.append(f"{f.relative_to(ROOT).as_posix()}: {m[1]}")

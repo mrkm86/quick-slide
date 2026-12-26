@@ -55,3 +55,7 @@ mac・Linux と Windows で書き方が変わるものを、`oscompat.py` に寄
 - mac・Linux の動きは変わらない（`kill_group` は今までの SIGTERM → SIGKILL と同じ。待つ時間も 5 秒）
 - Windows は、Codex・Claude Code の子が孫を残さずに止まる。止まらない失敗（N6）が、タイムアウトで止まるようになる
 - 確かめるのは Windows 機の試験（Issue #1 のコメントの手順）
+
+## 変わったこと（2026-12-26）
+
+`oscompat.py` は `core/slidecore/` の 1 本だけにした（[ADR 0040](0040-one-core-three-modes.md)）。常駐のサーバは無くなった（[ADR 0047](0047-drop-old-engines-and-screen.md)）。残る使い手は、画面が起こす子プロセス。

@@ -1,4 +1,4 @@
-# html-slide の themes/forest.yaml と値が同じ（image-slide の tests が見比べる）。image-slide は描く指示の色に使う（muted・surface があれば添える）
+# 描く指示の色に使う（muted・surface があれば添える）
 # 深緑の見本。DADS の緑の段。白の地・Gray-800 の文字・深緑のアクセント（green-800）
 background: "#ffffff"
 ink: "#333333"
