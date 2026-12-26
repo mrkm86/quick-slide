@@ -1,0 +1,65 @@
+"""試験の小道具。"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CORE = Path(__file__).resolve().parents[1]
+ROOT, WEB = CORE.parent, CORE / "web"
+sys.path.insert(0, str(CORE))
+CLI = ROOT / "skills" / "html-slide" / "scripts" / "html_slide.py"
+EXAMPLE = ROOT / "samples" / "decks" / "meeting"
+
+
+def check(ok, why=""):
+    if not ok:
+        raise AssertionError(why)
+
+
+def tmp() -> Path:
+    return Path(tempfile.mkdtemp(prefix="hsn-"))
+
+
+def png(path: Path, color=(200, 60, 40), size=(800, 450), alpha=False) -> Path:
+    from PIL import Image
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGBA" if alpha else "RGB", size, color)
+    im.save(path)
+    return path
+
+
+def deck(html_of: dict, root: Path | None = None, **top) -> Path:
+    """{id: HTML} → 資料のフォルダ。"""
+    root = root or tmp()
+    (root / "pages").mkdir(parents=True, exist_ok=True)
+    (root / "assets").mkdir(exist_ok=True)
+    specs = []
+    for pid, html in html_of.items():
+        extra = {}
+        if isinstance(html, tuple):
+            html, extra = html
+        (root / "pages" / f"{pid}.html").write_text(html, encoding="utf-8")
+        specs.append({"id": pid, "file": f"pages/{pid}.html", "title": f"{pid} の題が決まる", **extra})
+    (root / "deck.json").write_text(json.dumps({"title": "試験", "footer": "試験の資料", "pages": specs, **top}, ensure_ascii=False), encoding="utf-8")
+    return root
+
+
+def cli(*args, env=None, ok=None):
+    r = subprocess.run([sys.executable, str(CLI), *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, **(env or {})}, timeout=500)
+    out, err = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+    if ok is not None:
+        check(r.returncode == ok, f"rc={r.returncode}（{ok} のはず）\n{out}\n{err}")
+    return r.returncode, out, err
+
+
+def inspect(root: Path, *args, rc=None) -> dict:
+    out = tmp()
+    cli("check", root, "--out", out, *args, ok=rc)
+    return json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+
+
+def rules(rep: dict, pid: str, level="error") -> list:
+    p = next(p for p in rep["pages"] if p["id"] == pid)
+    return [f["rule"] for f in p["findings"] if f["level"] == level]

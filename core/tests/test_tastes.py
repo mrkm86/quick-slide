@@ -1,0 +1,224 @@
+"""テイスト（同梱・持ち込み・ブランドの上書き）・組み見本・警告の規則。"""
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+from common import CORE, EXAMPLE, check, cli, deck, inspect, rules, tmp
+
+from slidecore import gallery
+from slidecore import palette as P
+from slidecore import tastes as T
+
+# 規則 → (出る HTML, 出ない HTML)。どちらも誤りにはしない
+WARN = {
+    "off-taste-color": ('<p style="color:#223344">色を直に書いた文</p>', '<p style="color:color-mix(in srgb,var(--ink) 80%,var(--bg))">変数から混ぜた色の文</p>'),
+    "off-taste-font": ('<p style="font-family:Arial">字体を直に書いた文</p>', '<p style="font-family:var(--font-num)">変数の字体の文</p>'),
+    "off-taste-size": ('<p style="font-size:41px">大きさを直に書いた文</p>', '<p style="font-size:calc(var(--t-lead) * 1.1)">段から計算した大きさの文</p>'),
+    "too-much-text": ("<p style='font-size:var(--t-body);line-height:1.4'>" + "長い文が続くと読み切れない。" * 32 + "</p>", "<p>" + "短く言い切る。" * 6 + "</p>"),
+}
+
+
+def t_warnings():
+    """警告は、当たる組み方にだけ出る（出る例と出ない例を対で）。rc は 0 のまま"""
+    root = deck({f"{'hit' if i == 0 else 'ok'}-{k}": f"<section><h2>この見出しは主張の文です</h2>{v[i]}</section>" for k, v in WARN.items() for i in (0, 1)})
+    rep = inspect(root, rc=0)
+    out = []
+    for k in WARN:
+        got = rules(rep, f"hit-{k}", "warn")
+        if k not in got:
+            out.append(f"{k}: 出ない（出たのは {got}）")
+        got = rules(rep, f"ok-{k}", "warn")
+        if got:
+            out.append(f"{k} の出ない例に出た: {got}")
+    check(not out, "\n".join(out))
+
+
+def _recipes(taste):
+    names = [r["name"] for r in gallery.recipes()]
+    check(len(names) >= 12 and all(r[k] for r in gallery.recipes() for k in gallery.KEYS), "見本が足りないか、先頭のコメントが欠けている")
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        shutil.copytree(CORE / "dictionary", root / "pages")
+        pages = [{"id": n, "file": f"pages/{n}.html", "title": "見せ方が 1 つずつ違う"} for n in names]
+        (root / "deck.json").write_text(json.dumps({"title": "組み見本", "taste": taste, "pages": pages}, ensure_ascii=False), encoding="utf-8")
+        rep = inspect(Path(t))
+    bad = [f"{p['id']}: {f['rule']} {f['target']} {f['detail']}" for p in rep["pages"] for f in p["findings"] if f["level"] != "info" and f["rule"] != "empty-slot"]
+    check(not bad, "\n".join(bad))
+
+
+def t_recipes_quiet():
+    """組み見本は 12 以上あり、どれも誤りも警告も出ない: quiet"""
+    _recipes("quiet")
+
+
+def t_recipes_pitch():
+    """組み見本はどれも誤りも警告も出ない: pitch"""
+    _recipes("pitch")
+
+
+def t_recipes_paper():
+    """組み見本はどれも誤りも警告も出ない: paper"""
+    _recipes("paper")
+
+
+def t_own_taste():
+    """持ち込みのテイスト（フォルダ）を使える。taste.css に書いた色は決まった色になる。変数の欠け・式の誤り・知らない上限は rc=2 で名指しする"""
+    root = tmp() / "deck"
+    shutil.copytree(EXAMPLE, root)
+    shutil.copytree(CORE / "tastes" / "quiet", root / "my-taste")
+    css, meta = root / "my-taste" / "taste.css", root / "my-taste" / "taste.json"
+    css.write_text(css.read_text(encoding="utf-8") + "\n:root{--key:#7a1f5c}\n", encoding="utf-8")
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    (root / "deck.json").write_text(json.dumps({**raw, "taste": "./my-taste"}), encoding="utf-8")
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=0)
+    check("#7a1f5c" in (out / "deck.html").read_text(encoding="utf-8"), "持ち込みの色が効いていない")
+    t = T.load("./my-taste", root, "#0a6b4f")
+    check(t.colors["--key"] == "#7a1f5c" and any("主役の色を #7a1f5c に決めている" in n for n in t.notes), str(t.notes))
+
+    def fails(word):
+        try:
+            T.load("./my-taste", root)
+        except T.DeckError as e:
+            check(word in str(e), str(e))
+        else:
+            check(False, f"{word} の誤りが通った")
+    keep = css.read_text(encoding="utf-8")
+    css.write_text(keep.replace("--track-head:", "--tracks:"), encoding="utf-8")
+    rc, _, e = cli("check", root, "--out", tmp())
+    check(rc == 2 and "--track-head" in e, e)
+    css.write_text(keep + ":root{--bg:white}", encoding="utf-8")
+    fails("--bg")
+    css.write_text(keep + ":root{--key-text:#ffff00}", encoding="utf-8")
+    fails("--key-text")
+    css.write_text(keep, encoding="utf-8")
+    for bad, word in (({"limits": {"min_texts": 10}}, "min_texts"), ({"colors": {"--bg": "white"}}, "colors"), ({"colors": {"--back": "brand"}}, "colors"), ({"colors": {"--ink": "veil 0.1"}}, "--ink")):
+        meta.write_text(json.dumps(bad), encoding="utf-8")
+        fails(word)
+
+
+def t_palette():
+    """導出: 往復で色が変わらない・字は 4.5:1・面の縁は 3:1・ブランドの色は書き換えない・差し色が無ければ別の色相を足さない"""
+    for c in ("#000000", "#ffffff", "#1c4fd6", "#ffd400", "#0db4f2", "#7a1f5c", "#808080"):
+        check(P.lch(*P.to_lch(c)) == c, f"{c} → {P.lch(*P.to_lch(c))}")
+    hue = lambda c: P.to_lch(c)[2]  # noqa: E731
+    for name in T.bundled():
+        for b in ("#1c4fd6", "#ffd400", "#f5a623,#0db4f2", "#0db4f2", "#c8102e", "#111111", "#ffffff", "#f7e0e6,#334455", "#1c4fd6,#f5a623"):
+            t = T.load(name, Path(), b)
+            c, bg, first = t.colors, t.colors["--bg"], b.split(",")[0]
+            for fg, need, on in (("--ink", 4.5, "--bg"), ("--sub", 4.5, "--bg"), ("--sub", 4.5, "--surface"), ("--key-text", 4.5, "--bg"), ("--accent-text", 4.5, "--bg"),
+                                 ("--on-key", 4.5, "--key"), ("--on-accent", 4.5, "--accent"), ("--key-edge", 3, "--bg"), ("--rule-color", 3, "--bg")):
+                check(P.ratio(c[fg], c[on]) >= need, f"{name} {b}: {fg} と {on} が {P.ratio(c[fg], c[on]):.2f}:1（{c[fg]}・{c[on]}）")
+            if P.lum(bg) > 0.5:
+                check(c["--key"] == first, f"{name} {b}: 面の色を書き換えた（{c['--key']}）")
+            if "," not in b and P.to_lch(first)[1] > 0.05:
+                for v in ("--key-text", "--key-strong", "--series-3", *(("--accent",) if name != "paper" else ())):
+                    d = abs((hue(c[v]) - hue(first) + 180) % 360 - 180)
+                    check(P.to_lch(c[v])[1] < 0.02 or d < 25 or name == "paper", f"{name} {b}: {v} が別の色相（{c[v]}）")
+            if P.ratio(first, bg) < 4.5 and P.lum(bg) > 0.5:
+                check(any("--key-text" in n for n in t.notes), f"{name} {b}: 濃くしたことを知らせていない")
+    quiet = T.load("quiet", Path(), None)
+    check(quiet.colors["--key"] == "#1c4fd6" and quiet.notes == [], str(quiet.notes))
+
+
+def t_brand():
+    """ブランドの渡し方: 1〜2 色・YAML（ほかのエンジンのテーマ）・辞書。使わないキーは知らせ、誤りは名指しする。字体は太さがそろうときだけ採る"""
+    root = tmp()
+    (root / "slides.yaml").write_text('background: "#ffffff"\nink: "#101418"\nprimary: "#0a6b4f"\nmuted: "#56606b"\nfont: "Noto Sans JP"\n', encoding="utf-8")
+    (root / "video.yaml").write_text('name: x\nbase: "#1a1547"\naccent: "#ffb21a"\npen: "#ff5577"\nsky: true\nodd: 1\n', encoding="utf-8")
+    t = T.load("paper", root, "slides.yaml")
+    check(t.colors["--key"] == "#0a6b4f" and t.colors["--bg"] == "#efebe0" and "background・ink・muted" in str(t.notes), str((t.colors, t.notes)))
+    t = T.load("pitch", root, "video.yaml")
+    check((t.colors["--bg"], t.colors["--key"]) == ("#1a1547", "#ffb21a") and "pen・sky" in str(t.notes) and "知らないキーがある: odd" in str(t.notes), str((t.colors, t.notes)))
+    t = T.load("pitch", root, {"primary": "#1a1547", "accent": "#ffb21a", "primary_ground": False})
+    check(t.colors["--bg"] != "#1a1547" and "全面を覆わない" in str(t.notes), str((t.colors, t.notes)))
+    check(T.load("quiet", root, str(CORE / "brands" / "example.yaml")).brand.accent == "#f5a623", "見本のブランドを読めない")
+    for w in ("Regular", "Bold"):
+        (root / f"{w}.ttf").write_bytes(b"x")
+    t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Test Face", "font_files": {"regular": "Regular.ttf"}})
+    check("Test Face" not in t.css and "太さ 700" in str(t.notes), str(t.notes))
+    t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Test Face", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
+    check(T.var_of(t.css, "--font-head").startswith('"Test Face",') and "Test Face" not in T.var_of(t.css, "--font-num"), t.css[-300:])
+    t = T.load("quiet", root, {"primary": "#0a6b4f", "font": "Noto Sans JP", "font_files": {"regular": "Regular.ttf", "bold": "Bold.ttf"}})
+    check([Path(f.get("path", "")).name for f in t.fonts] == ["Regular.ttf", "Bold.ttf"], str(t.fonts))
+    made = tmp() / "new-deck"
+    made.mkdir()
+    (made / "brand.yaml").write_text('primary: "#0a6b4f"\n', encoding="utf-8")
+    cli("new", made, "--brand", made / "brand.yaml", ok=0)
+    check(json.loads((made / "deck.json").read_text(encoding="utf-8"))["brand"] == "brand.yaml", "資料の中のブランドは相対パスで書く")
+    for wrong in ("none.yaml", "green.yaml", "#12", "#1c4fd6,#12", {"primary": "green"}, {"accent": "#000000"}, {"primary": "#000000", "background": "#ffffff"}, {"primary": "#000000", "primary_ground": "no"}, ["#000000"]):
+        try:
+            T.load("quiet", root, wrong)
+        except T.DeckError:
+            continue
+        check(False, f"{wrong} が通った")
+
+
+def nine(taste):
+    root, said = EXAMPLE, {}
+    before = {p.name: p.read_bytes() for p in (root / "pages").glob("*.html")}
+    for brand, ground in (("#1c4fd6", None), ("#0b7a4b,#e0662f", None), ("#ffd400", None)):
+        out = tmp()
+        cli("build", root, "--out", out, "--taste", taste, "--brand", brand, "--format", "png", ok=0)
+        rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+        info = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))
+        check(rep["errors"] == rep["warnings"] == 0 and len(list((out / "slides").glob("*.png"))) == 5, str(rep["doc"]))
+        check(brand.split(",")[0] == info["brand"]["primary"], str(info["brand"]))
+        said[brand] = [f["detail"] for f in rep["doc"] if f["rule"] == "brand"]
+    check(before == {p.name: p.read_bytes() for p in (root / "pages").glob("*.html")}, "ページの HTML を書き換えた")
+    return said
+
+
+def t_nine_quiet():
+    """3 ブランド × 3 テイスト: ページの HTML を変えずに、誤りも警告も無く出る（quiet。明るい黄では字を濃くして知らせる）"""
+    check(any("--key-text" in n and "濃くした" in n for n in nine("quiet")["#ffd400"]), "黄の守りが働いていない")
+
+
+def t_nine_pitch():
+    """3 ブランド × 3 テイスト: pitch"""
+    nine("pitch")
+
+
+def t_nine_paper():
+    """3 ブランド × 3 テイスト: paper（明るい黄）"""
+    check(any("--key-edge" in n for n in nine("paper")["#ffd400"]), "黄の守りが働いていない")
+
+
+def t_brand_ground_and_logo():
+    """主役の色で全面を覆わない決まりのブランドは、覆ったページを警告する。濃い地で見えないロゴは板を敷いて知らせ、白いロゴがあれば使う"""
+    from PIL import Image, ImageDraw
+    root = deck({"a": '<section style="background:var(--key)"><h2 style="color:var(--on-key)">主役の色で全面を覆う</h2></section>', "b": "<section><h2>地は白のままにする</h2></section>"})
+    for name, c in (("dark", (20, 20, 60, 255)), ("white", (255, 255, 255, 255))):
+        im = Image.new("RGBA", (300, 60), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse((10, 5, 290, 55), fill=c)
+        im.save(root / "assets" / f"{name}.png")
+
+    def run(**brand):
+        (root / "b.yaml").write_text(json.dumps({"primary": "#1a1547", **brand}), encoding="utf-8")
+        out = tmp()
+        cli("check", root, "--out", out, "--brand", root / "b.yaml", ok=0)
+        return json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    rep = run(primary_ground=False, logo="assets/dark.png")
+    check(rules(rep, "a", "warn") == ["brand"] and rules(rep, "b", "warn") == [], str(rep["pages"]))
+    check(any(f["rule"] == "logo" and "白いロゴ" in f["fix"] and f["target"] == "1枚目" for f in rep["doc"]), str(rep["doc"]))
+    rep = run(logo="assets/dark.png", logo_white="assets/white.png")
+    check(rules(rep, "a", "warn") == [] and not any(f["rule"] == "logo" for f in rep["doc"]), str(rep["doc"]))
+
+
+def t_talk_steps():
+    """語り: 文字か、段ごとの配列。配列は最初の画面＋data-step の段の数と合わせる。段ごとのまま deck-info.json に出る"""
+    page = '<section><h2>順に見せて話す</h2><p data-step="1">一つ目</p><p data-step="3">二つ目</p></section>'
+    root = deck({"ok": (page, {"talk": ["始め", "", "終わり"]}), "short": (page, {"talk": ["始め", "終わり"]}), "one": (page, {"talk": "まとめて話す"}), "only": (page, {"talk": ["始めだけ"]}), "none": (page, {"talk": []})})
+    out = tmp()
+    cli("build", root, "--out", out, "--format", "png", ok=0)
+    rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one", "only", "none")} == {"ok": False, "short": True, "one": False, "only": True, "none": True}, str(rep["pages"]))
+    s = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["scenes"]
+    check([x["steps"] for x in s] == [[1, 3]] * 5 and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
+
+
+def t_catalog():
+    """catalog は、見本ごとの合う中身・合わない中身と在りかを文字で出す"""
+    _, o, _ = cli("catalog", ok=0)
+    check(o.count("  合わない:") == len(gallery.recipes()) and "area-grid（" in o and str(CORE / "dictionary" / "loop.html") in o, o[-400:])

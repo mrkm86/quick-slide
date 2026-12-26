@@ -1,6 +1,6 @@
 {
   "name": "quick-slide",
-  "description": "Quick Slide を配る場所。会話から16:9の日本語スライドを作って直し、書き出す。",
+  "description": "Quick Slide を配る場所。話しながら 16:9 の日本語スライドを作り、言葉で直す。",
   "owner": {
     "name": "Quick Slide"
   },
@@ -8,7 +8,7 @@
     {
       "name": "quick-slide",
       "source": "./",
-      "description": "会話からスライドを作り、直し、書き出す。初回は「Quick Slide をセットアップして」と依頼。プレゼン・ピッチ・モーションに対応。"
+      "description": "話しながらスライドを作り、言葉で直す。図解・1 枚の絵・動きを 1 冊に混ぜられる。初回は「Quick Slide をセットアップして」と依頼。"
     }
   ]
 }

@@ -13,12 +13,11 @@
 python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --doctor
 python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --setup --yes
 python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --doctor
-python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_start.py" --start-server
 ```
 
 Windows は `python3` を `py -3` に替えます。空白のあるパスは引用符で囲みます。
 ログインは別に `codex login`、Claude Code では `/login` を行います。
-診断の `manual` に残ったものは、表示された案内に従って準備してください。
+`--setup` の結果の `manual` に残ったものは、表示された案内に従って準備してください（`--doctor` では、`checks` のうち `level` が `ng` のものの `fix` に出ます）。
 セットアップはプラグイン登録やアカウントへのログインを代行しません。
 
 ### 管理された Python でパッケージを入れられない場合
@@ -29,14 +28,11 @@ Homebrew 等の Python で `externally-managed-environment` が出る場合は�
 
 ```text
 python3 -m venv "<導入用フォルダ>/venv"
-"<導入用フォルダ>/venv/bin/python" -m pip install python-pptx lxml Pillow PyYAML playwright
-"<導入用フォルダ>/venv/bin/python" -m playwright install chromium
+"<導入用フォルダ>/venv/bin/python" -m pip install python-pptx lxml Pillow PyYAML
 "<導入用フォルダ>/venv/bin/python" "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --setup --yes
-"<導入用フォルダ>/venv/bin/python" "<プラグイン>/skills/quick-slide/scripts/quick_slide_start.py" --start-server
 ```
 
-モーションを使わない場合は Playwright と Chromium は不要です。
-診断・起動・投入・修正はすべて、この仮想環境の Python で実行してください。
+診断・書き出し・画面はすべて、この仮想環境の Python で実行してください。
 仮想環境の場所と実行する Python を導入結果に残し、次の会話でも同じものを使います。
 Windows の仮想環境の Python は `<導入用フォルダ>/venv/Scripts/python.exe` です。
 `--setup` 自体が仮想環境を自動で作るわけではありません。
@@ -59,16 +55,16 @@ claude plugin install quick-slide@quick-slide
 ## デスクトップアプリで確認する
 
 macOS・Windows のそれぞれで、Codex・Claude Code を個別に確認します。
-Cowork はホスト側の CLI・サーバに到達できるかも別途確認します。
+Cowork はホスト側の CLI・ブラウザに到達できるかも別途確認します。
 
 - プラグイン一覧に Quick Slide があり、新しい会話で `quick-slide` と `quick-slide-setup` が認識される。
-- セットアップを依頼して診断が動き、使いたい形式の `ready` が真になる。
-- サーバを起動して、ホームに3形式の見本が表示される。
-- 会話で返った URL を内蔵ブラウザで開き、画面が実際に表示される。URL を出せただけでは合格にしない。
+- セットアップを依頼して診断が動き、`ready` の `pages`・`images` が真になる。
+- 同梱の見本を写して書き出し、`out/deck.html` が表示される。
+- 「画面を開いて」と頼み、会話で返った URL を内蔵ブラウザで開き、画面が実際に表示される。URL を出せただけでは合格にしない。
 - 内蔵ブラウザが使えない場合は外部ブラウザで開ける。結果は内蔵／外部を区別して記録する。
-- 会話から短い資料を作り、完成したページが表示される。台本・画像の CLI にサブスクのログインを使う。
+- 会話から短い資料を作り、完成したページが表示される。画像の CLI にサブスクのログインを使う。
 - 会話で1ページを直し、指定したページに反映される。
-- プレゼンの PPTX・PDF をダウンロードし、開ける。モーションは HTML を開ける。
+- PDF・PPTX を開ける。動きのページは HTML で順に出る。
 - アプリを再起動してもプラグインと作成した資料が残る。
 
 記録には OS・アプリと CLI の版・導入元・確認した形式・ブラウザの経路・結果を残します。
@@ -149,20 +145,18 @@ ZIP は別フォルダで展開して隠しフォルダを含む構成を確認�
 インストール結果から新しい `<プラグイン>` を確認し、同じ Python で実行します。
 
 ```text
-python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_start.py" --where
 python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --doctor
 ```
 
-Windows は `py -3` を使います。診断はこのコピーの導入状態を確認するもので、
-起動中のサーバが新しいコードになったことまでは証明しません。
+Windows は `py -3` を使います。デスクトップアプリを再起動し、新しい会話でスキルの認識を確認してください。
+更新結果は「プラグイン更新済み」「アプリで確認済み」を区別して報告します。資料の作り直しは要りません。
 
-サーバが古い版の場合は、新しい版の `quick_slide_start.py` が次回利用時に入れ替えます。
-処理中の仕事があれば完了を待ちます。更新のために手で停止する必要はありません。
-Codex の砂場から起動できない場合は、利用者のターミナルで新しい入口の `--start-server` を実行します。
-デスクトップアプリを再起動し、新しい会話でスキルの認識と画面の表示を確認してください。
+### 1.2 までの画面から上げるとき
 
-更新結果は「プラグイン更新済み」「サーバ入れ替え済み」「アプリで確認済み」を区別して報告します。
-スライドの再生成や見本の入れ直しは更新のために必要ありません。
+ホーム・台本係・デザインテンプレート・PowerPoint の取り込みのある画面は無くなりました。
+**前の画面で作った資料と設定は消しません。** データの置き場（既定 `~/.quick-slide/`）にそのまま残ります。
+動いたままの前の画面は、更新しても自動では止まりません。使い終えたら、起こしたターミナルで止めるか、機械を起動し直してください。
+前の画面をまだ使うときは、`v1.2.0` のタグを手元のフォルダに取り出して使えます。
 
 ### 配布する側の準備
 
@@ -183,5 +177,5 @@ QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh
 ```
 
 最後の試験は使い捨ての環境にコピーして導入から書き出しまで確認します。
-描画用ブラウザをダウンロードしますが、本物の台本・画像生成の CLI は呼びません。
+描画用ブラウザをダウンロードしますが、本物の文・画像生成の CLI は呼びません。
 プラグインの実インストールとデスクトップアプリの確認は、上の実機項目で別に行います。

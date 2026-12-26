@@ -1,0 +1,32 @@
+<!--
+title: 一番の頼みを大きく
+choose: 最後に相手にしてほしいことがあり、順番があるとき
+avoid: 順番の無い感想やまとめ（1 文の締めか引用にする）
+composition: 上に大きく 1 つ目の頼み、下に小さく 2 つ目と 3 つ目
+applications: 承認の依頼・担当決め・次の一歩
+final: 主役は 1 つ目の頼み。ほかの頼みは罫の下に小さく残る
+max_parts: 頼み 3 つ
+order: 1 つ目 → 2 つ目 → 3 つ目
+on_page: 1 つ目の頼みのすぐ下（だれに・なぜ今か）
+replace: 見出しと 3 つの頼み。1 つ目を「これだけは」の頼みにする
+-->
+<section>
+  <style>
+    h2 { font-size: var(--t-lead); color: var(--sub); margin-bottom: var(--space-3); }
+    ol { flex: 1; list-style: none; display: flex; flex-direction: column; justify-content: flex-end; }
+    li { display: grid; grid-template-columns: calc(var(--t-figure) * 2.6) 1fr auto; align-items: baseline; border-top: var(--hair) solid var(--hair-color); padding: var(--space-3) 0; }
+    .n { font-family: var(--font-num); font-variant-numeric: lining-nums; font-weight: var(--weight-num); line-height: 1; font-size: var(--t-figure); color: var(--sub); }
+    .what { font-family: var(--font-head); font-weight: var(--weight-head); font-size: var(--t-lead); line-height: 1.4; }
+    .when { color: var(--sub); }
+    li.first { flex: 1; align-content: center; border-top: var(--rule) solid var(--rule-color); grid-template-rows: auto auto; row-gap: var(--space-3); }
+    .first .n { grid-row: 1 / 3; align-self: center; font-size: var(--t-giant); color: var(--key-text); }
+    .first .what { grid-column: 2 / 4; font-size: calc(var(--t-cover) * .82); line-height: 1.35; align-self: end; }
+    .first .when { grid-column: 2 / 4; font-size: var(--t-lead); }
+  </style>
+  <h2>町の防災倉庫をいつでも使えるように、お願いしたいこと</h2>
+  <ol>
+    <li class="first"><span class="n">1</span><span class="what">倉庫の鍵を持つ人を<br>今月中に決めてください</span><span class="when">候補は倉庫の近くに住む3人です</span></li>
+    <li><span class="n">2</span><span class="what">中身の数と期限を調べる</span><span class="when">来月の半ばまで</span></li>
+    <li><span class="n">3</span><span class="what">回覧板で場所を知らせる</span><span class="when">調べ終わってから</span></li>
+  </ol>
+</section>

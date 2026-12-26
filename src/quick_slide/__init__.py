@@ -1,8 +1,4 @@
-"""Quick Slide — 常駐サーバと画面。
-
-サーバ（`server/`）・アクセス層（`store/`）・DB（`db/`）。台本係（`writer/`）・描き係（`render/`）・ワーカー（`worker/`）。
-エンジン（`skills/html-slide`・`skills/image-slide`）はこのパッケージから独立している。
-"""
+"""Quick Slide — 言葉で直す画面（`studio/`）と、版の番号。描くのは共通の芯（`core/slidecore`）。"""
 
 __all__ = ["__version__"]
 # 製品の版（SemVer）。プラグインのマニフェスト 2 つと揃える。上げるのは tools/release.py（docs/RELEASING.md）

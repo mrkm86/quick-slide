@@ -1,0 +1,36 @@
+/* 発表の部品の見た目（player.js が作る）。道しるべは舞台の上下の端だけを使い、ページの中身には重ねない。 */
+.qs-guide{position:absolute;inset:0;pointer-events:none;font-family:var(--font-body);font-size:18px;line-height:1.4;z-index:5}
+.qs-crumb{position:absolute;left:var(--pad-x);right:var(--pad-x);top:18px;height:26px;display:flex;gap:14px;align-items:center;white-space:nowrap;overflow:hidden;opacity:.72}
+.qs-crumb b{font-weight:600}
+.qs-crumb b+span{margin-left:8px}
+.qs-crumb span{padding:0 10px;line-height:22px;border:1px solid currentColor;border-radius:4px}
+.qs-crumb span.new{animation:qs-new .5s both}
+.qs-dots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:12px;opacity:.72}
+.qs-dots i{width:9px;height:9px;border-radius:50%;border:2px solid currentColor}
+.qs-dots i.done,.qs-dots i.now{background:currentColor}
+.qs-dots i.now{transform:scale(1.4)}
+.qs-bar{position:absolute;left:0;bottom:0;height:4px;background:currentColor;opacity:.5;transition:width .4s}
+@keyframes qs-new{from{opacity:0;transform:translateY(8px)}}
+.qs-dock{white-space:nowrap;width:max-content;position:fixed;left:50%;bottom:20px;transform:translate(-50%,24px);display:flex;gap:6px;align-items:center;padding:8px 12px;border-radius:10px;background:#1c2028;color:#fff;font:15px/1.4 system-ui,sans-serif;opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility .2s;z-index:20}
+.qs-dock.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.qs-dock button,.qs-steps button{font:inherit;min-height:36px;padding:4px 14px;border:1px solid #596273;border-radius:6px;background:#2a303b;color:#fff;cursor:pointer}
+.qs-dock button:hover,.qs-steps button:hover{background:#3b4454}
+.qs-dock button[aria-pressed=true]{background:#fff;color:#1c2028}
+.qs-dock :focus-visible,.qs-over :focus-visible{outline:3px solid #7db4ff;outline-offset:2px}
+.qs-pos{margin-left:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.qs-notes{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:min(960px,92vw);max-height:32vh;overflow:auto;padding:16px 22px;border-radius:10px;background:#1c2028f2;color:#fff;font:18px/1.75 system-ui,sans-serif;white-space:pre-wrap;z-index:19}
+.qs-over{position:fixed;inset:0;overflow:auto;padding:32px 40px 80px;background:#14171d;color:#fff;font:15px/1.5 system-ui,sans-serif;z-index:30}
+.qs-listing:not(.qs-checking) #qs-stage{opacity:0}.qs-listing:not(.qs-checking) #qs-stage>.qs-page{display:block}
+.qs-over h2{font-size:22px;margin:0 0 16px}
+.qs-grid{display:grid;grid-template-columns:repeat(auto-fill,320px);gap:24px}
+.qs-grid h3{grid-column:1/-1;margin:12px 0 -8px;font-size:16px;border-top:1px solid #3b4454;padding-top:12px}
+.qs-mini{display:block;width:320px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.qs-mini b{display:block;margin-top:8px;font-weight:500}
+.qs-frame{display:block;position:relative;width:320px;height:180px;overflow:hidden;border-radius:4px;outline:1px solid #3b4454}
+.qs-card.now .qs-frame{outline:4px solid #7db4ff}
+.qs-frame .qs-page{display:block;transform:scale(calc(320/1920));transform-origin:0 0;pointer-events:none}
+.qs-steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.qs-steps button{min-width:36px;padding:2px 8px}
+.qs-dock[hidden],.qs-notes[hidden],.qs-over[hidden],.qs-guide[hidden]{display:none}
+html.qs-print :is(.qs-guide,.qs-dock,.qs-notes,.qs-over),.qs-checking :is(.qs-guide,.qs-dock,.qs-notes,.qs-over){display:none!important}
+@media print{.qs-guide,.qs-dock,.qs-notes,.qs-over{display:none!important}}

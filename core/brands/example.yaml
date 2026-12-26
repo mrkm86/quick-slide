@@ -1,0 +1,9 @@
+# ブランドの見本（全部のキー）。写して使う: deck.json に "brand": "brand.yaml"、または --brand brand.yaml
+# 色をどこに使うかは書かない（それはテイストが決める）。ほかのエンジンのテーマの YAML も、そのまま渡せる
+primary: "#1c4fd6"        # 主役の色（必須）。これ 1 つでも成り立つ
+accent: "#f5a623"         # 差し色（任意）。書かなければ、別の色は足さない
+# logo: logo.png          # ロゴ（この YAML のフォルダから。PNG・JPEG・WebP）
+# logo_white: logo-white.png   # 濃い地に載せる白いロゴ
+# font: "Noto Sans JP"    # 見出しと本文の字体。通常と太字のファイルがそろうときだけ使う
+# font_files: {regular: fonts/Regular.ttf, bold: fonts/Bold.ttf}
+# primary_ground: false   # 主役の色で全面を覆わない決まりがあるとき

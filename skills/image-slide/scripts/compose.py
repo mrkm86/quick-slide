@@ -2,7 +2,7 @@
 
 - normalize: 縦横比のずれが小さければ伸縮、横に長ければ左右を少し切る、それ以上は地の色で足す（文字を切らない）
 - band_check: 下端の帯が無地か（フッタ・ページ番号を載せられるか）
-- load_logo / place_logo: ロゴを html-slide と同じ規則で置く（329×44 に縮めて収める・--logo-position の角から順に・ADR 0008）
+- load_logo / place_logo: ロゴを置く（329×44 に縮めて収める・--logo-position の角から順に・ADR 0008）
 - overlay: 確認用 PNG と PDF のために、帯の上の部品を絵に焼く。PPTX では焼かずに PowerPoint の部品にする（pptx_out.py）
 - burn_watermark: 透かし（--watermark）を絵に焼く。これだけは PPTX でも絵に焼いたまま渡す（消しにくくする・ADR 0010）
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import pathlib
 
 import layout as L
-import oscompat as OS
+from slidecore import oscompat as OS
 
 # 太い字の候補（游ゴシック → OS の日本語の字体）。在りかは OS で違う（oscompat）
 BOLD_FONTS = OS.japanese_fonts("bold")
@@ -99,7 +99,7 @@ def chrome_check(im, boxes: dict, theme: dict) -> dict:
 
 
 def read_logo(src: pathlib.Path, mid: float = L.LOGO_MID_Y):
-    """(透明な余白を切ったロゴの RGBA 画像, 右下に置くときの寸法)。寸法は html-slide の deck.load_logo と同じ
+    """(透明な余白を切ったロゴの RGBA 画像, 右下に置くときの寸法)
     {"x", "y", "w", "h", "scale", "warning", "trim"（切った範囲・切らなければ None）}。読めなければ ValueError。
     mid は下の行の中心（layout.row_mid。フッタか番号があるページは上がる）。"""
     from PIL import Image
@@ -155,7 +155,7 @@ def _logo_lum(rgba) -> float:
     small.thumbnail((200, 200))
     data = list(small.getdata())
     # 不透明な画素で測る。全部が半透明のロゴ（薄い線など）は、描かれている画素（不透明度 0 より上）で測る
-    # （透明な画素の色＝たいてい黒を数えると、白い線のロゴが「暗いロゴ」になる。html-slide の deck._logo_lum と同じ測り方）
+    # （透明な画素の色＝たいてい黒を数えると、白い線のロゴが「暗いロゴ」になる。だから見える画素だけを数える）
     px = [p for p in data if p[3] > 200] or [p for p in data if p[3] > 0] or data
     return statistics.median(_lum(p) for p in px)
 
@@ -190,7 +190,7 @@ def ring_check(im, x: int, y: int, w: int, h: int) -> dict:
 
 def place_logo(im, logo: dict, *, band: str | None, position: str = "bottom-right", bleed: bool = False,
                background: str = "#ffffff") -> dict:
-    """1枚の絵のどこにロゴを置くか（html-slide の deck.fit_logo_plates と同じ規則を、要素ではなく画素で見る）。
+    """1枚の絵のどこにロゴを置くか（画素で見る）。
 
     ロゴの画素には手を入れない。読めるかは、ロゴの明るさと下の明るさのコントラスト比（LOGO_CONTRAST 以上）で見る。
     読めないときは、組織の公式の白いロゴ（--logo-white）があればそれ、無ければロゴの後ろに地を敷いて読めるようにする。
@@ -200,7 +200,7 @@ def place_logo(im, logo: dict, *, band: str | None, position: str = "bottom-righ
     2. bleed（全面に描かせた本文のページ・visual）だけ: 平らな角（ぼけ・空）に地を敷かずに重ねる。それも無ければ、
        指定の角に、下の明るさで読めるならそのまま重ねる
     3. どれでも読めなければ（暗い岩の上など）、指定の角にステッカー（ロゴの周りに余白をとった角丸の地・地の色 background）
-    帯を頼まないページ（表紙・章扉・写真）は 1 だけで、だめなら置かない（html-slide と同じ）。
+    帯を頼まないページ（表紙・章扉・写真）は 1 だけで、だめなら置かない。
     返り値は {"corner"（bottom-right・bottom-left・top-right）, "x", "y", "w", "h", "plate"（敷く色か None）,
     "plate_box"（地の枠）, "sticker"（bool）, "variant"（normal・white）} か {"off": True}。
     """

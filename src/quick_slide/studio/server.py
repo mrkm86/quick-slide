@@ -1,0 +1,164 @@
+"""画面の HTTP（標準ライブラリだけ）。localhost にだけ開く。
+
+- 口は 127.0.0.1 だけ。Host がここ宛てでない要求は断る（ほかのサイトの名前を localhost に向ける手口を防ぐ）
+- 書き込む口（POST）は、JSON と専用の見出し（X-Slide）が要る。ほかのサイトのページからは送れない
+- 資料（deck.html）は、砂場の枠の中で開かせる（資料の中身から、この口を呼べない）
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from .desk import Busy, Desk
+from .engine import REPO, deckio, oscompat, out_of
+from .writer import WriterFailed
+
+WEB = REPO / "web" / "studio"
+PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
+FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
+WAIT = 20                          # 変わるのを待つ長さ（秒）
+BODY = 2_000_000
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = oscompat.REUSE_ADDRESS        # 閉じた直後でも、同じ番号で開き直せる（ほかが使っている番号は取らない）
+
+    def __init__(self, desk: Desk, port: int) -> None:
+        self.desk = desk
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def server_bind(self) -> None:
+        oscompat.bind_exclusively(self.socket)
+        super().server_bind()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: Server
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_a) -> None:          # 端末には、進みの文だけを出す
+        pass
+
+    def _send(self, code: int, body: bytes, kind: str, **more: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in more.items():
+            self.send_header(k.replace("_", "-"), v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, code: int, x: dict) -> None:
+        self._send(code, json.dumps(x, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _ours(self) -> bool:
+        port = self.server.server_address[1]
+        return (self.headers.get("Host") or "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._ours():
+            return self._json(403, {"error": "この画面は localhost でだけ開ける"})
+        u = urlsplit(self.path)
+        if u.path in PAGES:
+            f = WEB / PAGES[u.path]
+            return self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or "text/plain") + "; charset=utf-8", Content_Security_Policy=CSP)
+        if u.path == "/api/state":
+            since = parse_qs(u.query).get("since", ["0"])[0]
+            return self._json(200, self.server.desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else self.server.desk.state())
+        if u.path.startswith("/d/"):
+            return self._deck(unquote(u.path[3:]))
+        return self._json(404, {"error": "無い"})
+
+    do_HEAD = do_GET
+
+    def _deck(self, path: str) -> None:
+        for root in self.server.desk.decks():
+            key = self.server.desk.key(root) + "/"
+            if path.startswith(key) and FILES.fullmatch(path[len(key):]):
+                f = (out_of(root) / path[len(key):]).resolve()
+                if not f.is_relative_to(out_of(root).resolve()) or not f.is_file():
+                    break
+                more = {"Content_Security_Policy": "sandbox allow-scripts allow-downloads"} if f.suffix == ".html" else {}
+                kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+                return self._send(200, f.read_bytes(), kind + ("; charset=utf-8" if f.suffix == ".html" else ""), **more)
+        return self._json(404, {"error": "無い"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        size = self.headers.get("Content-Length") or ""
+        if not size.isdigit() or int(size) > BODY:
+            self.close_connection = True
+            return self._json(413, {"error": "頼みごとが長すぎる"})
+        raw = self.rfile.read(int(size))
+        port = self.server.server_address[1]
+        origin = self.headers.get("Origin")
+        if (not self._ours() or self.headers.get("X-Slide") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json")
+                or origin not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}")):
+            return self._json(403, {"error": "この口は、画面からだけ使える"})
+        try:
+            a = json.loads(raw)
+            if not isinstance(a, dict):
+                raise ValueError
+        except ValueError:
+            return self._json(400, {"error": "JSON が読めない"})
+        try:
+            self._do(self.path, a)
+        except (deckio.DeckError, WriterFailed) as e:
+            return self._json(400, {"error": str(e)})
+        except Busy as e:
+            return self._json(409, {"error": str(e)})
+        except (KeyError, TypeError, ValueError):
+            return self._json(400, {"error": "頼みごとの形が違う"})
+        return self._json(200, {"ok": True})
+
+    def _do(self, path: str, a: dict) -> None:
+        desk = self.server.desk
+        text = str(a.get("text") or "").strip()
+        if path == "/api/say":
+            if not text:
+                raise deckio.DeckError("何をするかを書く")
+            if text.rstrip("。") in ("止めて", "止める", "中止"):
+                return desk.ask("stop")
+            return desk.ask("say", text=text)
+        if path == "/api/new":
+            if not text:
+                raise deckio.DeckError("どんな資料かを 1 文で書く")
+            return desk.ask("new", text=text, material=str(a.get("material") or ""))
+        if path == "/api/open":
+            return desk.open(str(a["deck"]))
+        if path == "/api/page":
+            return desk.look(str(a["page"]), int(a.get("stop") or 0), max(1, int(a.get("stops") or 1)))
+        if path == "/api/op":
+            if not isinstance(a["op"], dict) or a["op"].get("do") not in ("words", "set", "mode", "move", "remove", "page-set"):
+                raise ValueError
+            return desk.ask("op", op=a["op"], label=str(a.get("label") or "画面からの直し"))
+        if path in ("/api/undo", "/api/fill"):
+            return desk.ask(path[5:], label={"undo": "元に戻す", "fill": "絵を描く"}[path[5:]])
+        if path == "/api/pick":
+            return desk.ask("pick", no=int(a["no"]), label=f"{int(a['no'])} 番の案にする")
+        if path == "/api/export":
+            return desk.ask("export", format=str(a["format"]), label=f"{str(a['format']).upper()} を書き出す")
+        if path == "/api/stop":
+            return desk.ask("stop")
+        raise deckio.DeckError("知らない口")
+
+
+def serve(desk: Desk, port: int, tries: int = 20) -> Server:
+    """port が埋まっていたら、その次を順に試す（0 なら空いている番号）。"""
+    for n in range(tries if port else 1):
+        try:
+            return Server(desk, port + n if port else 0)
+        except OSError:
+            if n + 1 == (tries if port else 1):
+                raise
+    raise AssertionError

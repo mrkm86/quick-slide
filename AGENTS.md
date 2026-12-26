@@ -24,29 +24,33 @@
 | パス | 中身 |
 |---|---|
 | `.claude-plugin/`・`.codex-plugin/`・`.agents/plugins/` | プラグインのマニフェスト（Claude Code と Codex） |
-| `skills/html-slide/` | エンジン: 編集できて動く PPTX |
-| `skills/image-slide/` | エンジン: 画像生成で1枚ずつ描く資料 |
-| `skills/quick-slide/` | 会話の入口（原稿を整えて投入し、スライドの画面の URL を返す） |
-| `skills/illust/` | 挿絵を SVG で描いて確かめ、PNG にする（エンジンからは呼ばない。サーバが呼ぶ） |
-| `samples/` | 同梱の見本（モードごとに 1 冊。最初の起動で入る）。台本の正本は `samples/<見本>/script.json`、`built/` は `samples/build.py` が書く（手で直さない。`docs/adr/0007-bundled-samples.md`） |
-| `src/quick_slide/`・`web/app/` | 常駐サーバ（台本係・描き係のワーカーを含む）と画面（段の進め方は `docs/DESIGN.md` §7、控えは `docs/P1-NOTES.md`〜`docs/P5-NOTES.md`） |
+| `core/` | 3 つのスライドのスキルの**共通の芯**: `slidecore/`（Python。資料の読み込み・ブランドと色の導出・テイスト・絵の生成・検査・書き出し・置き場・OS の違い）、`web/`（ブラウザで動くもの。検査の本体 `check.js`）、テイスト・絵の辞書・共通の文書・検品の基準・受けた指摘（`docs/adr/0040-one-core-three-modes.md`） |
+| `skills/html-slide/` | 描き方: 1 ページ 1 ファイルの自由な HTML から PDF・画像・1 枚で完結する HTML |
+| `skills/image-slide/` | 描き方: 画像生成で 1 枚ずつ描く資料 |
+| `skills/motion-slide/` | 描き方: html-slide のページに時間の指定を足し、順を追って見せる資料。発表の部品（一覧・自動再生・台本・音）と動画の書き出し |
+| `skills/quick-slide/` | 会話の入口。3 つの描き方を選んで混ぜ、言葉での直しを「どのページの・どの層を・どうする」に読み替える（`docs/adr/0041-edits-by-name.md`）。導入と更新は `references/setup.md` |
+| `samples/decks/` | 資料のフォルダの見本 4 冊（図解・1 枚絵・動き・混ぜた 1 冊）。試験と一覧の画像もここを読む |
+| `src/quick_slide/studio/`・`web/studio/` | 言葉で直す画面（`slide.py screen <作業フォルダ>`）。資料のフォルダをそのまま映す。DB は使わない（`docs/adr/0042-screen-by-words.md`） |
+| `src/quick_slide/`（上のほか） | 画面が使う部品（CLI の探し方・子プロセスの起こし方・文を書く CLI の呼び方）と、版の番号・更新の確かめ。**`__init__.py` の場所と `__version__ = "…"` の形は変えない**（手元に入っている前の版の更新の道具が、ここを読んで成功を判定する） |
 | `CHANGELOG.md`・`tools/release.py` | 版ごとの変更（そのまま GitHub のリリースの本文になる）と、版を上げる手伝い。手順は `docs/RELEASING.md` |
+
+何を芯に置き、何を描き方ごとに置くかは [`core/PRINCIPLES.md`](core/PRINCIPLES.md)。18 観点のいまの状態は [`core/MATRIX.md`](core/MATRIX.md)。
+`core/` か `skills/{html,image,motion}-slide/` を変えたら `python3 core/audit/audit.py` を流す（`bash core/tests/run.sh` にも入っている）。
 
 エンジンは状態を持たず、ほかのスキルを呼ばない（素材はファイルで受ける）。
 
 ## 2. エンジンの正本はここ
 
-- `skills/html-slide/` と `skills/image-slide/` が正本。ほかの環境からシンボリックリンクで使われていることがある
+- `core/`・`skills/html-slide/`・`skills/image-slide/`・`skills/motion-slide/` が正本。スキルのフォルダは、ほかの環境からシンボリックリンクで使われていることがある
 - そのため **このリポは普段 `main` を checkout したままにする。** 試しは `git worktree` で行う（ブランチを切り替えると、リンク越しに使っている側も変わる）
-- 2つのエンジンで同じ中身のファイル（`scripts/cache.py`・`places.py`・`outputs.py`）は、image-slide のテストがバイト単位で見比べる。片方を直したら両方に写す
+- **同じ中身のプログラムを 2 か所に置かない。** 置き場・キャッシュ・Chrome の探し方・OS の違いなどは `core/slidecore/` の 1 本を読む（写しが出来たら `core/tests` が落ちる）
 
 ## 3. テスト
 
 ```bash
 bash skills/image-slide/tests/run.sh   # 本物の Codex は呼ばない
-bash skills/html-slide/tests/run.sh
-bash skills/illust/tests/run.sh
-bash tests/run.sh                      # サーバと画面（本物のヘッドレス Chrome で画面を開く試験を含む）
+bash core/tests/run.sh                 # 芯と 3 つの描き方（本物の Chrome で描いて測る）
+bash tests/run.sh                      # 画面・導入・更新（本物のヘッドレス Chrome で画面を開く試験を含む）
 QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh   # 上に加えて「配った機体」の通し（写しと空の HOME で導入から書き出しまで。puppeteer-core と Chrome を落とす）
 ```
 

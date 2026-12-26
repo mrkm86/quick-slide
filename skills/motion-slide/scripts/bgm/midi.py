@@ -7,7 +7,7 @@
     s.drum(82.8, 49, 116, 2)           # 82.8 秒にシンバル（ch9）
     s.save("<出力フォルダ>")            # events.json（render.swift が読む）と song.mid（DAW で開ける）
 
-時刻は秒で書く。山・抜け・アクセントは scripts/timeline.py の秒（拍の切り替わり）に置く。
+時刻は秒で書く。山・抜け・アクセントは 時刻表（motion_slide.py video <deck.html> --times）の秒（拍の切り替わり）に置く。
 """
 import json, pathlib, struct
 

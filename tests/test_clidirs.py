@@ -1,12 +1,15 @@
 """CLI の探し方（clidirs.py）。PATH で見つからなければ、よくある置き場も見る。
 
-Codex のサンドボックスの中から起こされたサーバは、利用者のシェルの PATH を受け継がないことがある。そのときでも
-台本係（claude・codex）とエンジンの子（codex・node）が見つかるか。
+Codex のサンドボックスの中では、利用者のシェルの PATH を受け継がないことがある。そのときでも
+書き手（claude・codex）と、描く道具の子（codex・node）が見つかるか。
 """
 
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,9 +18,7 @@ from helpers import REPO, temp_dir
 
 from quick_slide import clidirs
 from quick_slide.childenv import child_env
-from quick_slide.worker.tools import Tools
-
-COPIES = [REPO / "src" / "quick_slide" / "clidirs.py", REPO / "skills" / "quick-slide" / "scripts" / "clidirs.py"]
+from quick_slide.studio.writer import Writer
 
 
 def put_command(folder: Path, name: str) -> Path:
@@ -33,11 +34,14 @@ def put_command(folder: Path, name: str) -> Path:
     return path
 
 
-class CopiesTest(unittest.TestCase):
-    def test_the_two_copies_are_the_same(self) -> None:
-        first = COPIES[0].read_bytes()
-        for path in COPIES[1:]:
-            self.assertEqual(path.read_bytes(), first, f"{path.relative_to(REPO).as_posix()} がサーバの写しとずれた")
+class OneSourceTest(unittest.TestCase):
+    def test_the_screen_and_the_setup_read_the_core(self) -> None:
+        core = REPO / "core" / "slidecore" / "clidirs.py"
+        self.assertEqual(Path(clidirs.__file__).resolve(), core)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import clidirs; print(clidirs.__file__)"
+        out = subprocess.run([sys.executable, "-B", "-c", code, str(REPO / "skills" / "quick-slide" / "scripts")],
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+        self.assertEqual(Path(out).resolve(), core)
 
 
 class SearchPathTest(unittest.TestCase):
@@ -126,8 +130,8 @@ class SearchPathTest(unittest.TestCase):
         self.assertIsNone(clidirs.which("claude", {**env, clidirs.ENV_DIRS: ""}))
 
 
-class ServerSideTest(unittest.TestCase):
-    """サーバの側: 台本係の CLI を見つけ、子の PATH にもその置き場が入る。"""
+class ScreenSideTest(unittest.TestCase):
+    """画面の側: 書き手の CLI を見つけ、子の PATH にもその置き場が入る。"""
 
     def setUp(self) -> None:
         self.tmp = temp_dir(self, "qs-clidirs-")
@@ -136,13 +140,9 @@ class ServerSideTest(unittest.TestCase):
         put_command(self.extra, "codex")
 
     def test_the_writer_cli_is_found_outside_path(self) -> None:
-        env = {"PATH": str(self.tmp / "empty"), clidirs.ENV_DIRS: str(self.extra)}
-        with mock.patch.dict(os.environ, env):
-            for name in ("QUICK_SLIDE_CLAUDE", "QUICK_SLIDE_CODEX_TEXT"):
-                os.environ.pop(name, None)
-            tools = Tools()
-            self.assertEqual(Path(tools.claude_path()).parent, self.extra)
-            self.assertEqual(Path(tools.codex_path()).parent, self.extra)
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty"), clidirs.ENV_DIRS: str(self.extra)}):
+            kind, exe = Writer("auto", threading.Event())._pick()
+        self.assertEqual((kind, Path(exe).parent), ("claude", self.extra))
 
     def test_children_get_the_common_places_on_path(self) -> None:
         env = child_env(home=self.tmp / "qs", base={"PATH": "/usr/bin", clidirs.ENV_DIRS: str(self.extra)})

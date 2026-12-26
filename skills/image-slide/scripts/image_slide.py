@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""image-slide の入口。html-slide と同じ台本から、1枚ずつ画像生成で丸ごと描いた資料を作る。
+"""image-slide の入口。口は 2 つある（ADR 0040）。
+
+資料のフォルダ（deck.json。3 つのスキルで同じ形）で渡すと、芯の入口（core/slidecore/cli.py）がそのまま動く:
+    new・build・check・review・images・fill・revise --page <id> …（`image_slide.py --help` ではなく、各入口の --help を見る）
+    convert <フォルダ> --script <台本>   前の形の台本を、資料のフォルダに読み替える
+
+台本の JSON（`--script`）で渡すと、前からある口が動く（引数・出力・終了コードは変えない）:
 
     check   台本を読み、1枚ずつの描く指示（プロンプト）を組む。Codex は呼ばない（--prompts で書き出す）
     auth    Codex の認証を確かめる（deck が最初に1度だけやるのと同じもの）
@@ -21,14 +27,15 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True   # 置いた場所（配る物の中・ほかの環境からのリンク先）に __pycache__ を残さない
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 
-import cache as K  # noqa: E402
-import codex_run as X  # noqa: E402
+from slidecore import cache as K  # noqa: E402
+from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
 import layouts as Y  # noqa: E402
-import outputs as OUT  # noqa: E402
-import places as PL  # noqa: E402
+from slidecore import outputs as OUT  # noqa: E402
+from slidecore import places as PL  # noqa: E402
 import prompt as P  # noqa: E402
 import pptx_out as O  # noqa: E402
 import script_io as S  # noqa: E402
@@ -78,7 +85,7 @@ def plan(a, cfg: dict) -> dict:
     pages, warnings = [], []
     if logo:
         if logo.suffix.lower() not in (".png", ".jpg", ".jpeg"):
-            raise S.ScriptError(f"ロゴ（--logo）は PNG か JPEG（html-slide と同じ）: {logo.name}")
+            raise S.ScriptError(f"ロゴ（--logo）は PNG か JPEG: {logo.name}")
         try:
             _, geo = C.read_logo(logo)
         except ValueError as e:
@@ -89,7 +96,7 @@ def plan(a, cfg: dict) -> dict:
     layouts = Y.load(getattr(a, "layout", None))
     style = ST.load(getattr(a, "style", None))
     if getattr(a, "image_look", None):
-        style["image_look"] = a.image_look      # 絵の部分の画風（html-slide と同じ3語・同じ言い回し）
+        style["image_look"] = a.image_look      # 絵の部分の画風（3語）
     if style.get("one_page"):
         return {**plan_one_page(deck, theme, logo, refs, layouts, style, a, warnings), "logo_position": logo_position,
                 "logo_white": logo_white}
@@ -251,14 +258,14 @@ def cmd_auth(a) -> int:
     cfg = S.load_config()
     if a.quick:
         try:
-            X.quick_check(cfg)
+            X.quick_check(cfg, "IMAGE_SLIDE_CODEX")
         except X.CodexError as e:
             print(f"NG: {e.detail}", file=sys.stderr)
             return 4
         print("OK: codex があり、ChatGPT のログインの記録がある（トークンが生きているかは見ていない）")
         return 0
     try:
-        cli = X.find_cli(cfg)
+        cli = X.find_cli(cfg, "IMAGE_SLIDE_CODEX")
         r = X.check_auth(cli, log=log)
     except X.CodexError as e:
         print(f"NG: {e.detail}", file=sys.stderr)
@@ -336,7 +343,7 @@ def cmd_deck(a) -> int:
     auth_report, results = None, []
     if todo:
         try:
-            cli = X.find_cli(cfg)
+            cli = X.find_cli(cfg, "IMAGE_SLIDE_CODEX")
             auth = X.check_auth(cli, log=log)           # 認証は、この実行でここの1度だけ
         except X.CodexError as e:
             print(f"NG: {e.detail}", file=sys.stderr)
@@ -477,7 +484,7 @@ def finish(a, cfg: dict, pl: dict, out: pathlib.Path, build: dict, fmts, t0: flo
     for row, pg in zip(build["slides"], pages):
         row.update(normalize=pg["normalize"], band=pg["band"] if pg["needs_band"] else None, plate=pg["plate"],
                    chrome=pg["chrome_check"], text_plates=list(pg["text_plates"]))
-    if logo:   # html-slide の deck-info.json の logo と同じ形
+    if logo:
         build["logo"] = {"path": logo["src"], "position": pl["logo_position"], **{k: logo[k] for k in ("x", "y", "w", "h", "scale", "trim")},
                          "pages": [{"no": pg["no"], "off": True} if pg["logo"].get("off") else
                                    {"no": pg["no"], "corner": pg["logo"]["corner"], "x": pg["logo"]["x"], "plate": pg["logo"]["plate"],
@@ -590,15 +597,46 @@ def write_inspect(out: pathlib.Path, pl: dict, build: dict) -> pathlib.Path:
 
 
 FORMAT_HELP = ("作る出力を pptx,pdf,png,thumbs からカンマで選ぶ（既定は4つとも）。png はページの画像（slides/slide-NN.png）、"
-               "thumbs は全ページを並べた一覧（thumbs.png）。例: --format png（ページの画像はどの指定でも残る）。html-slide と同じ口")
+               "thumbs は全ページを並べた一覧（thumbs.png）。例: --format png（ページの画像はどの指定でも残る）")
+
+
+def cmd_convert(argv: list[str]) -> int:
+    import convert
+    ap = argparse.ArgumentParser(prog="image_slide.py convert", description="前の形の台本を、資料のフォルダ（deck.json）に読み替える")
+    ap.add_argument("dir")
+    ap.add_argument("--script", required=True)
+    ap.add_argument("--theme", help="前の形のテーマの名前か YAML（台本の theme より優先）。資料の brand.yaml に写す")
+    ap.add_argument("--layout", action="append")
+    a = ap.parse_args(argv)
+    try:
+        root, notes = convert.convert(a.script, a.dir, theme=a.theme, layouts=a.layout)
+    except S.ScriptError as e:
+        log(f"NG: {e}")
+        return e.rc
+    for n in notes:
+        log(f"注: {n}")
+    print(root / "deck.json")
+    return 0
+
+
+def by_folder(argv: list[str]) -> bool:
+    """資料のフォルダの口か。`--script` があるか、前の口だけの入口（deck・auth）なら、前の口。"""
+    return bool(argv) and argv[0] not in ("deck", "auth", "-h", "--help") and not any(x == "--script" or x.startswith("--script=") for x in argv)
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="image-slide — 画像生成で1枚丸ごと描く資料（html-slide と同じ台本）")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["convert"]:
+        return cmd_convert(argv[1:])
+    if by_folder(argv):
+        from slidecore import cli
+        return cli.run("image-slide", argv)
+    ap = argparse.ArgumentParser(description="image-slide — 画像生成で1枚丸ごと描く資料。ここに出るのは、台本の JSON（--script）から作る前からの口。"
+                                             "資料のフォルダ（deck.json）は new・check・fill・build・revise・edit・undo などで扱う（一覧は build --help か、quick-slide の slide.py --help）。前の台本の読み替えは convert")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
-        p.add_argument("--script", required=True, help="台本（html-slide と同じ JSON）")
+        p.add_argument("--script", required=True, help="台本（JSON。書き方は references/script-format.md）")
         p.add_argument("--theme", help="default / forest / warm / テーマの YAML（台本の theme より優先）")
         p.add_argument("--logo", help="ロゴの画像（PNG・JPEG）。329×44 の枠に縮めて、PowerPoint の部品として置く")
         p.add_argument("--logo-white", help="組織の公式の白いロゴ（任意・ロゴと同じ縦横比）。ロゴが下に沈むときに使う。無ければロゴの後ろに地を敷く（ロゴ自体は加工しない）")
@@ -612,7 +650,7 @@ def main(argv=None) -> int:
         p.add_argument("--style-note", help="スタイルへの追加の注文（文）")
         p.add_argument("--image-look", choices=list(ST.IMAGE_LOOKS),
                        help="絵の部分（写真・挿絵）の画風: photo（写実の写真風）／illustration（平らなイラスト）／handdrawn（手描きのスケッチ）。"
-                            "省けばスタイルの文章のまま。html-slide の --image-look と同じ3語")
+                            "省けばスタイルの文章のまま")
         p.add_argument("--layout", action="append",
                        help="持ち込みのレイアウト（YAML）。何度でも。台本のページに _layout で名前を書いたページだけに効く（ADR 0006）")
 
@@ -637,8 +675,7 @@ def main(argv=None) -> int:
     r.add_argument("--out", help="deck を流した出力フォルダ（省略時は config の out:/<台本の名前>）")
     r.add_argument("--page", type=int, required=True, help="直すページの番号（1から）")
     r.add_argument("--remake", action="store_true",
-                   help="作り直し: 今の絵を渡さずに作り直す（テイストを変えるとき）。付けなければ微修正（今の絵を土台に、指示だけ反映して残りは保つ）。"
-                        "html-slide の revise と同じ口")
+                   help="作り直し: 今の絵を渡さずに作り直す（テイストを変えるとき）。付けなければ微修正（今の絵を土台に、指示だけ反映して残りは保つ）。")
     r.add_argument("--note", help="直す指示（文）")
     r.add_argument("--attach", action="append", help="このページの直しに添える参考画像。何度でも")
     r.add_argument("--retries", type=int, default=1, help="描き直しの回数（既定 1）")

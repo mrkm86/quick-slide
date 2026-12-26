@@ -1,0 +1,12 @@
+/* pitch: 濃い地に大きな字。ピッチ向け。方針は taste.md */
+:root{
+  --texture:none;
+  --font-head:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-num:"Avenir Next","Helvetica Neue","Arial","Noto Sans JP",sans-serif;
+  --weight-head:700; --weight-num:700; --track-head:-0.01em; --leading:1.5;
+  --t-giant:330px; --t-cover:136px; --t-figure:104px; --t-head:68px; --t-lead:40px; --t-body:32px; --t-note:22px;
+  --pad-x:96px; --pad-top:68px; --pad-bottom:96px; --gap:72px;
+  --space-1:8px; --space-2:20px; --space-3:36px; --space-4:64px;
+  --rule:8px; --hair:2px; --radius:0px; --line:5px; --line-strong:14px;
+}

@@ -44,7 +44,7 @@
 
 ## 追記（2026-10-06）: `--logo-position`
 
-html-slide の [ADR 0008](../../../html-slide/docs/adr/0008-logo-position.md) と同じ引数・同じ順にした（`layout.LOGO_POSITIONS`・テストで突き合わせる）。
+角の順は `layout.LOGO_POSITIONS`（前の版の html-slide と同じ引数・同じ順。前の版は 2026-12-26 に外した）。
 
 - `bottom-right`（既定）: 右下 → 左下 → 置かない ／ `bottom-left`: 左下 → 右下 → 置かない ／ `top-right`: 右上 → 右下 → 置かない
 - 帯を頼んだ本文のページでは、下の角は帯の中なので測らずに置ける（帯の色で地）。右上と、帯を頼まないページの角は「1色か」を測る

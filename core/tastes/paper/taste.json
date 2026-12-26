@@ -1,0 +1,8 @@
+{
+  "colors": {"--bg": "#efebe0", "--ink": "#2a2722", "--sub": "#5f594d", "--surface": "#e2dccc", "--key": "brand", "--accent": "accent", "--rule-color": "#2a2722", "--hair-color": "#b4ad9b"},
+  "default_brand": "#17606b,#9c3d1e",
+  "limits": {"min_text": 24, "min_note": 18, "max_chars": 480},
+  "fonts": [{"family": "Noto Serif JP", "weight": 400}, {"family": "Noto Serif JP", "weight": 700}],
+  "image_style": "生成りの紙に描いた、版画のような挿絵。墨の線と、くすませた 2 色。紙の質感を残し、余白を広くとる",
+  "motion": {"move": 1.4, "pause": 1.25}
+}

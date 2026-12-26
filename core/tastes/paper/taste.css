@@ -1,0 +1,12 @@
+/* paper: 紙の色と明朝の見出し。読み物向け。方針は taste.md */
+:root{
+  --texture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .2 0 0 0 0 .12 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --font-head:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;
+  --font-body:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;
+  --font-num:"Hoefler Text","Georgia","Noto Serif JP","Hiragino Mincho ProN",serif;
+  --weight-head:700; --weight-num:400; --track-head:0.02em; --leading:1.8;
+  --t-giant:280px; --t-cover:104px; --t-figure:80px; --t-head:56px; --t-lead:34px; --t-body:28px; --t-note:20px;
+  --pad-x:150px; --pad-top:88px; --pad-bottom:96px; --gap:96px;
+  --space-1:10px; --space-2:24px; --space-3:44px; --space-4:80px;
+  --rule:2px; --hair:1px; --radius:4px; --line:2px; --line-strong:6px;
+}

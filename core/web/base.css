@@ -1,0 +1,48 @@
+/* 舞台と、ページの既定の見た目。詳しさ 0（:where）で書く。ページの <style> とテイストはどれにも勝てる。
+   役割の変数（--bg・--ink …）はテイスト（tastes/<名前>/taste.css）が決める。 */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact;print-color-adjust:exact;color-scheme:light}
+#qs-stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(var(--qs-k,1));overflow:hidden;background:var(--bg)}
+.qs-page{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;display:none;isolation:isolate;contain:layout paint style;background:var(--bg) var(--texture,none);color:var(--ink);fill:var(--ink);font-family:var(--font-body);font-size:var(--t-body);line-height:var(--leading);line-break:strict;word-break:auto-phrase;font-feature-settings:"palt"}
+.qs-page.qs-on{display:block}
+.qs-wait,.qs-wait *{visibility:hidden!important}
+/* 時間の指定（motion.js が付け外しする。見た目はページの CSS で変えてよい） */
+:where([data-wire]){display:none;color:var(--key-edge,var(--key))}
+:where(.qs-hl){outline:6px solid var(--accent-edge,var(--accent));outline-offset:8px}
+:where(svg .qs-hl){outline:none;filter:drop-shadow(0 0 7px var(--accent-edge,var(--accent)))}
+:where(.qs-dim){opacity:.22}
+:where(.qs-strike){text-decoration:line-through;text-decoration-thickness:.1em;text-decoration-color:var(--accent-edge,var(--accent))}
+.qs-page .qs-wires{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;margin:0;pointer-events:none;overflow:visible;z-index:1}
+.qs-wires path{fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.qs-wires .qs-ring{color:var(--accent-edge,var(--accent))}
+.qs-wires .qs-ring path{stroke-width:5}
+:where(.qs-page>section){isolation:isolate;position:absolute;inset:0;width:1920px;height:1080px;display:flex;flex-direction:column;padding:var(--pad-top) var(--pad-x) var(--pad-bottom)}
+:where(.qs-page :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure,blockquote,table)){margin:0;padding:0}
+:where(.qs-page :is(h1,h2,h3,h4)){font-family:var(--font-head);font-weight:var(--weight-head);letter-spacing:var(--track-head);line-height:1.35;text-wrap:balance}
+:where(.qs-page h1){font-size:var(--t-cover);line-height:1.25}
+:where(.qs-page h2){font-size:var(--t-head)}
+:where(.qs-page h3){font-size:var(--t-lead)}
+:where(.qs-page :is(p,li,dd,figcaption)){text-wrap:pretty}
+:where(.qs-page :is(ul,ol)){list-style-position:inside}
+:where(.qs-page :is(small,figcaption,[data-note])){font-size:var(--t-note);color:var(--sub);line-height:1.6}
+:where(.qs-page table){border-collapse:collapse;font:inherit}
+:where(.qs-page svg){display:block;overflow:visible}
+:where(.qs-page img){display:block;max-width:100%}
+:where(.qs-page a){color:inherit}
+/* 層の重なり: 地 → 背景 → 部品 → 図と文字。背景は全面・部品は好きな所へ（位置と大きさはページの CSS。書いた規則が勝つ） */
+:where(.qs-page img[data-gen-role=background]){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+:where(.qs-page img[data-gen-role=object]){z-index:-1;position:absolute;max-width:none;height:auto;object-fit:contain}
+.qs-slot[data-gen-role=object]{opacity:.75}
+.qs-slot{background:repeating-linear-gradient(135deg,#d9dde4 0 24px,#e6e9ee 24px 48px)}
+/* 枠（エンジンが載せる） */
+.qs-chrome{position:absolute;inset:0;pointer-events:none;font-family:var(--font-body);font-size:var(--t-note);line-height:1.4;font-weight:400;letter-spacing:0}
+.qs-chrome>*{position:absolute;white-space:nowrap}
+.qs-foot{bottom:32px;left:var(--pad-x)}
+.qs-no{bottom:32px;right:var(--pad-x);font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.qs-plate{padding:2px 12px;margin:0 -12px -2px;border-radius:4px}
+.qs-mark{bottom:4px;left:0;width:1920px;text-align:center;font-size:18px;letter-spacing:.2em;color:#8a8f99}
+html.qs-print,html.qs-print body{background:#fff}
+html.qs-print #qs-stage{position:static;transform:none;height:auto;overflow:visible}
+html.qs-print .qs-page{position:relative;display:block;break-after:page;break-inside:avoid}
+html.qs-print .qs-page:last-child{break-after:auto}
+@page{size:13.333in 7.5in;margin:0}

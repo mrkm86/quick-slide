@@ -1,0 +1,20 @@
+# スライドの 3 つのスキル（html-slide・image-slide・motion-slide）に共通の設定の雛形。実体はデータの置き場（既定 ~/.quick-slide/）の engines/slide/config.yaml に置く。無ければ、前からある engines/html-slide/config.yaml を読む。どちらも無ければ既定値で動く。
+# 環境変数 SLIDE_CONFIG で別の場所を直に指せる。
+
+# 出力先（--out を省いたとき）。<out>/<資料のフォルダの名前>/ に出る
+# out: ~/.quick-slide/engines/slide/output
+
+# 字体のファイル（太さごとの TTF・OTF）。省けば <データの置き場>/fonts/noto-sans-jp/NotoSansJP-Regular.ttf のような場所を探す
+# fonts:
+#   "Noto Serif JP":
+#     regular: ~/.quick-slide/fonts/noto-serif-jp/NotoSerifJP-Regular.ttf
+#     bold: ~/.quick-slide/fonts/noto-serif-jp/NotoSerifJP-Bold.ttf
+
+# 描いた絵の置き場と、合計の上限（MB。0 は消さない）
+# cache_dir: ~/Library/Caches/quick-slide/slide
+# cache_max_mb: 1024
+
+# Node・puppeteer-core・Chrome は今の html-slide と共用する（engines/html-slide/config.yaml の node_bin・node_modules・chrome）
+
+# 絵を描く手。codex（既定）・hand（注文だけを書き、自分で置く）・コマンドのパス（core/references/images.md）
+# painter: codex

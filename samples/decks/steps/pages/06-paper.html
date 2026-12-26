@@ -1,0 +1,28 @@
+<section data-times="4200,6400">
+  <style>
+    .draw { flex: 1; min-height: 0; position: relative; }
+    svg { position: absolute; left: 0; top: 0; }
+    .cap { position: absolute; font-size: var(--t-lead); }
+    .cap small { display: block; }
+  </style>
+  <h2>止めれば、そのまま配れる資料になる</h2>
+  <div class="draw">
+    <svg viewBox="0 0 1680 640" width="1680" height="640" role="img" aria-label="段ごとに要素が増える 3 枚の画面と、最後の形の紙 1 枚">
+      <g fill="none" stroke="var(--key-edge)" stroke-width="var(--line)">
+        <rect x="2" y="170" width="250" height="150"/><rect x="292" y="170" width="250" height="150"/><rect x="582" y="170" width="250" height="150"/>
+      </g>
+      <g fill="var(--key)">
+        <rect x="30" y="250" width="44" height="44"/>
+        <rect x="320" y="250" width="44" height="44"/><rect x="384" y="220" width="44" height="74"/>
+        <rect x="610" y="250" width="44" height="44"/><rect x="674" y="220" width="44" height="74"/><rect x="738" y="196" width="44" height="98"/>
+      </g>
+      <g data-step="1" data-enter="fade">
+        <path d="M872 245 H 972 M950 225 L972 245 L950 265" fill="none" stroke="var(--rule-color)" stroke-width="var(--line-strong)"/>
+        <rect x="1030" y="60" width="620" height="372" fill="var(--surface)" stroke="var(--rule-color)" stroke-width="var(--line)"/>
+        <g fill="var(--key)"><rect x="1110" y="270" width="110" height="110"/><rect x="1270" y="195" width="110" height="185"/><rect x="1430" y="135" width="110" height="245"/></g>
+      </g>
+    </svg>
+    <p class="cap" style="left:0;top:360px">画面では、1 段ずつ出る<small>クリックか、自動再生で進む</small></p>
+    <p class="cap" style="left:1030px;top:470px" data-step="1">紙では、出し切った形になる<small>PDF・画像・HTML 1 枚が、同じファイルから出る</small></p>
+  </div>
+</section>

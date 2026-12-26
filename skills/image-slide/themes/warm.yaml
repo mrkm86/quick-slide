@@ -1,4 +1,4 @@
-# html-slide の themes/warm.yaml と値が同じ（image-slide の tests が見比べる）。image-slide は描く指示の色に使う（muted・surface があれば添える）
+# 描く指示の色に使う（muted・surface があれば添える）
 # 生成りの見本。DADS の橙の段。生成りの地・Gray-800 の文字・橙のアクセント（orange-900）
 background: "#faf7f0"
 ink: "#333333"

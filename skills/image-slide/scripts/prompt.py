@@ -2,9 +2,9 @@
 
 組み方は quick-slide の `generate/prompt.py` の考え方に倣う（製品の譲れない条項を先頭に・作風・全体の文脈・
 選んだ型の描き方・このページの中身）。ただし quick-slide の企画ページ（題・意図・本文）ではなく、
-html-slide の台本の1枚（型と中身）から組む。
+台本の1枚（型と中身）から組む。
 
-- 型（TYPE_NOTES）は html-slide の型（31種）に1つずつ、何を載せるか（コンテンツ）だけを言う。構図は Codex に任せる（ADR 0005）
+- 型（TYPE_NOTES）は型（script_io.TYPES）に1つずつ、何を載せるか（コンテンツ）だけを言う。構図は Codex に任せる（ADR 0005）
 - ロゴ・フッタの文字・ページ番号は描かせない。下端の帯を空けさせ、あとで PowerPoint の部品として上に置く（pptx_out.py）
 - プロンプトに入れるのは台本の中身だけ。ファイルのパスは入れない（参照画像は「添付の参照画像1」と順番で言う）
 """
@@ -142,7 +142,7 @@ def bleed_clause() -> str:
 
 
 def colors_text(theme: dict) -> str:
-    """色の節。主役の色（primary）は骨格、差し色（accent・任意）は要所だけ（html-slide と同じ振り分け・2026-10-05）。"""
+    """色の節。主役の色（primary）は骨格、差し色（accent・任意）は要所だけ。"""
     s = f"色: 地 {theme['background']}・文字 {theme['ink']}・主役の色 {theme['primary']}"
     two = theme.get("accent") and theme["accent"] != theme["primary"]
     if two:

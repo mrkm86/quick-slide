@@ -30,7 +30,7 @@ on:
       - ".claude-plugin/plugin.json"
       - ".codex-plugin/plugin.json"
   # 手で起こすときは、回す 1 行を渡せる（Windows でだけ起きる失敗を、全部を回さずに確かめる。全部だと 20 分あまり）
-  #   gh workflow run test.yml --ref <ブランチ> -f only='python3 skills/html-slide/tests/test_outputs.py deck_formats'
+  #   gh workflow run test.yml --ref <ブランチ> -f only='python3 core/tests/test_build.py doc_links'
   workflow_dispatch:
     inputs:
       only:
@@ -61,9 +61,6 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       ONLY: ${{ inputs.only }}
-      # 混みに弱い組: 本物の Chrome やサーバのプロセスを起こして時間を待つ試験。4 並列で全部を回すと、回ごとに
-      # 違う試験が遅れて落ちた（単独なら通る）。この組だけ 2 並列で先に回す。落ちなくなれば 4 並列に上げる
-      TIMING_GROUP: "live.* test_restart.* test_p4_restart.* test_p3_pitch_pages.* test_fast_page_ops.* test_motion.*"
     steps:
       - uses: actions/checkout@v5
 
@@ -82,13 +79,11 @@ jobs:
           [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
           python3 -c 'import sys; print(sys.version, sys.executable)'
 
-      # 入れるものは quick_slide_setup.py --setup と同じ（Python のパッケージ・puppeteer-core・Chrome の headless shell・
-      # モーション用の Playwright の Chromium）。置き場は使い捨てで、エンジンには環境変数で教える
+      # 入れるものは quick_slide_setup.py --setup と同じ（Python のパッケージ・puppeteer-core・Chrome の headless shell）。置き場は使い捨てで、エンジンには環境変数で教える
       - name: 依存ソフトを入れる
         id: deps
         run: |
-          python -m pip install --disable-pip-version-check python-pptx lxml Pillow PyYAML playwright
-          python -m playwright install chromium
+          python -m pip install --disable-pip-version-check python-pptx lxml Pillow PyYAML
           engine="$RUNNER_TEMP/html-slide"
           npm install --prefix "$engine/node" --no-audit --no-fund puppeteer-core
           "$engine/node/node_modules/.bin/browsers" install chrome-headless-shell@stable --path "$engine/chrome"
@@ -98,45 +93,28 @@ jobs:
           echo "HTML_SLIDE_NODE_MODULES=$engine/node/node_modules" >> "$GITHUB_ENV"
           echo "HTML_SLIDE_CHROME=$chrome" >> "$GITHUB_ENV"
 
-      - name: サーバと画面（混みに弱い組・2 並列）
-        id: timing
+      # 本物の Chrome と画面のプロセスを起こして待つ試験が多いので、2 並列（4 並列だと、回ごとに違う試験が遅れて落ちた）
+      - name: 画面・導入・更新
+        id: repo
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: |
-          set -f   # * をファイル名に展開しない
-          args=(); for k in $TIMING_GROUP; do args+=(-k "$k"); done
-          bash tests/run.sh -j 2 "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/timing-tests.log"
+        run: bash tests/run.sh -j 2 2>&1 | tee "$RUNNER_TEMP/repo-tests.log"
 
       # ジョブ全体が終わる前にも、失敗した段のログを取得できるようにする。
-      - name: 混みに弱い組の失敗ログを残す
-        if: ${{ !cancelled() && steps.timing.outcome == 'failure' }}
+      - name: 失敗ログを残す
+        if: ${{ !cancelled() && steps.repo.outcome == 'failure' }}
         uses: actions/upload-artifact@v6
         with:
-          name: timing-tests-log
-          path: ${{ runner.temp }}/timing-tests.log
+          name: repo-tests-log
+          path: ${{ runner.temp }}/repo-tests.log
           retention-days: 7
-
-      - name: サーバと画面（ほか・4 並列）
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: |
-          set -f
-          args=(); for k in $TIMING_GROUP; do args+=(-x "$k"); done
-          bash tests/run.sh -j 4 "${args[@]}"
 
       - name: image-slide
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
         run: bash skills/image-slide/tests/run.sh
 
-      - name: html-slide
+      - name: 共通の芯と 3 つの描き方
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/html-slide/tests/run.sh
-
-      - name: illust
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/illust/tests/run.sh
-
-      - name: motion-slide
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
-        run: bash skills/motion-slide/tests/run.sh
+        run: bash core/tests/run.sh
 
       - name: 指定した 1 行だけ
         if: ${{ steps.deps.outcome == 'success' && env.ONLY }}

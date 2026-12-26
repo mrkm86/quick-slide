@@ -1,0 +1,31 @@
+<section data-term="値が飛ぶ" data-times="3600,4200,4200,5200">
+  <style>
+    .two { flex: 1; min-height: 0; display: grid; grid-template-columns: 560px 1fr; gap: 160px; align-items: center; }
+    .slip { border-left: var(--line-strong) solid var(--key-edge); padding: 6px 0 6px 36px; margin: 56px 0; font-size: var(--t-lead); color: var(--sub); }
+    .slip b { display: block; font-size: var(--t-figure); font-family: var(--font-num); font-weight: var(--weight-num); color: var(--ink); line-height: 1.2; }
+    table { width: 100%; font-size: var(--t-head); }
+    td, th { padding: 30px 12px; border-bottom: var(--hair) solid var(--hair-color); text-align: left; font-weight: 400; }
+    thead th { font-size: var(--t-body); color: var(--sub); border-bottom: var(--rule) solid var(--rule-color); padding: 12px; }
+    td { text-align: right; font-family: var(--font-num); font-weight: var(--weight-num); font-variant-numeric: tabular-nums; }
+    thead th:last-child { text-align: right; }
+    .sum th, .sum td { border-bottom: 0; color: var(--key-text); }
+  </style>
+  <h2>値が飛ぶと、どこから来た数字かが分かる</h2>
+  <div class="two">
+    <div>
+      <div class="slip" data-hl="1"><span>東の店の伝票</span><b id="east">120件</b></div>
+      <div class="slip" data-hl="2"><span>西の店の伝票</span><b id="west">80件</b></div>
+    </div>
+    <div>
+      <table>
+        <thead><tr><th>店</th><th>受けた件数</th></tr></thead>
+        <tbody>
+          <tr><th>東の店</th><td><span data-fly="1" data-from="#east">120</span></td></tr>
+          <tr><th>西の店</th><td><span data-fly="2" data-from="#west">80</span></td></tr>
+          <tr class="sum" data-step="3"><th>合わせて</th><td data-count="3">200</td></tr>
+        </tbody>
+      </table>
+      <small>件数は説明のための例</small>
+    </div>
+  </div>
+</section>

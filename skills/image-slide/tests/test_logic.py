@@ -18,9 +18,9 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent
 sys.path.insert(0, str(SKILL / "scripts"))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 ENTRY = SKILL / "scripts" / "image_slide.py"
 SAMPLE = SKILL / "examples" / "sample-pitch.json"
-HTML_SLIDE = SKILL.parent / "html-slide"
 
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -80,7 +80,7 @@ def run(args, root: pathlib.Path, mode="ok", extra_env=None, home=None):
 
 def rawdir(root: pathlib.Path, out: pathlib.Path) -> pathlib.Path:
     """その出力フォルダの描いた絵の置き場（キャッシュの区画・ADR 0015）。"""
-    import cache as K
+    from slidecore import cache as K
     return K.area_path(root / "cache", out)
 
 
@@ -90,41 +90,17 @@ def write_script(root: pathlib.Path, data: dict) -> pathlib.Path:
     return p
 
 
-# --- 受け口（html-slide と同じ台本） -------------------------------------------------------
+# --- 受け口（台本） -------------------------------------------------------
 
-def t_same_types_as_html_slide():
-    if not (HTML_SLIDE / "scripts" / "deck_types.py").is_file():
-        print("html-slide が無いので飛ばす")
-        return
-    sys.path.insert(0, str(HTML_SLIDE / "scripts"))
-    import deck as HD
-    import deck_types as HT
-    check(S.TOP_KEYS == HD.TOP_KEYS, f"一番外のキーがずれた: {S.TOP_KEYS ^ HD.TOP_KEYS}")
-    check(S.COMMON_KEYS == HT.COMMON_KEYS, f"共通のキーがずれた: {S.COMMON_KEYS ^ HT.COMMON_KEYS}")
-    check(S.THEME_KEYS == HD.THEME_KEYS, "テーマのキーがずれた")
-    check(list(S.TYPES) == list(HT.TYPES), f"型の並びがずれた: {set(S.TYPES) ^ set(HT.TYPES)}")
-    for k, (keys, chrome, _) in S.TYPES.items():
-        _, hkeys, hchrome = HT.TYPES[k]
-        check(keys == hkeys, f"{k} のキーがずれた: {keys ^ hkeys}")
-        check(chrome == hchrome, f"{k} の帯の有無がずれた")
+def t_every_type_has_words():
     check(set(P.TYPE_NOTES) == set(S.TYPES), "中身の形の言葉が全部の型に無い")
-    for name in ("default", "forest", "warm"):
-        a = (SKILL / "themes" / f"{name}.yaml").read_text(encoding="utf-8").split("\n")
-        b = (HTML_SLIDE / "themes" / f"{name}.yaml").read_text(encoding="utf-8").split("\n")
-        va = [x for x in a if x and not x.startswith("#")]
-        vb = [x for x in b if x and not x.startswith("#")]
-        check(va == vb, f"テーマ {name} の値が html-slide とずれた")
 
 
-def t_sample_passes_both():
+def t_sample_passes():
     root = tmpdir()
     rc, out, err, _ = run(["check", "--script", str(SAMPLE), "--prompts", str(root / "p")], root)
     check(rc == 0, f"image-slide の check が落ちた: {err}")
     check(len(list((root / "p").glob("slide-*.txt"))) == 5, "描く指示が5枚ぶん出ていない")
-    if (HTML_SLIDE / "scripts" / "html_slide.py").is_file():
-        r = subprocess.run([sys.executable, str(HTML_SLIDE / "scripts" / "html_slide.py"), "check", "--script", str(SAMPLE)],
-                           capture_output=True, text=True, encoding="utf-8")
-        check(r.returncode == 0, f"同じ台本が html-slide で通らない: {r.stderr}")
 
 
 def t_script_errors():
@@ -145,17 +121,17 @@ def t_script_errors():
         rc, _, err, calls = run(["check", "--script", str(p)], root)
         check(rc == 2 and want in err, f"{data} → rc={rc} err={err!r}（{want} を期待）")
         check(not calls, "check で codex が呼ばれた")
-    p = write_script(root, {"slides": [{"type": "statement", "headline": "h", "_note": "html-slide も読み飛ばす"}]})
+    p = write_script(root, {"slides": [{"type": "statement", "headline": "h", "_note": "読み飛ばす"}]})
     rc, _, err, _ = run(["check", "--script", str(p)], root)
     check(rc == 0, f"_ で始まるキーで落ちた: {err}")
-    # html-slide のレビューモードの注記（_memo・_wish・_ok）も読み飛ばし、描く中身には入れない（html-slide の ADR 0028）
+    # 台本の覚え書き（_memo・_wish・_ok）も読み飛ばし、描く中身には入れない
     page = {"type": "statement", "headline": "h", "_memo": "狙い: 数字の出どころ", "_wish": "ここを全面の絵にしたい", "_ok": True}
     p = write_script(root, {"slides": [page]})
     rc, _, err, _ = run(["check", "--script", str(p)], root)
     check(rc == 0, f"レビューの注記で落ちた: {err}")
     check("_memo" not in S.content_of(page, []) and "狙い" not in json.dumps(S.content_of(page, []), ensure_ascii=False),
           "レビューの注記が描く中身に混ざった")
-    # 絵で描く図解（html-slide の labels）: 図の中に描く文字を、描く絵の言葉に続けて渡す
+    # 絵で描く図解（labels）: 図の中に描く文字を、描く絵の言葉に続けて渡す
     page = {"type": "figure", "headline": "h", "image": {"prompt": "左から右へ流れる全体図", "labels": ["店頭", "宅配"]}}
     c = S.content_of(page, S.images_of(page, pathlib.Path(root), 1))
     check("図の中に描く文字: 「店頭」「宅配」" in json.dumps(c, ensure_ascii=False), f"labels が描く中身に入らない: {c}")
@@ -195,7 +171,7 @@ def t_image_refs():
     p = write_script(root, {"slides": [{"type": "photo", "headline": "海の写真", "image": {"prompt": "海"}}]})
     deck = S.load(p)
     imgs = S.images_of(deck["slides"][0]["spec"], deck["dir"], 1)
-    check(imgs[0]["path"] == (root / "images" / "s01-image.png").resolve(), f"html-slide と同じ置き場を見ていない: {imgs}")
+    check(imgs[0]["path"] == (root / "images" / "s01-image.png").resolve(), f"決まった置き場を見ていない: {imgs}")
     b = P.build(deck, deck["slides"][0], S.load_theme(None, root, {}), refs_common=1)
     check("添付の参照画像1の内容" in b["text"] and "添付の参照画像2は、資料全体" in b["text"], "参照画像の言い方がずれた")
     rc, _, err, _ = run(["check", "--script", str(p)] + sum((["--ref", str(root / "ref.png")] for _ in range(4)), []), root)
@@ -292,22 +268,6 @@ def t_band_check():
     r = C.band_check(dark)
     check(r["ok"] and r["dark"], f"無地の暗い帯は OK で、文字は白にする: {r}")
     check(C.text_color(r, {"ink": "#1a2b4c"}, False) == "#ffffff", "暗い帯の文字が白でない")
-
-
-def t_logo_rules_match_html_slide():
-    """ロゴの寸法と規則の数字が html-slide と同じ（ADR 0008。片方だけ変えたら落ちる）。"""
-    if not (HTML_SLIDE / "scripts" / "deck.py").is_file():
-        print("html-slide が無いので飛ばす")
-        return
-    sys.path.insert(0, str(HTML_SLIDE / "scripts"))
-    import deck as HD
-    for k in ("LOGO_BOX_W", "LOGO_BOX_H", "LOGO_RIGHT", "LOGO_GAP", "LOGO_MIN_SIDE", "LOGO_RING", "LOGO_TOP_MID_Y", "LOGO_POSITIONS",
-              "WATERMARK_PX", "WATERMARK_COLOR", "WATERMARK_BOTTOM"):
-        check(getattr(L, k) == getattr(HD, k), f"{k} が html-slide とずれた: {getattr(L, k)} と {getattr(HD, k)}")
-    for w, h in ((444, 59), (370, 100), (100, 20), (329, 44), (2000, 2000)):
-        a, b = L.logo_geometry(w, h), HD.logo_geometry(w, h)
-        for k in ("x", "w", "h", "scale", "warning"):
-            check(a[k] == b[k], f"{w}×{h} の {k} が html-slide とずれた: {a[k]} と {b[k]}")
 
 
 def t_logo_place():
@@ -454,7 +414,7 @@ def t_logo_deck():
     check(abs(shapes["ページ番号"].left + shapes["ページ番号"].width // 2 - 1920 * 6350 // 2) < 6350, "ページ番号が中央下でない")
     rc, so, se, _ = run(["check", "--script", str(SAMPLE), "--logo", str(root / "logo.png"), "--logo-position", "top-left"], root)
     check(rc == 2, f"左上が通った: {rc}")
-    # 受け口は html-slide と同じ（PNG・JPEG だけ）
+    # 受け口は PNG・JPEG だけ
     Image.new("RGBA", (444, 59), (200, 30, 30, 255)).save(root / "logo.webp")
     rc, so, se, _ = run(["check", "--script", str(SAMPLE), "--logo", str(root / "logo.webp")], root)
     check(rc == 2 and "PNG か JPEG" in se, f"WebP のロゴを通した: {rc} {se}")
@@ -674,7 +634,7 @@ def t_watermark():
 
 
 def t_page_numbers_default_off():
-    """ページ番号は既定でオフ（台本に page_numbers: true と書いたときだけ・html-slide と同じ）。"""
+    """ページ番号は既定でオフ（台本に page_numbers: true と書いたときだけ）。"""
     root = tmpdir()
     data = json.loads(SAMPLE.read_text(encoding="utf-8"))
     data.pop("page_numbers", None)
@@ -784,7 +744,7 @@ def t_deck_keep():
 
 def t_cache_area():
     """描いた絵はキャッシュの区画に置き、出力フォルダに raw/・base/ を残さない。前の形の raw/ は区画へ移して描き直さない（ADR 0015）。"""
-    import cache as K
+    from slidecore import cache as K
     root = tmpdir()
     home = fake_home(root)
     out = root / "out"
@@ -812,9 +772,8 @@ def t_cache_area():
 
 
 def t_cache_trim():
-    """上限を超えたら、最後に使った時刻の古い区画から消す。今の区画・少し前に使った区画・印の無いフォルダは消さない。0 は消さない。
-    cache.py は html-slide と同じ。"""
-    import cache as K
+    """上限を超えたら、最後に使った時刻の古い区画から消す。今の区画・少し前に使った区画・印の無いフォルダは消さない。0 は消さない。"""
+    from slidecore import cache as K
     base = tmpdir() / "cache"
     env = {"IMAGE_SLIDE_CACHE": str(base)}
     old_env = {k: os.environ.get(k) for k in env}
@@ -843,14 +802,12 @@ def t_cache_trim():
         for k, v in old_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     check(K.area_path(base, base.parent / "a b/日本語") != K.area_path(base, base.parent / "a_b/日本語"), "別のフォルダが同じ区画になった")
-    check((SKILL / "scripts" / "cache.py").read_bytes() == (HTML_SLIDE / "scripts" / "cache.py").read_bytes(),
-          "cache.py が html-slide とずれた（同じファイルを写す）")
 
 
 def t_places():
     """置き場の根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）。設定・--out を省いた出力はその下の engines/<スキル>/。
-    キャッシュは ~/Library/Caches/quick-slide/<スキル>（macOS）。環境変数と設定が優先する。places.py は html-slide と同じ。"""
-    import places as PL
+    キャッシュは ~/Library/Caches/quick-slide/<スキル>（macOS）。環境変数と設定が優先する。places.py は芯の 1 本。"""
+    from slidecore import places as PL
     keys = ("QUICK_SLIDE_HOME", "IMAGE_SLIDE_CONFIG", "IMAGE_SLIDE_CACHE")
     old_env = {k: os.environ.get(k) for k in keys}
     try:
@@ -876,10 +833,6 @@ def t_places():
     finally:
         for k, v in old_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    check((SKILL / "scripts" / "places.py").read_bytes() == (HTML_SLIDE / "scripts" / "places.py").read_bytes(),
-          "places.py が html-slide とずれた（同じファイルを写す）")
-    check((SKILL / "scripts" / "oscompat.py").read_bytes() == (HTML_SLIDE / "scripts" / "oscompat.py").read_bytes(),
-          "oscompat.py が html-slide とずれた（同じファイルを写す。サーバの src/quick_slide/oscompat.py も同じ）")
 
 
 def t_auth_dead_stops():
@@ -957,7 +910,7 @@ def t_stale_token_refreshes_once():
                             extra_env={"FAKE_CODEX_NO_REFRESH": "1"})
     check(rc == 4 and "codex login" in se and not _execs(calls), f"更新されないまま描きに行った: rc={rc} {se}")
     sys.path.insert(0, str(SKILL / "scripts"))
-    import codex_run as X
+    from slidecore import codex_run as X
     raw = json.dumps({"tokens": {"access_token": fake_jwt(time.time() + 3600), "refresh_token": "r"},
                       "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}).encode()
     check(not X.freshness(raw)["fresh"], "期限まで1時間なのに新しい扱い")
@@ -1065,7 +1018,7 @@ def t_content_keeps_nested_and_layout():
 
 
 def t_photo_image_only():
-    """photo の全面の hide_text（画像だけの扉絵・ADR 0018）: html-slide と同じ所で止め、同じ台本が両方で通る。
+    """photo の全面の hide_text（画像だけの扉絵・ADR 0018）: 使えない置き方では止める。
     見出しはページの名前として持つだけで描く文字に入れない・出典だけ描く・false は書かないのと同じ鍵。"""
     from PIL import Image
     root = tmpdir()
@@ -1079,10 +1032,6 @@ def t_photo_image_only():
     p = write_script(root, data)
     rc, _, err, _ = run(["check", "--script", str(p)], root)
     check(rc == 0, f"image-slide の check が落ちた: {err}")
-    if (HTML_SLIDE / "scripts" / "html_slide.py").is_file():
-        r = subprocess.run([sys.executable, str(HTML_SLIDE / "scripts" / "html_slide.py"), "check", "--script", str(p)],
-                           capture_output=True, text=True, encoding="utf-8")
-        check(r.returncode == 0, f"同じ台本が html-slide で通らない: {r.stderr}")
     deck = S.load(p)
     theme = S.load_theme(None, root, {})
     page = deck["slides"][0]
@@ -1102,20 +1051,18 @@ def t_photo_image_only():
     check(keys[0] == keys[1], "hide_text: false を書いただけで鍵が変わった（描き直しになる）")
 
 
-def t_image_slots_match_html_slide():
-    if not (HTML_SLIDE / "examples" / "image-deck.json").is_file():
-        print("html-slide が無いので飛ばす")
-        return
-    sys.path.insert(0, str(HTML_SLIDE / "scripts"))
-    import deck as HD
-    script = HTML_SLIDE / "examples" / "image-deck.json"
-    theirs = [(x["slide"], x["slot"], pathlib.Path(x["default_path"]).with_suffix("")) for x in HD.image_slots(script)]
-    deck = S.load(script)
-    ours = []
-    for pg in deck["slides"]:
-        for x in S.images_of(pg["spec"], deck["dir"], pg["no"]):
-            ours.append((pg["no"], x["slot"]))
-    check([(a, b) for a, b, _ in theirs] == ours, f"画像の枠の名前が html-slide とずれた: {set(ours) ^ {(a, b) for a, b, _ in theirs}}")
+def t_image_slots():
+    """画像の枠の名前（置き場 `images/s{NN}-{枠}.png` と、呼ぶ側が渡す名前）は変えない"""
+    root = tmpdir()
+    pic = {"prompt": "窓辺の机"}
+    slides = [{"type": "cover", "title": "題", "layout": "hero", "image": pic},
+              {"type": "cards", "headline": "見出し", "items": [{"title": "a", "image": pic}, {"title": "b", "image": pic}]},
+              {"type": "compare", "headline": "見出し", "left": {"title": "前", "image": pic}, "right": {"title": "後", "image": pic}},
+              {"type": "gallery", "headline": "見出し", "items": [{"image": pic}, {"image": pic}]},
+              {"type": "team", "headline": "見出し", "members": [{"name": "甲", "image": pic}, {"name": "乙", "image": pic}]}]
+    deck = S.load(write_script(root, {"slides": slides}))
+    got = [[x["slot"] for x in S.images_of(pg["spec"], deck["dir"], pg["no"])] for pg in deck["slides"]]
+    check(got == [["image"], ["item1", "item2"], ["left", "right"], ["image1", "image2"], ["member1", "member2"]], f"画像の枠の名前が変わった: {got}")
 
 
 def t_failed_redo_keeps_old_pair():
@@ -1136,12 +1083,12 @@ def t_failed_redo_keeps_old_pair():
 
 def t_private_home_cleanup():
     import tempfile as tf
-    import codex_run as X
+    from slidecore import codex_run as X
     real = tf.mkdtemp
     made = []
 
     def boom(prefix="", **kw):
-        if prefix.startswith("image-slide-work."):
+        if prefix.startswith("slide-work."):
             raise OSError("ディスクがいっぱい（試験）")
         d = real(prefix=prefix, **kw)
         made.append(d)
@@ -1156,12 +1103,12 @@ def t_private_home_cleanup():
             check(e.kind == "gen", e)
     finally:
         X.tempfile.mkdtemp = real
-    homes = [d for d in made if "image-slide-home." in d]
+    homes = [d for d in made if "slide-home." in d]
     check(homes and not any(pathlib.Path(d).exists() for d in homes), f"準備の途中で落ちたのに隔離ホームが残った: {homes}")
 
 
 def t_auth_malformed_is_rc4():
-    import codex_run as X
+    from slidecore import codex_run as X
     check(X.freshness(b"[]")["chatgpt"] is False, "配列の auth.json で例外")
     f = X.freshness(json.dumps({"tokens": {"refresh_token": "r", "access_token": fake_jwt(time.time() + 5 * 86400)},
                                 "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())}).encode())
@@ -1255,7 +1202,7 @@ def t_broken_meta_redraws():
 
 
 def t_failure_lines_reading():
-    import codex_run as X
+    from slidecore import codex_run as X
     cases = [("2026-10-03T00:00:00Z ERROR codex: token_revoked", True, False),
              ("Error: reference image 429.png unavailable", False, False),
              ("WARNING: caption mentions token_revoked", False, False),
@@ -1390,11 +1337,6 @@ def t_custom_layout_cli_and_errors():
     bad.write_text("name: b\nlayout: x\n", encoding="utf-8")
     rc, so, se, _ = run(["check", "--script", str(write_script(root, ok)), "--layout", str(bad)], root)
     check(rc == 2 and "知らないキー" in se, se)
-    # html-slide は _layout を読み飛ばす（台本は共通のまま）
-    if (HTML_SLIDE / "scripts" / "html_slide.py").is_file():
-        r = subprocess.run([sys.executable, str(HTML_SLIDE / "scripts" / "html_slide.py"), "check", "--script", str(write_script(root, ok))],
-                           capture_output=True, text=True, encoding="utf-8")
-        check(r.returncode == 0, f"_layout つきの台本が html-slide で通らない: {r.stderr}")
 
 
 def t_custom_layout_deck():
@@ -1581,8 +1523,8 @@ def t_infographic_layout_and_errors():
     check(rc == 0 and so.count("枚目") == 1, f"カスタムスタイルの one_page: true で1枚にならない: {so}")
 
 
-def t_image_look_same_as_html_slide():
-    """--image-look は html-slide と同じ3語・同じ言い回し。指定したときだけスタイルの節に1行足す。Codex の呼び方の写しも同じ。"""
+def t_image_look():
+    """--image-look は3語。指定したときだけスタイルの節に1行足す。"""
     deck = S.load(SAMPLE)
     theme = S.load_theme(None, deck["dir"], {})
     pg = deck["slides"][2]
@@ -1599,21 +1541,11 @@ def t_image_look_same_as_html_slide():
     check(rc == 2 and "image_look は" in se, se)
     rc, so, se, _ = run(["check", "--script", str(SAMPLE), "--image-look", "photo", "--prompts", str(root / "p")], root)
     check(rc == 0 and ST.IMAGE_LOOKS["photo"] in (root / "p" / "slide-01.txt").read_text(encoding="utf-8"), se)
-    if not (HTML_SLIDE / "scripts" / "imagegen.py").is_file():
-        print("html-slide が無いので、見比べは飛ばす")
-        return
-    sys.path.insert(0, str(HTML_SLIDE / "scripts"))
-    import imagegen as HG
-    check(ST.IMAGE_LOOKS == HG.IMAGE_LOOKS, "画風の言い回しが html-slide とずれた")
-    mine = (SKILL / "scripts" / "codex_run.py").read_text(encoding="utf-8")
-    theirs = (HTML_SLIDE / "scripts" / "codex_run.py").read_text(encoding="utf-8")
-    norm = mine.replace("image-slide", "html-slide").replace("IMAGE_SLIDE", "HTML_SLIDE")
-    check(norm == theirs, "html-slide の codex_run.py（写し）とずれた。直したら写し直す（名前の image-slide → html-slide だけが違う）")
 
 
 def t_formats_and_thumbs():
     """出力（ADR 0013）: 既定で PPTX・PDF・ページの画像・サムネイル。--format で選ぶ（ページの画像はどれでも残る）・
-    誤りは rc=2・ページを減らしたら古いページの画像を消す。outputs.py は html-slide と同じもの。"""
+    誤りは rc=2・ページを減らしたら古いページの画像を消す。outputs.py は芯の 1 本。"""
     root = tmpdir()
     home = fake_home(root)
     out = root / "out"
@@ -1640,9 +1572,6 @@ def t_formats_and_thumbs():
     check("PPTX: 作っていない" in (out / "inspect.md").read_text(encoding="utf-8"), "inspect.md が PPTX のあるふりをした")
     rc, so, se, _ = run(["deck", "--script", str(p), "--out", str(out), "--format", "png,jpg"], root, home=home)
     check(rc == 2 and "--format は" in se, se)
-    if (HTML_SLIDE / "scripts" / "outputs.py").is_file():
-        check((SKILL / "scripts" / "outputs.py").read_bytes() == (HTML_SLIDE / "scripts" / "outputs.py").read_bytes(),
-              "html-slide の outputs.py とずれた（同じファイル。直したら写す）")
 
 
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}

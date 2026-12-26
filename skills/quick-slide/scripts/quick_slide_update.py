@@ -6,19 +6,18 @@
 
 やること:
 
-1. 最新のバージョンを GitHub に確かめる（製品の `python -m quick_slide.updates` を子プロセスで呼ぶ。設定の切り替えと
-   環境変数 `QUICK_SLIDE_NO_UPDATE_CHECK` は自動の確かめだけを止めるもので、頼まれた確かめは止めない）
+1. 最新のバージョンを GitHub に確かめる（製品の `python -m quick_slide.updates` を子プロセスで呼ぶ）
 2. このプラグインが、どのアプリのプラグインの置き場から読まれているかを見る（Claude Code・Codex・それ以外のフォルダ）
 3. `--yes` なら、そのアプリのコマンドで更新する（Claude Code: `claude plugin marketplace update` → `claude plugin update`、
    Codex: `codex plugin marketplace upgrade` → `codex plugin add`）。終わったら、置き場に新しいバージョンが入ったかを確かめる
-4. 動いているサーバには触らない。次に Quick Slide を使ったとき、新しいバージョンの入口が古いバージョンのサーバを起こし直す
-   （`quick_slide_start.py` の `ensure_server`。処理中の作業があれば待つ）
+
+資料（作業フォルダ）と、道具・設定（`~/.quick-slide/`）には触らない。
 
 フォルダから読んでいる（開発中の写しなど）ときは、何も流さずに `manual` を返す（git を勝手に動かさない）。
 
 出力: **stdout の最終行は JSON 1 行**。`status` は up_to_date / update_available / updated / manual / error。
 終了コードは 0=成功（確かめた・更新した・手でしてもらう）/ 4=更新のコマンドが失敗した・確かめられなかった。
-標準ライブラリだけを使う（サーバ本体を import しない）。
+標準ライブラリだけを使う。
 """
 
 from __future__ import annotations
@@ -40,17 +39,14 @@ EXIT_FAILED = 4
 PLUGIN = "quick-slide"
 COMMAND_TIMEOUT = 300.0
 CHECK_TIMEOUT = 30.0
-# Codex が会話の中でコマンドを走らせるときに付く印（quick_slide_start.py と同じ）
+# Codex が会話の中でコマンドを走らせるときに付く印（quick_slide_setup.py と同じ）
 CODEX_MARKERS = ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
 _VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.M)
 
 AFTER = {
     "claude": "Claude Code で /reload-plugins を実行するか、新しい会話を始めると、新しいバージョンが使えます。",
-    "codex": "Codex を起動し直すと、新しいバージョンが使えます。サーバをターミナルで起こしているときは、"
-             "ターミナルで --start-server をもう一度流してください（古いバージョンのサーバは、新しいバージョンに入れ替わります）。",
+    "codex": "Codex を起動し直すと、新しいバージョンが使えます。",
 }
-SERVER_NOTE = "動いている Quick Slide のサーバは、次に Quick Slide を使ったときに新しいバージョンで起動し直します（処理中の作業があれば、終わってから）。"
-
 
 def emit(obj: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n")
@@ -196,7 +192,7 @@ def run(args: argparse.Namespace) -> int:
                            "アプリを起動し直してから、もう一度「Quick Slide を更新して」と頼んでください。")
         emit(out)
         return EXIT_FAILED
-    out.update(status="updated", message=f"Quick Slide を {current} から {got} にしました。{AFTER[install['kind']]}{SERVER_NOTE}")
+    out.update(status="updated", message=f"Quick Slide を {current} から {got} にしました。{AFTER[install['kind']]}")
     emit(out)
     return EXIT_OK
 
