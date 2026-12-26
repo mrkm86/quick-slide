@@ -25,15 +25,24 @@ def main(argv: list[str]) -> int:
         print(f"NG: フォルダが無い: {a.folder}", file=sys.stderr)
         return 2
     from .desk import Desk
-    from .server import serve
+    from .engine import places
+    from .server import Access, serve
+    try:
+        access = Access(places.load_config("slide").get("screen"))
+    except Exception as e:  # noqa: BLE001 - 読めない設定で、黙って開き方を変えない
+        print(f"NG: 画面の設定が読めない（{places.config_path('slide')}）: {e}", file=sys.stderr)
+        return 2
     desk = Desk(work, a.writer, a.painter, auto=False)          # / は一覧。資料は /slides/<名前> で開く
     try:
-        srv = serve(desk, a.port)
+        srv = serve(desk, a.port, access=access)
     except OSError as e:
         print(f"NG: 画面の番号を取れない: {e}", file=sys.stderr)
         return 1
     url = f"http://localhost:{srv.server_address[1]}/"
     print(f"画面: {url}", flush=True)
+    if access.hosts:
+        who = f"見出し {access.header} が許した人の要求だけ" if access.header else "開ける人は絞っていない（user_header と users で絞る）"
+        print(f"設定により、ほかの名前からも受ける: {'・'.join(sorted(access.hosts))}（{who}）", flush=True)
     if a.open:
         webbrowser.open(url)
 
