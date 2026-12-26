@@ -21,7 +21,7 @@ def t_audit_finds():
     """古くなった付表と、無くなった根拠を見つける。--write は付表だけを直す"""
     root = tmp() / "repo"
     skip = shutil.ignore_patterns("node_modules", "__pycache__", "fonts", "*.png")
-    for top in ("core", "skills/html-slide", "skills/image-slide", "skills/motion-slide", "src/quick_slide/studio", "web/studio", "legacy/html-slide", "legacy/motion-slide"):
+    for top in ("core", "skills/html-slide", "skills/image-slide", "skills/motion-slide", "src/quick_slide/studio", "web/studio", "legacy/html-slide", "legacy/motion-slide", "samples/decks/steps"):
         shutil.copytree(ROOT / top, root / top, ignore=skip)
     shutil.copy2(ROOT / "src/quick_slide/paths.py", root / "src/quick_slide/paths.py")
     check(run(root)[0] == 0, "写しただけで食い違う: " + run(root)[1])

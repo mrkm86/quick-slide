@@ -4,7 +4,7 @@
     new      資料のフォルダの雛形を作る
     check    検査だけ（全ページ・inspect.json と inspect.md）
     build    検査 → 出力。誤りがあっても全部出し、rc=2 を返す（見ながら直せるように）
-    review   全ページを縦に並べ、メモと検査の結果を添えた review.html（--watch で保存のたびに作り直す）
+    review   全ページを縦に並べ、メモと検査の結果を添えた review.html
     images   絵の枠の一覧（背景・部品・1 枚絵、描いてあるか）
     fill     まだ無い絵を Codex で描く（build も先にこれをする）
     revise   絵を 1 枚だけ直す（部品だけを直しても、背景はそのまま）
@@ -12,8 +12,7 @@
     edit     1 か所だけ直す（文字の言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
     undo     いちばん新しい直しを 1 つ戻す（edit・revise）
     phrases  言い方の辞書（「見出しを短く」→ どの層をどうするか）を引く・足す
-    catalog  組み見本の一覧（合う中身・合わない中身と、並べた画像）
-    tastes   テイストの一覧
+    catalog  組み見本の一覧（合う中身・合わない中身・替える所）
 
 終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
 同時に起きたら 4 → 2 → 1 の順に強いものを返す。
@@ -32,7 +31,6 @@ import sys
 import time
 from pathlib import Path
 
-from . import cache as K  # noqa: E402
 from . import brands as BR  # noqa: E402
 from . import checks as C  # noqa: E402
 from . import deckio as D  # noqa: E402
@@ -256,36 +254,13 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
 
 
 def cmd_review(a) -> int:
-    """絵は描かない（保存のたびに枠を使わないように）。--watch の間は、資料の誤りでも止めずに待つ。"""
+    """絵は描かない（見るたびに枠を使わないように）。"""
     lack = R.lacking()
     if lack:
         err(f"NG: {lack}")
         return 4
-
-    def once() -> int:
-        try:
-            deck, taste = load(a)
-            return make(deck, taste, review_out(a, deck), (), I.find(deck, taste), review=True)
-        except D.DeckError as e:
-            err(f"NG: {e}")
-            return 2
-        except R.RenderError as e:
-            err(f"NG: {e}")
-            return e.rc
-
-    if not a.watch:
-        return once()
-    root = D.deck_file(a.deck).parent
-    print("見張っている（Ctrl+C で終わる）", flush=True)
-
-    def roots() -> list[Path]:
-        try:
-            t = load(a)[1].dir
-            pics = K.area_path(K.root(SKILL, PL.load_config(SKILL)), root)          # 描いた絵の置き場（別の窓で fill・revise したら映す）
-            return [root, *([] if t.is_relative_to(root) else [t]), *([pics] if pics.is_dir() else [])]
-        except D.DeckError:
-            return [root]
-    return V.watch(once, roots, review_out(a, D.Deck(root, {}, "", [])))      # 始めたときに資料が壊れていても見張る。書き込む前には once が確かめる
+    deck, taste = load(a)
+    return make(deck, taste, review_out(a, deck), (), I.find(deck, taste), review=True)
 
 
 def review_out(a, deck: D.Deck) -> Path:
@@ -468,28 +443,8 @@ def cmd_new(a) -> int:
     return 0
 
 
-def list_out(a) -> Path:
-    return Path(a.out).expanduser().resolve() if a.out else PL.out_root(SKILL, PL.load_config(SKILL))
-
-
 def cmd_catalog(a) -> int:
-    more, notes = G.outside(PL.load_config(SKILL))
-    mine = [r for r in G.entries() if not a.mode or r["ways"].get(a.mode)]
-    for r in mine + ([] if a.mode else more):
-        print(G.describe(r))
-    print(f"\n同梱 {len(mine)} 件（" + "・".join(f"{M.NAMES[m]}で描けるもの {sum(bool(r['ways'].get(m)) for r in mine)}" for m in M.MODES) + "）")
-    for n in notes:
-        err(f"警告: {n}")
-    if not a.text and not a.mode:
-        print(G.catalog(a.taste, list_out(a), brand_of(a), more))
-    return 0
-
-
-def cmd_tastes(a) -> int:
-    for n in T.bundled():
-        print(f"{n}: {G.taste_line(n)}\n  {T.ROOT / n / 'taste.md'}")
-    if not a.text:
-        print(G.tastes(list_out(a), brand_of(a)))
+    print("\n".join(G.describe(r) for r in G.recipes()))
     return 0
 
 
@@ -550,7 +505,6 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_build)
     p = sub.add_parser("review", help="全ページを並べて見る review.html")
     deck_args(p)
-    p.add_argument("--watch", action="store_true", help="資料が変わるたびに作り直す（ブラウザは再読み込み・Ctrl+C で終わる）")
     p.set_defaults(func=cmd_review)
     p = sub.add_parser("images", help="絵の枠の一覧")
     deck_args(p, out=False)
@@ -609,15 +563,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--key")
     p.add_argument("--value")
     p.set_defaults(func=cmd_phrases)
-    for name, func, what in (("catalog", cmd_catalog, "組み見本の一覧"), ("tastes", cmd_tastes, "テイストの一覧")):
-        p = sub.add_parser(name, help=what)
-        if name == "catalog":
-            p.add_argument("--taste", help="どのテイストで描くか（既定は quiet）")
-            p.add_argument("--mode", choices=M.MODES, help="この描き方の実現があるものだけを、文字で並べる")
-        p.add_argument("--brand", help="ブランドの色（\"#1c4fd6\"・\"#1c4fd6,#f5a623\"）か、ブランドの YAML（deck.json より優先）")
-        p.add_argument("--text", action="store_true", help="文字の一覧だけ（画像を作らない）")
-        p.add_argument("--out", help="画像を置くフォルダ")
-        p.set_defaults(func=func)
+    sub.add_parser("catalog", help="組み見本の一覧").set_defaults(func=cmd_catalog)
     return ap
 
 

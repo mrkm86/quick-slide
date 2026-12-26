@@ -22,7 +22,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 | 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx,mp4] [--no-fill]`（`mp4` は書いたときだけ） |
 | 動画を途中から・コマ数を変えて撮る／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
 
-ほかの入口（`where`・`catalog`・`tastes`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
+ほかの入口（`where`・`catalog`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
 
 ## 資料のフォルダ
 
@@ -56,7 +56,7 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 
 1. **話の順を決める。** 主張の 1 文と、聞き手に見せる順（3〜5 段）をページごとに書く。段が 6 つを超えたら 2 枚に分ける
 2. **先に、止めた 1 枚を作る。** 時間を書かずに html-slide のページとして組み、`build … --no-fill` で誤りを 0 にする。出し切った形が良くない資料は、動かしても良くならない
-3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。段の付いた見本は `catalog --mode motion` で並ぶ。見せたい 1 つだけを動かす
+3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。段の付いた例は、同梱の資料 [`samples/decks/steps`](../../samples/decks/steps/deck.json)。見せたい 1 つだけを動かす
 4. **もう一度 `build`。** 段のあるページは、検査が段ごとに見る。`2 段目で: …` と出たら、その段の画像 `slides/steps/slide-03-2.png` を見る
 5. **段ごとの画像を自分の目で見る。** `review` が、ページごとに段の画面と語りを順に並べる。声を思い浮かべて、段の順に追う。見る所は [`INSPECTION.md`](INSPECTION.md) の M-1〜M-5（段の割り方・最初の画面・最後の段・間・語り）
 6. `deck.html` を開いて、自動再生（P）で最後まで流す。間が足りない段は `data-times` を直す

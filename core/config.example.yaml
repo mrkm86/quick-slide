@@ -16,10 +16,5 @@
 
 # Node・puppeteer-core・Chrome は今の html-slide と共用する（engines/html-slide/config.yaml の node_bin・node_modules・chrome）
 
-# 外の組み見本や演出の辞書を、catalog の一覧にも出す（読むだけ）。フォルダか .json。
-# *.html は同梱の見本と同じ先頭のコメント、*.json は {items: [{title, choose, avoid, composition, …}]} の形
-# dictionary:
-#   - ~/my-dictionary
-
 # 絵を描く手。codex（既定）・hand（注文だけを書き、自分で置く）・コマンドのパス（core/references/images.md）
 # painter: codex

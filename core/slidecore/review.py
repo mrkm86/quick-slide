@@ -1,7 +1,7 @@
 """レビューの画面: 全ページを縦に並べ、ページごとにメモと検査の結果を出す review.html（ADR 0007）。
 
 ページは build と同じ画像で見せ、誤りと警告の場所を枠で重ねる。段のあるページは、段ごとの画面も順に並べる。review.html は同じフォルダの slides/ を読むので、フォルダごと動かす。
-正本はページの HTML。ここでは直さない。--watch は資料が変わるたびに作り直す（ブラウザは再読み込み）。
+正本はページの HTML。ここでは直さない。
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from . import checks as C
 from . import oscompat as OS
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "web" / "review.html"
-POLL, SETTLE = 0.5, 0.3
 
 
 def esc(s) -> str:
@@ -109,40 +108,3 @@ def write(deck, rep: dict, out: Path, slots: list[dict] | None = None) -> Path:
     tmp.write_text(html(deck, rep, time.strftime("%Y-%m-%d %H:%M:%S"), slots), encoding="utf-8")
     OS.replace(tmp, path)
     return path
-
-
-def fingerprint(roots: list[Path], skip: Path) -> str:
-    """資料とテイストのファイルの名前・大きさ・時刻。出力のフォルダ（資料の中の out/ も）と隠しファイルは見ない。"""
-    h = hashlib.sha256()
-    for root in roots:
-        for p in sorted(root.rglob("*")):
-            rel = p.relative_to(root)
-            if rel.parts[0] == "out" or any(x.startswith(".") or x in ("logs", "history") for x in rel.parts) or p.is_relative_to(skip):
-                continue
-            try:
-                if p.is_file():
-                    st = p.stat()
-                    h.update(f"{rel}|{st.st_size}|{st.st_mtime_ns}\n".encode())
-            except OSError:
-                pass            # 保存の入れ替えの途中
-    return h.hexdigest()
-
-
-def watch(make, roots, skip: Path, *, stop=lambda: False, poll: float = POLL, settle: float = SETTLE) -> int:
-    """make() を、中身が変わるたびに呼ぶ。roots() は見るフォルダの列。最後の終了コードを返す。"""
-    last, rc = None, 0
-    try:
-        while not stop():
-            now = fingerprint(roots(), skip)
-            if now != last:
-                time.sleep(settle)
-                again = fingerprint(roots(), skip)
-                if again != now:
-                    continue           # まだ保存の途中
-                last = now
-                rc = make()
-                continue
-            time.sleep(poll)
-    except KeyboardInterrupt:
-        pass
-    return rc

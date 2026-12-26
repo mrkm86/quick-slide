@@ -32,13 +32,14 @@ def counts(root: Path) -> dict:
     """付表に出す件数。どれもコードか置き場から数える。"""
     sys.path[:0] = [str(root / "core"), str(root / "skills" / "image-slide" / "scripts")]
     from slidecore import checks, cli, edit, imagegen, layers, modes, outputs, palette, tastes
+    import script_io
     import styles
     motion, player = read(root, "core/web/motion.js"), read(root, "skills/motion-slide/player/player.js")
     says = read(root, "core/references/checks.md")
     named = lambda h: {n for ln in says.split(f"## {h}\n", 1)[1].split("\n## ", 1)[0].splitlines() if ln.startswith("| `") for n in re.findall(r"`([a-z-]+)`", ln.split("|")[1])}
     err = named("誤り") & set(checks.RULES)
     warn = (named("警告") & set(checks.RULES)) - err
-    types, core = json.loads(read(root, "skills/image-slide/dictionary/types.json"))["items"], list((root / "core/dictionary").glob("*.html"))
+    types, core = script_io.TYPES, list((root / "core/dictionary").glob("*.html"))
     lines = lambda text, a, b, pat: len(re.findall(pat, text.split(a)[1].split(b)[0], re.M))
     fb = lambda rel: len(re.findall(r"^## ", read(root, rel), re.M))
     return {"attrs": len(layers.TIME), "starts": len(re.findall(r'"data-', re.search(r"var STARTS = \[(.*?)\]", motion)[1])), "enters": lines(motion, "var ENTER = {", "};", r"^    [a-z]+: \[") + 2,      # draw・type は表の外で動く
@@ -46,8 +47,8 @@ def counts(root: Path) -> dict:
             "c": sum(x[0] == "C" for x in chapters(root, "core/INSPECTION.md")), "e": sum(x[0] == "E" for x in chapters(root, "core/INSPECTION.md")),
             "i": len(chapters(root, "skills/image-slide/INSPECTION.md")), "m": len(chapters(root, "skills/motion-slide/INSPECTION.md")),
             "rules": len(checks.RULES), "err": len(err), "warn": len(warn), "info": len(checks.RULES) - len(err) - len(warn),
-            "recipes": len(core), "types": len(types), "linked": sum("of" in t for t in types), "entries": len(core) + sum("of" not in t for t in types),
-            "moving": len(list((root / "skills/motion-slide/dictionary").glob("*.html"))), "phrases": len(json.loads(read(root, "core/dictionary/phrases.json"))["items"]),
+            "recipes": len(core), "types": len(types),
+            "phrases": len(json.loads(read(root, "core/dictionary/phrases.json"))["items"]),
             "roles": len(palette.ROLES), "derived": len(palette.DERIVED), "vars": len(tastes.VARS), "tastes": len(tastes.bundled()), "styles": len(styles.BUILTIN), "looks": len(styles.IMAGE_LOOKS),
             "fbc": fb("core/FEEDBACK.md"), "fbi": fb("skills/image-slide/FEEDBACK.md"), "fmts": len(outputs.FORMATS), "subs": len(cli.parser()._subparsers._group_actions[0].choices), "keep": edit.KEEP,
             "par": imagegen.PARALLEL, "refs": imagegen.MAX_REFS}

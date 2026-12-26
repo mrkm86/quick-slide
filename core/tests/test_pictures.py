@@ -5,14 +5,12 @@ import os
 import shutil
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 from common import check, cli, deck, inspect, png, rules, tmp
 
 from slidecore import cache as K
-from slidecore import review as V
 
 HERE = Path(__file__).resolve().parent
 BG, WHO, DESK = "窓のある部屋", "手を伸ばす人", "木の机"
@@ -199,29 +197,3 @@ def t_review():
     check(not st.calls, "review で絵を描いた")
     check("&lt;b&gt;ここを直す&lt;/b&gt;{{PAGES}}" in t and "話す文" in t and t.count("<details class=\"page") == 2, "メモか台本が出ていない")
     check('class="mark lv-error"' in t and 'id="p2">' in t and "（部品）" in t and (out / "slides" / "slide-02.png").is_file(), "枠・畳み・絵の一覧が違う")
-
-
-def t_watch():
-    """--watch は、保存のたびに 1 回だけ作り直す（出力のフォルダの変化では回らない）"""
-    root, made, stop = tmp(), [], threading.Event()
-    (root / "a.txt").write_text("1", encoding="utf-8")
-    (root / "out").mkdir()
-
-    def make():
-        made.append(1)
-        (root / "out" / "x").write_text(str(len(made)), encoding="utf-8")
-        return 0
-    th = threading.Thread(target=V.watch, args=(make, lambda: [root], root / "out"), kwargs={"stop": stop.is_set, "poll": 0.05, "settle": 0.05}, daemon=True)
-    th.start()
-
-    def until(n):
-        end = time.monotonic() + 10
-        while len(made) < n and time.monotonic() < end:
-            time.sleep(0.02)
-        time.sleep(0.4)
-        check(len(made) == n, f"{len(made)} 回（{n} 回のはず）")
-    until(1)
-    (root / "a.txt").write_text("22", encoding="utf-8")
-    until(2)
-    stop.set()
-    th.join(5)
