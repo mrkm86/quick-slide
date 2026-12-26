@@ -160,6 +160,32 @@ class StudioScreenTest(StudioCase):
         page.until("document.querySelector('[role=status]').textContent.includes('押して書き換えられる文字は無い')", what="案内")
         self.assertEqual(page.eval("state.deck.page"), "cover")
 
+        source.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        self.press_on_slide(page, "h1")
+        page.until(f"{box} !== null")
+        page.call("Input.insertText", {"text": "画面で書いた題"})
+        source.write_text(source.read_text(encoding="utf-8").replace("ひとつにする", "まとめる"), encoding="utf-8")   # 会話の側が、同じ文字を先に直す
+        page.until("state.deck.pages[0].items[0].lines.includes('まとめる') && !state.busy", seconds=90, what="同じ文字の外の直し")
+        self.key(page, "Enter")
+        self.said(page, "当てなかった")
+        page.until("editing && !editing.sent", what="欄が残る")
+        self.assertEqual(page.eval(f"{box}.value"), "画面で書いた題")
+        self.assertNotIn("画面で書いた題", source.read_text(encoding="utf-8"))
+        by.press("やめる")
+        self.shows(page, "まとめる")
+
+        page.eval("shownUrl = ''; send('page', {page: 'plan'})")        # 枠と画面の番号がずれた形
+        page.until("state.deck.page === 'plan'")
+        time.sleep(1)
+        page.eval("state.deck.page = 'cover'")
+        self.press_on_slide(page, "h2")
+        page.until(f"{box}?.value === '受付の手順は 3 つに減らせる'", what="見えているページの欄")
+        page.until("state.deck.page === 'plan'")
+        by.press("やめる")
+        by.press("前のページ")
+        page.until("state.deck.page === 'cover'")
+        time.sleep(1)
+
         self.in_frame(page, "document.querySelector('.qs-page.qs-on h1').focus()")      # キーだけでも開ける
         self.key(page, "Enter")
         page.until(f"{box}?.value.startsWith('窓口を')", what="Enter で欄")

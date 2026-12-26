@@ -72,7 +72,8 @@ function findings(p) {
 const NAMES = { text: "文字", figure: "図の文字", picture: "絵の中の文字" };
 const label = (i) => `${NAMES[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`;
 /** 文字の直しの道は、これ 1 本。 */
-const rewrite = (p, i, to) => send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to }, label: `${p.no} ページ目の${label(i)}を書き換える` });
+const asked = (p, i) => `${p.no} ページ目の${label(i)}を書き換える`;
+const rewrite = (p, i, to) => send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to }, label: asked(p, i) });
 
 function tip(text) { note = text; line(); }
 
@@ -87,6 +88,7 @@ async function commit() {
   if (!e || e.sent) return;
   if (e.box.value.trim() === e.item.lines) { close(); place(); return; }
   e.sent = state.v;                                                      // 描き直るまで、書いた文字を見せておく
+  e.told = JSON.stringify(state.told);
   e.box.readOnly = true;
   if (!await rewrite(e.page, e.item, e.box.value) && editing === e) unlock();
 }
@@ -96,21 +98,30 @@ function unlock() {
   editing.box.readOnly = false;
 }
 
-/** 送った直しが片付いたかを見る。当たらなかったら、書いた文字を残して、もう一度書けるようにする。 */
+/** 送った直しが片付いたかを、返ってきた答えで見る。当たらなかったら（会話の側が同じ文字を先に直した、など）、書いた文字を残す。 */
 function settle() {
   const e = editing, s = state;
   if (!e) return;
   if (!s.deck || s.deck.key !== e.deck) { close(); return; }
-  if (!e.sent || s.v <= e.sent || s.busy || s.waiting) return;
+  if (!e.sent) return;
+  if (s.deck.page !== e.page.id) { close(); return; }                    // ほかのページへ移った。欄を次のページに重ねたままにしない
+  if (s.busy || s.waiting || JSON.stringify(s.told) === e.told) return;
+  const mine = [...s.told].reverse().find((t) => t.asked === e.asked);
+  if (!mine) return;
   const p = s.deck.pages.find((x) => x.id === e.page.id), i = p && p.items.find((x) => x.layer === e.item.layer && x.no === e.item.no);
-  if (i && i.lines === e.item.lines && s.told.length && !s.told[s.told.length - 1].ok) unlock();
-  else close();
+  if (mine.ok || (i && i.lines === e.box.value.trim())) close();           // 描くのに失敗しても、直しが入っていれば閉じる
+  else unlock();
 }
 
 /** 押された場所の文字が、何番の文字か。枠の中の文字の並びと、状態の文字の並びが同じときだけ答える。 */
 function pressed(m) {
-  const d = state.deck, p = now();
-  if (!p || m.id !== p.id) return tip("見えているページと画面の番号がずれている。左の一覧でページを開き直してから押す");
+  const d = state.deck, p = d.pages.find((x) => x.id === m.id);
+  if (!p) return tip("この資料は描き直しの途中。少し待ってもう一度押す");
+  if (p.id !== d.page) {                                                  // 枠に見えているページが正しい。画面の番号を合わせる
+    send("page", { page: p.id });
+    if (p.mode === "image") return tip("もう一度押す");
+    d.page = p.id;
+  }
   if (p.mode === "image") {
     const first = $("items").querySelector("textarea");
     tip(first ? "絵の中の文字は、下の「このページの文字」の欄で書き換える（絵を描き直す）" : "型で書いた絵の文字は、ここでは書き換えられない。言葉で頼む");
@@ -146,7 +157,7 @@ function open(page, item, font, rects) {
   form.setAttribute("aria-label", label(item));
   Object.assign(form.style, { width: `${width}px`, left: `${frame.clientLeft + Math.max(0, Math.min(x - 11, wide - width))}px`, top: `${frame.clientTop + Math.max(0, y - 9)}px` });
   form.hidden = false;
-  editing = { deck: state.deck.key, page, item, box, sent: 0 };
+  editing = { deck: state.deck.key, page, item, box, sent: 0, asked: asked(page, item) };
   window.focus();
   box.focus({ preventScroll: true });
   box.select();
