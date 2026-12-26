@@ -38,7 +38,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .row input { width: 9em; }
 
-#room { display: grid; grid-template-columns: 200px minmax(0, 1fr) 380px; gap: 20px; padding: 20px; align-items: start; }
+#room { display: grid; grid-template-columns: 168px minmax(0, 1fr) 380px; gap: 20px; padding: 20px; align-items: start; }
 #room.empty { grid-template-columns: minmax(0, 1fr) 380px; }
 #room.empty #pages { display: none; }
 main, aside { display: grid; gap: 24px; min-width: 0; }
@@ -49,11 +49,13 @@ main > section > * + *, aside > section > * + *, form > * + * { margin-top: 12px
 #pages li { display: grid; gap: 6px; scroll-margin: 6px; border-block: 4px solid transparent; }
 #pages li.before { border-top-color: #f0a400; }
 #pages li.after { border-bottom-color: #f0a400; }
-#pages .thumb { display: grid; grid-template-columns: 2em 1fr; gap: 6px; align-items: center; width: 100%; padding: 6px; border-color: var(--line); touch-action: none; }
+#pages .thumb { display: block; position: relative; width: 100%; padding: 4px; border-color: var(--line); touch-action: none; -webkit-touch-callout: none; user-select: none; }
 #pages .thumb[aria-current] { border-color: var(--ink); }
-#pages .no { font-size: 20px; font-weight: 800; }
-#pages img, #pages .blank { width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--bg); }
+#pages .no { position: absolute; top: 7px; left: 7px; z-index: 1; min-width: 22px; padding: 0 5px; border: 1px solid #fff; border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; }
+#pages .no:empty { display: none; }
+#pages img, #pages .blank { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--bg); }
 #pages .blank { display: grid; place-items: center; font-size: 12px; color: var(--sub); }
+#page-menu { position: fixed; z-index: 5; right: auto; top: 0; min-width: 12em; }
 #pages li.off img, #pages li.off .blank { opacity: .3; }
 #pages li.off .thumb[aria-current] { background: var(--paper); border-width: 4px; }
 
@@ -144,7 +146,7 @@ dialog .row { justify-content: flex-end; }
 #told b { display: block; font-size: 13px; color: var(--sub); }
 /* 狭い幅（会話の横に並べて使う）: 左は一覧だけの列にする。右の欄を一覧と同じ列の下に回すと、貼り付いた一覧が上に重なる */
 @media (max-width: 1180px) {
-  #room { grid-template-columns: 170px minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  #room { grid-template-columns: 150px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   #room:not(.empty) #pages { grid-column: 1; grid-row: 1 / span 2; }
   #room:not(.empty) main { grid-column: 2; grid-row: 1; }
   #room:not(.empty) aside { grid-column: 2; grid-row: 2; }
@@ -155,8 +157,6 @@ dialog .row { justify-content: flex-end; }
   #room:not(.empty) { grid-template-columns: 108px minmax(0, 1fr); }
   #view, aside > section, aside > details { padding: 10px; }
   #pages ol { padding: 2px; }
-  #pages .thumb { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px; }
-  #pages .no { font-size: 14px; line-height: 1.3; }
 }
 @media (max-width: 480px) {                /* スマホ: スライドを幅いっぱいに、その下に一覧、右の欄の順 */
   #room, #room:not(.empty) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 8px 0; }
@@ -168,6 +168,7 @@ dialog .row { justify-content: flex-end; }
   #view > #corner, #pager, #checks { padding: 0 8px; }
   #frame, #still { border-inline: 0; }
   aside { padding: 0 8px; }
-  #pages .thumb { grid-template-columns: 2em minmax(0, 160px); justify-content: center; touch-action: pan-y; }      /* 絵の上は指で送れる。番号をつまむと並べ替え */
-  #pages .no { touch-action: none; }
+  #pages .thumb { width: min(100%, 190px); margin: 0 auto; touch-action: pan-y; }      /* 絵の上は指で送れる。番号の札をつまむと並べ替え */
+  #pages .no, #pages .no:empty { display: block; min-width: 36px; line-height: 32px; font-size: 14px; touch-action: none; }
+  #pages .no:empty::before { content: "–" / ""; }
 }

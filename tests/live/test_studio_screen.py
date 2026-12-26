@@ -120,7 +120,7 @@ class StudioScreenTest(StudioCase):
         page.until(f"!pending && !state.busy && !state.waiting && state.deck.order.map((x) => x.id + (x.hidden ? '(隠)' : '')).join() === {json.dumps(order)}", seconds=90, what=order)
 
     def key(self, page, key: str, modifiers: int = 0) -> None:
-        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27, "Enter": 13}[key]
+        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27, "Enter": 13, "F10": 121}[key]
         for kind in ("keyDown", "keyUp"):
             page.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, "modifiers": modifiers, **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {})})
 
@@ -140,6 +140,35 @@ class StudioScreenTest(StudioCase):
                     return
                 time.sleep(0.1)
         self.fail(f"ホイールで {to} へ移らない")
+
+    def test_page_menu_on_the_thumbnail(self) -> None:
+        """小さな絵の右クリックと Shift+F10 で、そのページを隠す・出す。見ているページは選び直さない。"""
+        make(self.work)
+        page, by = self.screen(self.desk([]))
+        page.until("document.querySelectorAll('#pages li').length === 3")
+        wide = page.eval("document.getElementById('pages').offsetWidth")
+        self.assertTrue(160 <= wide <= 180, wide)
+        x, y = self.middle(page, "#pages li:nth-child(2) img")
+        self.mouse(page, "mousePressed", x, y, button="right")
+        self.mouse(page, "mouseReleased", x, y, button="right")
+        page.until("!document.getElementById('page-menu').hidden && document.activeElement.id === 'page-hide'", what="右クリックで開く")
+        self.assertEqual(page.eval("state.deck.page"), "cover")
+        by.choose("このページを隠す")
+        self.settled(page, "cover,plan(隠),end")
+        by.focus("隠したページ: 受付の手順は 3 つに減らせる")
+        self.key(page, "F10", 8)
+        page.until("document.activeElement.textContent === 'このページを出す'", what="キーで開く")
+        self.key(page, "Escape")
+        self.assertTrue(page.eval("document.getElementById('page-menu').hidden && document.activeElement.closest('li').dataset.id === 'plan'"))
+        self.key(page, "F10", 8)
+        by.choose("このページを出す")
+        self.settled(page, "cover,plan,end")
+        self.assertFalse(page.eval("document.querySelector('h1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) === false"), "小さな絵の外では、ブラウザのメニューを止めない")
+        for width in (900, 600, 390):
+            page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 700, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(0.3)
+            self.assertEqual(page.eval("[document.documentElement.scrollWidth, [...document.querySelectorAll('#pages li')].every((l) => l.scrollWidth <= l.clientWidth)]"), [width, True])
+        page.raise_if_broken()
 
     def test_wheel_keeps_going_and_keys_do_not_bounce(self) -> None:
         """回し続ければ続けて移り、惰性だけでは 1 ページ。一覧で ↓ を続けて押しても、前のページに戻されない。"""

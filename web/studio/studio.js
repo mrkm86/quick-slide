@@ -114,7 +114,7 @@ function pagesList() {
   $("pages").replaceChildren(el("ol", {}, ...d.order.map((x) => {
     const n = x.hidden ? 0 : ++no;
     return el("li", { "data-id": x.id, class: x.hidden ? "off" : "" },
-      el("button", { type: "button", class: "thumb", "aria-label": x.hidden ? `隠したページ: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": x.id === sel ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown", "aria-describedby": "how", onclick: () => choose(x) },
+      el("button", { type: "button", class: "thumb", "aria-label": x.hidden ? `隠したページ: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": x.id === sel ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Shift+F10", "aria-describedby": "how", onclick: () => choose(x) },
         el("span", { class: "no" }, n ? String(n) : ""), thumb(x)));
   })));
   if (held) focusPage(held);
@@ -223,6 +223,49 @@ function drop(keep) {
 addEventListener("pointerup", () => drop(true));
 addEventListener("pointercancel", () => drop(false));
 addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+// 小さな絵の右クリック（キーボードはメニューキーか Shift+F10。長押しで contextmenu を出すブラウザでは長押しも）: 隠す・出す
+let marked = "";                                            // メニューを開いているページの id
+function openPageMenu(button, x, y) {
+  drop(false);                                              // 長押し・Ctrl+クリックは、つまむ動きにしない
+  marked = button.closest("li").dataset.id;
+  const page = state.deck.order.find((p) => p.id === marked), box = $("page-menu");
+  box.setAttribute("aria-label", `「${page.title}」の操作`);
+  $("page-hide").textContent = page.hidden ? "このページを出す" : "このページを隠す";
+  box.hidden = false;
+  box.style.left = `${Math.max(4, Math.min(x, document.documentElement.clientWidth - box.offsetWidth - 4))}px`;
+  box.style.top = `${Math.max(4, Math.min(y, innerHeight - box.offsetHeight - 4))}px`;
+  $("page-hide").focus({ preventScroll: true });
+}
+/** back なら、開いた小さな絵へ焦点を戻す。 */
+function closePageMenu(back) {
+  if ($("page-menu").hidden) return;
+  $("page-menu").hidden = true;
+  if (back) focusPage(marked);
+}
+const below = (button) => { const r = button.getBoundingClientRect(); return [r.left + 24, r.top + 24]; };
+$("pages").addEventListener("contextmenu", (e) => {
+  const t = e.target.closest(".thumb");
+  if (!t) return;                                           // ブラウザのメニューを止めるのは、小さな絵の上だけ
+  e.preventDefault();
+  openPageMenu(t, ...(e.clientX || e.clientY ? [e.clientX, e.clientY] : below(t)));
+});
+$("pages").addEventListener("keydown", (e) => {
+  const t = e.target.closest(".thumb");
+  if (!t || !(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+  e.preventDefault();                                       // 止めないと、ブラウザによっては contextmenu がもう一度来る
+  openPageMenu(t, ...below(t));
+});
+$("page-hide").onclick = () => {
+  const x = state.deck.order.find((p) => p.id === marked);
+  closePageMenu(true);
+  if (x) hide(x, !x.hidden);
+};
+$("page-menu").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePageMenu(true); } });
+$("page-menu").addEventListener("focusout", (e) => { if (!$("page-menu").contains(e.relatedTarget)) closePageMenu(false); });
+$("page-menu").addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("pointerdown", (e) => { if (!$("page-menu").contains(e.target)) closePageMenu(false); }, true);
+for (const name of ["blur", "resize", "wheel"]) addEventListener(name, () => closePageMenu(false));
 
 function findings(p) {
   const rows = p.checked ? p.findings : [];

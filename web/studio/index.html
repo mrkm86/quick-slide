@@ -36,7 +36,7 @@
 
 <div id="room" class="empty">
   <nav id="pages" aria-label="ページの一覧"></nav>
-  <p id="how" hidden>上下の矢印キーでページを選ぶ。Alt を押しながらなら、順を入れ替える。隠す・出すは、中央の右上の「このページの操作」。</p>
+  <p id="how" hidden>上下の矢印キーでページを選ぶ。Alt を押しながらなら、順を入れ替える。隠す・出すは、右クリック（キーボードなら Shift を押しながら F10）か、中央の右上の「このページの操作」。</p>
 
   <main>
     <p id="missing" hidden><span></span> <a href="/">資料の一覧へ戻る</a></p>
@@ -113,6 +113,7 @@
     </details>
   </aside>
 </div>
+<div id="page-menu" class="menu" role="menu" hidden><button id="page-hide" type="button" role="menuitem" tabindex="-1"></button></div>
 <dialog id="rename" aria-labelledby="rename-h">
   <form method="dialog">
     <h2 id="rename-h">題名の変更</h2>
