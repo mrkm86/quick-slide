@@ -17,7 +17,7 @@ python3 "<プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py" --do
 
 Windows は `python3` を `py -3` に替えます。空白のあるパスは引用符で囲みます。
 ログインは別に `codex login`、Claude Code では `/login` を行います。
-診断の `manual` に残ったものは、表示された案内に従って準備してください。
+`--setup` の結果の `manual` に残ったものは、表示された案内に従って準備してください（`--doctor` では、`checks` のうち `level` が `ng` のものの `fix` に出ます）。
 セットアップはプラグイン登録やアカウントへのログインを代行しません。
 
 ### 管理された Python でパッケージを入れられない場合
