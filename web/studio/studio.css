@@ -5,7 +5,8 @@
 body { margin: 0; }
 #top { position: sticky; top: 0; z-index: 4; }
 header { display: flex; gap: 12px; align-items: center; padding: 4px 12px; background: var(--ink); color: #fff; }
-h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#back { display: grid; place-items: center; min-width: 36px; height: 36px; color: #fff; border: 2px solid currentColor; border-radius: 6px; font-size: 24px; line-height: 1; text-decoration: none; }
 #bar { position: relative; color: var(--ink); }
 #app-menu { min-height: 36px; min-width: 44px; padding: 0 12px; font-size: 22px; line-height: 1; }
 #note { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--sub); }
@@ -80,15 +81,51 @@ main > section > * + *, aside > section > * + *, form > * + * { margin-top: 12px
 #checks button { margin-top: 8px; }
 summary { font-weight: 600; cursor: pointer; min-height: 32px; }
 details > * + * { margin-top: 12px; }
-#plan li { padding: 6px 0; border-top: 1px solid var(--line); }
-#new, #view, aside > section, aside > details { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+#view, aside > section, aside > details { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
 #hands { font-size: 13px; color: var(--sub); margin: 0; }
 #ideas button { display: grid; grid-template-columns: auto 1fr; gap: 12px; width: 100%; text-align: left; align-items: center; }
 #ideas .no { font-size: 30px; font-weight: 800; line-height: 1; }
 #undo, #fill { width: 100%; }
 #undo small { display: block; font-weight: 400; }
-#decks button { width: 100%; text-align: left; }
-#decks li + li { margin-top: 8px; }
+#room.home { grid-template-columns: minmax(0, 1fr); max-width: 1100px; margin: 0 auto; }
+#room.home #pages, #room.home aside { display: none; }
+#missing { margin: 0; }
+/* 一覧の上の挿絵（前の版の見た目・同じ大きさ） */
+#hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; min-height: 304px; padding: 16px 32px 16px 48px; overflow: hidden; background: #eef3fc; border: 1px solid #cbdbf5; border-radius: 24px; }
+#hero h1 { margin: 0; font-size: 45px; line-height: 1.4; }
+#hero p { margin: 16px 0 0; line-height: 1.7; }
+#hero .hero-eyebrow { margin: 0 0 8px; color: var(--key); font-weight: 700; letter-spacing: .02em; }
+.hero-art { min-width: 0; }
+.hero-art svg { display: block; width: 100%; height: auto; }
+.hero-halo, .hero-panel, .hero-slide--back { fill: #dbe6fa; }
+.hero-guides { fill: #eef3fc; stroke: #9db7ea; stroke-width: 1; stroke-linecap: round; }
+.hero-slide { fill: var(--paper); stroke: #9db7ea; stroke-width: 1; }
+.hero-slide--back { fill: #dbe6fa; }
+.hero-slide--middle { fill: #eef3fc; }
+.hero-shadow { fill: var(--key); opacity: .07; }
+.hero-lines { fill: none; stroke: #9db7ea; stroke-width: 4; stroke-linecap: round; }
+.hero-lines--strong { stroke: var(--key); stroke-width: 6; }
+.hero-accent { fill: var(--key); }
+.hero-bar--light { fill: #9db7ea; }
+.hero-bar--mid { fill: #6c91dd; }
+.hero-bulb { fill: var(--paper); stroke: #9db7ea; stroke-width: 1.5; }
+.hero-bulb-base { fill: #9db7ea; }
+.hero-bulb-rays { fill: none; stroke: #f0b400; stroke-width: 3.5; stroke-linecap: round; }
+.hero-bulb-filament { fill: none; stroke: #c98a00; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.hero-trail { fill: none; stroke: #c98a00; stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+@media (max-width: 899px) { #hero { min-height: 264px; padding: 24px; grid-template-columns: 1.1fr 1fr; } #hero h1 { font-size: 36px; } }
+@media (max-width: 599px) { #hero { grid-template-columns: minmax(0, 1fr); padding: 24px 24px 8px; } .hero-art { width: 100%; max-width: 344px; justify-self: center; } #hero h1 { font-size: 32px; } }
+#decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+#decks a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+#decks a:hover { border-color: var(--ink); }
+#decks img, #decks .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: var(--bg); }
+#decks .blank { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
+#decks a > span:last-child { font-size: 13px; color: var(--sub); }
+#tools-all p, #none { margin: 8px 0 0; }
+#tools-all p { font-size: 13px; color: var(--sub); }
+#all { margin: 0; text-align: right; font-weight: 600; }
+#all a { color: var(--key); }
+#paging { display: flex; gap: 12px; justify-content: center; align-items: center; }
 #told li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #told .ng { color: var(--bad); }
 #told b { display: block; font-size: 13px; color: var(--sub); }
@@ -103,13 +140,14 @@ details > * + * { margin-top: 12px; }
 @media (max-width: 900px) {
   #room { gap: 12px; padding: 12px; }
   #room:not(.empty) { grid-template-columns: 108px minmax(0, 1fr); }
-  #new, #view, aside > section, aside > details { padding: 10px; }
+  #view, aside > section, aside > details { padding: 10px; }
   #pages ol { padding: 2px; }
   #pages .thumb { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px; }
   #pages .no { font-size: 14px; line-height: 1.3; }
 }
 @media (max-width: 480px) {                /* スマホ: スライドを幅いっぱいに、その下に一覧、右の欄の順 */
   #room, #room:not(.empty) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 8px 0; }
+  #room.home { padding: 8px; }
   #room:not(.empty) #pages, #room:not(.empty) main, #room:not(.empty) aside { grid-column: 1; grid-row: auto; }
   #room:not(.empty) main { order: -1; }
   #room:not(.empty) #pages { position: static; max-height: 45vh; padding: 0 8px; }
