@@ -112,6 +112,11 @@ def section(page, raw) -> tuple[str, list[str]]:
             f'alt="{html.escape(" ／ ".join(words) or page.title, quote=True)}"></section>'), words
 
 
+def foot_font() -> str | None:
+    """フッタの字体のファイル（前の呼び方が、字体を指定しないテーマで使う太字）。"""
+    return C.font_path({"font": ""}, {})
+
+
 def logo_spot(deck, page, taste, picture, logo, white=None, position: str = "bottom-right") -> dict:
     """1 枚絵のページの、ロゴの置き場。絵の画素を見て、前の口（image_slide.py deck）と同じ計算で決める（compose.place_logo）。
     返り値は {off: True} か、engine.mjs がそのまま載せる {corner, box, white, plate, plateBox, radius}。"""

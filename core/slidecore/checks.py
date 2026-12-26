@@ -43,7 +43,7 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
     doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
         generic = {"serif", "sans-serif", "monospace", "system-ui"}
-        if want not in generic and used and not any(want.replace(" ", "").lower() in u.replace(" ", "").lower() for u in used):
+        if want not in generic and want != "qs-foot-pic" and used and not any(want.replace(" ", "").lower() in u.replace(" ", "").lower() for u in used):
             doc.append({"level": "info", "rule": "font-fallback", "target": want, "detail": f"{want} が無いので {used[0]} で描いた", "fix": "同じ見た目にするなら、字体のファイルを設定の fonts に書く"})
     doc += [{"level": "info", "rule": "font-embed", "target": "", "detail": n, "fix": ""} for n in notes]
     for p in pages:
