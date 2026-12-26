@@ -51,7 +51,7 @@ const now = () => state.deck && state.deck.pages.find((p) => p.id === state.deck
 
 function place() {
   const d = state.deck, p = now();
-  if (p && !d.url && shownUrl && shownKey === d.key) return;          // 作り直しの間（書き出し・直し）は、前の表示を残す
+  if (p && !d.url && shownUrl && shownKey === d.key && (state.busy || state.waiting)) return;          // 作り直しの間（書き出し・直し）は、前の表示を残す
   if (!p || !d.url) { frame.hidden = true; shownUrl = ""; return; }
   shownKey = d.key;
   frame.hidden = false;

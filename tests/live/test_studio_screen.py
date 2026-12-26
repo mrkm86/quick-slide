@@ -114,7 +114,7 @@ class StudioScreenTest(StudioCase):
         page.until(f"!pending && !state.busy && !state.waiting && state.deck.order.map((x) => x.id + (x.hidden ? '(隠)' : '')).join() === {json.dumps(order)}", seconds=90, what=order)
 
     def key(self, page, key: str, modifiers: int = 0) -> None:
-        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowRight": 39, "Escape": 27, "Enter": 13}[key]
+        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27, "Enter": 13}[key]
         for kind in ("keyDown", "keyUp"):
             page.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, "modifiers": modifiers, **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {})})
 
@@ -256,8 +256,16 @@ class StudioScreenTest(StudioCase):
         self.mouse(page, "mouseReleased", *where)
         page.until("!!document.fullscreenElement && showing !== null", what="全画面で始まる")
         time.sleep(1.5)
-        self.mouse(page, "mousePressed", 700, 300)                      # ヘッドレスの画面（800×600）の内側を押す
-        self.mouse(page, "mouseReleased", 700, 300)
+        self.key(page, "ArrowRight")                                    # 一度も押さないうちから、キーで進む
+        page.until("showing.at === 2", what="全画面で、キーで進む")
+        self.key(page, "ArrowLeft")
+        page.until("showing.at === 1", what="全画面で、キーで戻る")
+        for _ in range(3):                                              # 描いた直後の枠には届かないことがある
+            self.mouse(page, "mousePressed", 700, 300)                  # ヘッドレスの画面（800×600）の内側を押す
+            self.mouse(page, "mouseReleased", 700, 300)
+            time.sleep(1)
+            if page.eval("showing.at === 2"):
+                break
         page.until("showing.at === 2", what="全画面で、押して進む")
         page.eval("document.exitFullscreen()")                        # 全画面の Esc はブラウザが受けて、全画面を抜ける
         page.until("showing === null && !document.fullscreenElement", what="全画面から戻る")
@@ -282,6 +290,9 @@ class StudioScreenTest(StudioCase):
         by.choose("画像をコピー")                                      # 許されない場では、保存に切り替えて、そう言う
         page.until(f"{status}.includes('画像を保存した')", what="保存に切り替わる")
         self.assertEqual(page.eval("window.saved.length"), 1)
+
+        # 作り直しを止めた・失敗したあと（描いたものが無く、何もしていない）は、古い絵を残さない
+        self.assertTrue(page.eval("state.deck.url = '', state.busy = '', state.waiting = 0, place(), document.getElementById('frame').hidden"))
 
         names = [n for r, n, _ in by.nodes() if r in ("button", "textbox", "link")]
         self.assertEqual([n for n in names if not n.strip()], [], "名前の無いボタン・欄がある")
