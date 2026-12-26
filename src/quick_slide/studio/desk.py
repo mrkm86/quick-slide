@@ -263,7 +263,8 @@ class Desk:
         root = self._need()
         with edit.alone(root):
             got, mine = edit.apply_all(root, [op]), edit.last_id(root)
-        return self._after(got, {p for g in got for p in g["pages"]}, mine)
+        # 文字の直しは、見ているページの上でする。直したあとに、ページや段を動かさない
+        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=op.get("do") != "words")
 
     def do_undo(self, force: bool = False) -> str:
         root = self._need()
@@ -373,11 +374,11 @@ class Desk:
         self.seen = self.engine.drew[2]
         return f"{page.no} ページ目の絵を直した"
 
-    def _after(self, got: list[dict], hit: set[str], mine: str, before: dict | None = None, layer: str = "whole") -> str:
+    def _after(self, got: list[dict], hit: set[str], mine: str, before: dict | None = None, layer: str = "whole", jump: bool = True) -> str:
         """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
         root = self.root
         deck = deckio.load(root)
-        if len(hit) == 1:
+        if jump and len(hit) == 1:
             self.look(next(iter(hit)))
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
         try:

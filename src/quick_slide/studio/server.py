@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import mimetypes
 import re
@@ -24,6 +26,14 @@ WAIT = 20                          # 変わるのを待つ長さ（秒）
 BODY = 2_000_000
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx")
+
+
+def pressable(deck: bytes) -> bytes:
+    """画面の枠で開く資料に、押した文字を知らせる script を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
+    js = (WEB / "press.js").read_text(encoding="utf-8").encode("utf-8")
+    allow = f"script-src 'sha256-{base64.b64encode(hashlib.sha256(js).digest()).decode()}' ".encode()
+    head, end, tail = deck.replace(b"script-src ", allow, 1).rpartition(b"</body>")
+    return head + b"<script>" + js + b"</script>" + end + tail if end else deck
 
 
 class Server(ThreadingHTTPServer):
@@ -77,12 +87,12 @@ class Handler(BaseHTTPRequestHandler):
             since = parse_qs(u.query).get("since", ["0"])[0]
             return self._json(200, self.server.desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else self.server.desk.state())
         if u.path.startswith("/d/"):
-            return self._deck(unquote(u.path[3:]))
+            return self._deck(unquote(u.path[3:]), "edit" in parse_qs(u.query))
         return self._json(404, {"error": "無い"})
 
     do_HEAD = do_GET
 
-    def _deck(self, path: str) -> None:
+    def _deck(self, path: str, edit: bool) -> None:
         for root in self.server.desk.decks():
             key = self.server.desk.key(root) + "/"
             if path.startswith(key) and FILES.fullmatch(path[len(key):]):
@@ -91,7 +101,8 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 more = {"Content_Security_Policy": "sandbox allow-scripts allow-downloads"} if f.suffix == ".html" else {}
                 kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-                return self._send(200, f.read_bytes(), kind + ("; charset=utf-8" if f.suffix == ".html" else ""), **more)
+                body = f.read_bytes()
+                return self._send(200, pressable(body) if edit and f.name == "deck.html" else body, kind + ("; charset=utf-8" if f.suffix == ".html" else ""), **more)
         return self._json(404, {"error": "無い"})
 
     def do_POST(self) -> None:  # noqa: N802

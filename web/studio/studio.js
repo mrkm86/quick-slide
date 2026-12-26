@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
 let state = null, shown = {}, overlay = false, shownUrl = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
+let note = "", editing = null;                                                                // note: 次に状態が変わるまで出す案内。editing: スライドの上で開いている欄
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -36,7 +37,7 @@ function part(name, data, draw) {
 
 function line() {
   const s = state;
-  $("say").textContent = failed || (s ? (s.busy && s.say ? s.say : s.say || (s.deck ? "資料を開いている" : "どんな資料を作るかを書く")) + (s.waiting ? `（順番待ち ${s.waiting} つ）` : "") : "つないでいる");
+  $("say").textContent = failed || note || (s ? (s.busy && s.say ? s.say : s.say || (s.deck ? "資料を開いている" : "どんな資料を作るかを書く")) + (s.waiting ? `（順番待ち ${s.waiting} つ）` : "") : "つないでいる");
   $("stop").hidden = !(s && s.busy);
 }
 
@@ -44,9 +45,10 @@ const now = () => state.deck && state.deck.pages.find((p) => p.id === state.deck
 
 function place() {
   const d = state.deck, p = now();
-  if (!p || !d.url) { frame.hidden = true; shownUrl = ""; return; }
+  if (editing && !editing.sent) return;                                  // 書いている途中は、読み直さない（閉じたら映す）
+  if (!p || !d.url) { frame.hidden = true; shownUrl = ""; close(); return; }
   frame.hidden = false;
-  const base = new URL(`${d.url}?v=${d.stamp}${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.no}${d.stop ? "." + d.stop : ""}`;
+  const base = new URL(`${d.url}?v=${d.stamp}&edit=1${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.no}${d.stop ? "." + d.stop : ""}`;
   if (to === shownUrl) return;
   going = p.no;
   if (shownUrl.split("#")[0] === base) frame.contentWindow.location.replace(to);      // 同じ資料の中の移動は、読み直さない
@@ -67,17 +69,102 @@ function findings(p) {
   $("findings").replaceChildren(...(p.findings.length ? p.findings.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text)) : [el("li", { class: "ok" }, `${p.no} ページ目に、検査の誤りと注意は無い`)]));
 }
 
+const NAMES = { text: "文字", figure: "図の文字", picture: "絵の中の文字" };
+const label = (i) => `${NAMES[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`;
+/** 文字の直しの道は、これ 1 本。 */
+const rewrite = (p, i, to) => send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to }, label: `${p.no} ページ目の${label(i)}を書き換える` });
+
+function tip(text) { note = text; line(); }
+
+function close() {
+  editing = null;
+  $("editor").hidden = true;
+  $("editor").replaceChildren();
+}
+
+async function commit() {
+  const e = editing;
+  if (!e || e.sent) return;
+  if (e.box.value.trim() === e.item.lines) { close(); place(); return; }
+  e.sent = state.v;                                                      // 描き直るまで、書いた文字を見せておく
+  e.box.readOnly = true;
+  if (!await rewrite(e.page, e.item, e.box.value) && editing === e) unlock();
+}
+
+function unlock() {
+  editing.sent = 0;
+  editing.box.readOnly = false;
+}
+
+/** 送った直しが片付いたかを見る。当たらなかったら、書いた文字を残して、もう一度書けるようにする。 */
+function settle() {
+  const e = editing, s = state;
+  if (!e) return;
+  if (!s.deck || s.deck.key !== e.deck) { close(); return; }
+  if (!e.sent || s.v <= e.sent || s.busy || s.waiting) return;
+  const p = s.deck.pages.find((x) => x.id === e.page.id), i = p && p.items.find((x) => x.layer === e.item.layer && x.no === e.item.no);
+  if (i && i.lines === e.item.lines && s.told.length && !s.told[s.told.length - 1].ok) unlock();
+  else close();
+}
+
+/** 押された場所の文字が、何番の文字か。枠の中の文字の並びと、状態の文字の並びが同じときだけ答える。 */
+function pressed(m) {
+  const d = state.deck, p = now();
+  if (!p || m.id !== p.id) return tip("見えているページと画面の番号がずれている。左の一覧でページを開き直してから押す");
+  if (p.mode === "image") {
+    const first = $("items").querySelector("textarea");
+    tip(first ? "絵の中の文字は、下の「このページの文字」の欄で書き換える（絵を描き直す）" : "型で書いた絵の文字は、ここでは書き換えられない。言葉で頼む");
+    if (first) first.focus();
+    return;
+  }
+  const flat = (t) => t.replace(/\s+/g, "");
+  if (m.hit < 0) return tip(m.art ? "絵や図の形の中にある文字は、押して書き換えられない。言葉で頼む" : "そこに、押して書き換えられる文字は無い（飾りの文字・フッタ・ページ番号は、言葉で頼む）");
+  if (m.nodes.map((n) => flat(n.t)).join("") !== p.items.map((i) => flat(i.text)).join("")) return tip("この文字は、いまは書き換えられない（描き直しか動きの途中なら、少し待ってもう一度押す。だめなら言葉で頼む）");
+  const at = flat(m.nodes.slice(0, m.hit).map((n) => n.t).join("")).length;
+  let from = 0, item = null, to = 0;
+  for (const i of p.items) { to = from + flat(i.text).length; if (at < to) { item = i; break; } from = to; }
+  if (!item) return;
+  let pos = 0;
+  const mine = m.nodes.filter((n) => { const a = pos; pos += flat(n.t).length; return a >= from && a < to; });
+  open(p, item, m.nodes[m.hit], mine.flatMap((n) => n.rects));
+}
+
+function open(page, item, font, rects) {
+  close();
+  if (!rects.length) return;
+  const x = Math.min(...rects.map((r) => r[0])), y = Math.min(...rects.map((r) => r[1])), right = Math.max(...rects.map((r) => r[0] + r[2]));
+  const form = $("editor"), wide = frame.clientWidth, width = Math.min(wide, Math.max(right - x + 48, 320));
+  const box = el("textarea", { "aria-label": label(item), rows: item.lines.split("\n").length, spellcheck: "false" });
+  box.value = item.lines;
+  Object.assign(box.style, { fontSize: `${Math.max(16, Math.min(font.px, 56))}px`, fontFamily: font.family, fontWeight: font.weight });
+  box.onkeydown = (e) => {
+    if (e.isComposing || e.keyCode === 229) return;                       // かな漢字変換を決める Enter は、確定にしない
+    if (e.key === "Escape") { e.preventDefault(); close(); place(); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+  };
+  form.replaceChildren(box, el("div", { class: "row" }, el("button", { type: "submit" }, `${NAMES[item.layer]} ${item.no} 番を書き換える`), el("button", { type: "button", onclick: () => { close(); place(); } }, "やめる")));
+  form.setAttribute("aria-label", label(item));
+  Object.assign(form.style, { width: `${width}px`, left: `${frame.clientLeft + Math.max(0, Math.min(x - 11, wide - width))}px`, top: `${frame.clientTop + Math.max(0, y - 9)}px` });
+  form.hidden = false;
+  editing = { deck: state.deck.key, page, item, box, sent: 0 };
+  window.focus();
+  box.focus({ preventScroll: true });
+  box.select();
+}
+
 function items(p) {
-  const name = { text: "文字", figure: "図の文字", picture: "絵の中の文字" }, drawn = p.mode === "image";
+  const drawn = p.mode === "image";                                      // 絵の中の文字は、場所が分からないので、欄で書き換える
+  $("pictured").hidden = !drawn;
+  $("how").hidden = drawn;
   $("items-title").textContent = `${p.no} ページ目の文字`;
-  const rows = p.items.map((i) => {
-    const label = `${name[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`, id = `item-${i.layer}-${i.no}`;
+  const rows = (drawn ? p.items : []).map((i) => {
+    const id = `item-${i.layer}-${i.no}`;
     const box = el("textarea", { id, rows: i.lines.split("\n").length });
     box.value = i.lines;
-    return el("form", { "aria-label": label, onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to: box.value }, label: `${p.no} ページ目の${label}を書き換える` }); } },
-      el("label", { for: id }, label), box, el("button", { type: "submit" }, `${name[i.layer]} ${i.no} 番を書き換える${drawn ? "（絵を描き直す）" : ""}`));
+    return el("form", { "aria-label": label(i), onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) rewrite(p, i, box.value); } },
+      el("label", { for: id }, label(i)), box, el("button", { type: "submit" }, `${NAMES[i.layer]} ${i.no} 番を書き換える（絵を描き直す）`));
   });
-  $("items").replaceChildren(...(rows.length ? rows : [el("p", {}, drawn && p.words.length ? `型で書いた絵なので、ここでは書き換えられない。言葉で頼む。いまの文字: ${p.words.join(" / ")}` : "書き換えられる文字は無い")]));
+  $("items").replaceChildren(...(rows.length ? rows : [el("p", {}, p.words.length ? `型で書いた絵なので、ここでは書き換えられない。言葉で頼む。いまの文字: ${p.words.join(" / ")}` : "書き換えられる文字は無い")]));
 }
 
 function ideas(x) {
@@ -102,7 +189,7 @@ function draw() {
   if (d && d.wrong) failed = failed || `資料が読めない: ${d.wrong}`;
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
-  if (empty) { place(); return; }
+  if (empty) { close(); place(); return; }
   part("pages", { pages: d.pages.map(({ id, no, title, image, mode_name, errors }) => ({ id, no, title, image, mode_name, errors })), page: d.page }, pagesList);
   part("ideas", d.ideas, ideas);
   part("findings", { no: p.no, findings: p.findings, checked: p.checked }, findings);
@@ -115,6 +202,7 @@ function draw() {
   part("tastes", d.taste, (x) => $("tastes").replaceChildren(...s.tastes.map((t) => el("button", { type: "button", "aria-pressed": String(t.name === x), onclick: () => t.name !== x && send("op", { op: { do: "set", key: "taste", value: t.name }, label: `テイストを ${t.name} にする` }) }, `${t.name}（${t.title}）にする`))));
   part("brand", d.brand, (x) => { $("brand").value = x; });
   part("files", d.files, (x) => $("files").replaceChildren(...x.map((f) => el("li", {}, el("a", { href: f.url, target: "_blank", rel: "noopener" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`)))));
+  settle();
   place();
 }
 
@@ -127,6 +215,7 @@ async function watch() {
       if (!state) failed = "";
       if (failed.startsWith("画面のサーバに")) failed = "";
       const was = state && state.deck && state.deck.key;
+      if (!state || got.v !== state.v) note = "";
       state = got;
       draw();
       if (got.deck && got.deck.key !== was) scrollTo(0, 0);          // 新しい資料が開いたら、上から見せる
@@ -140,6 +229,10 @@ async function watch() {
 }
 
 const move = (by) => { const d = state.deck, i = d.pages.findIndex((p) => p.id === d.page) + by; if (d.pages[i]) send("page", { page: d.pages[i].id }); };
+$("editor").onsubmit = (e) => { e.preventDefault(); commit(); };
+// 画面のほかのボタンを押したら、書いていた分を決めてから、そのボタンを動かす。窓を行き来しただけでは決めない
+addEventListener("click", (e) => { if (editing && !editing.sent && e.target.closest("button") && !$("editor").contains(e.target)) commit(); }, true);
+frame.addEventListener("load", () => { if (editing && editing.sent) close(); });
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
 $("step").onclick = () => { const d = state.deck; send("page", { page: d.page, stop: d.stop < d.stops - 1 ? d.stop + 1 : 0, stops: d.stops }); };
@@ -153,7 +246,13 @@ $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { t
 $("new-form").onsubmit = async (e) => { e.preventDefault(); if (await send("new", { text: $("new-text").value, material: $("new-material").value })) { $("new-text").value = ""; $("new-material").value = ""; } };
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる
   const d = state && state.deck, m = e.data;
-  if (!d || e.source !== frame.contentWindow || !m || m.qs !== "move") return;
+  if (!d || e.source !== frame.contentWindow || !m) return;
+  if (m.qs === "press") {                                              // ほかを押したら、書いていた分は決める
+    if (editing && !editing.sent) commit(); else close();
+    if (!editing || editing.sent) pressed(m);
+    return;
+  }
+  if (m.qs !== "move") return;
   if (going && m.page !== going) return;                                // 開かせる前の場所の知らせ（読み込みの直後など）。利用者が送ったのではない
   going = 0;
   const p = d.pages[m.page - 1];

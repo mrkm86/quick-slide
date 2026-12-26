@@ -18,7 +18,11 @@
 
   <main>
     <section id="view" aria-label="いまのページ" hidden>
-      <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
+      <div id="stage">
+        <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
+        <form id="editor" hidden></form>
+      </div>
+      <p id="how">スライドの文字を押すと、その場で書き換えられる（Enter で決める・Shift+Enter で改行・Esc でやめる）。</p>
       <div class="row" role="group" aria-label="ページを送る">
         <button id="prev" type="button">前のページ</button>
         <strong id="where"></strong>
@@ -27,7 +31,7 @@
         <button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button>
       </div>
       <section aria-label="検査の結果"><h2>検査の結果</h2><ul id="findings"></ul></section>
-      <section aria-label="このページの文字"><h2 id="items-title">このページの文字</h2><div id="items"></div></section>
+      <section id="pictured" aria-label="このページの文字" hidden><h2 id="items-title">このページの文字</h2><div id="items"></div></section>
     </section>
 
     <section id="new" aria-label="新しい資料を作る">
