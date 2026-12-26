@@ -56,7 +56,7 @@ main > section > * + *, form > * + * { margin-top: 12px; }
 #pages .no:empty { display: block; height: 20px; background: linear-gradient(to top right, var(--ink) 45%, #fff 45% 55%, var(--ink) 55%); }
 #pages img, #pages .blank { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--bg); }
 #pages .blank { display: grid; place-items: center; font-size: 12px; color: var(--sub); }
-#page-menu { position: fixed; z-index: 5; right: auto; top: 0; min-width: 12em; }
+#page-menu { position: fixed; z-index: 7; right: auto; top: 0; min-width: 12em; }
 #pages li.off img, #pages li.off .blank { opacity: .3; }
 #pages li.off .thumb[aria-current] { background: var(--paper); border-width: 4px; }
 

@@ -148,7 +148,7 @@ class Desk:
             values = [0, *found.get(row["id"], {}).get("steps", [])]        # 段の値。検査の stop は値で、画面は何番目の画像かで持つ
             pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
                           "findings": [{"level": x["level"], "text": S.sentence(row["no"], x), "rect": x.get("rect"), "at": values.index(x["stop"]) if x.get("stop") in values else len(values) - 1} for x in f if x["level"] in ("error", "warn")],
-                          "steps": [_picture(s, f"{url}slides/steps/{s.name}") for s in steps] if len(steps) > 1 else [],
+                          "steps": [u for s in steps if (u := _picture(s, f"{url}slides/steps/{s.name}"))] if len(steps) > 1 else [],
                           "out": out or row["no"], "image": _picture(shot, f"{url}slides/{shot.name}") if out else ""})
         if self.page not in {p["id"] for p in pages}:
             self.page = pages[0]["id"]
@@ -470,7 +470,10 @@ class Desk:
 
 
 def _picture(f: Path, url: str) -> str:
-    return f"{url}?v={f.stat().st_mtime_ns}" if f.is_file() else ""
+    try:
+        return f"{url}?v={f.stat().st_mtime_ns}" if f.is_file() else ""
+    except OSError:                                      # 描き直しが、いま消した
+        return ""
 
 
 def _layer(ops: list[dict]) -> str:

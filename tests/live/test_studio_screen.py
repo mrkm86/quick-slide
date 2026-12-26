@@ -175,6 +175,13 @@ class StudioScreenTest(StudioCase):
             page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 700, "deviceScaleFactor": 1, "mobile": False})
             time.sleep(0.3)
             self.assertEqual(page.eval("[document.documentElement.scrollWidth, [...document.querySelectorAll('#pages li')].every((l) => l.scrollWidth <= l.clientWidth)]"), [width, True])
+        by.press("ページの一覧")                                      # 390px で一覧を出しても、右クリックのメニューは一覧の手前に出る
+        time.sleep(0.3)
+        x, y = self.middle(page, "#pages li:nth-child(2) img")
+        self.mouse(page, "mousePressed", x, y, button="right")
+        self.mouse(page, "mouseReleased", x, y, button="right")
+        page.until("!document.getElementById('page-menu').hidden", what="狭い幅の右クリック")
+        self.assertTrue(page.eval("(() => { const r = document.getElementById('page-hide').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2).closest('#page-menu') !== null; })()"), "メニューが一覧の後ろに隠れている")
         page.raise_if_broken()
 
     def test_scroll_follows_and_keeps_the_place(self) -> None:
