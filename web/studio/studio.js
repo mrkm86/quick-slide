@@ -9,7 +9,7 @@ const RECENT = 10, PER = 24;                                       // トップ�
 const address = (key) => `/slides/${key.split("/").map(encodeURIComponent).join("/")}`;
 let asked = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0);
 const query = new URLSearchParams(location.search);
-let find = query.get("q") || "", skip = Number(query.get("offset")) || 0, typing = 0;
+let find = query.get("q") || "", skip = Number(query.get("offset")) || 0, typing = 0, withArchived = query.get("archived") === "1";
 let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
 let peek = null, peekKey = "";                                                                // 隠したページを見ている間の id（サーバの「いまのページ」は、出るページのまま）
@@ -256,20 +256,64 @@ function peeking() {
 }
 
 const day = (sec) => new Date(sec * 1000).toLocaleDateString("sv-SE");           // 2026-01-31 の形
-function cards(rows) {
-  $("decks").replaceChildren(...rows.map((k) => el("li", {}, el("a", { href: address(k.key) },
-    k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : el("span", { class: "blank" }, "絵はまだ無い"),
-    el("b", {}, k.title), el("span", {}, `${day(k.updated)}・${k.pages} ページ`)))));
+const cardItem = (text, run) => el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: (e) => { const box = e.target.closest("li"); openMenu(box, false); box.querySelector(".more").focus(); run(); } }, text);
+const onCard = (k, what, value) => send("card", { do: what, deck: k.key, value });
+
+/** カードの右上の ⋮。開いた中身は、そのカードの中に持つ。 */
+function cardMenu(k) {
+  return [
+    el("button", { type: "button", class: "more", "aria-label": `「${k.title}」の操作`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { const box = e.target.closest("li"); openMenu(box, box.querySelector(".menu").hidden); } }, "⋮"),
+    el("div", { class: "menu", role: "menu", "aria-label": `「${k.title}」の操作`, hidden: true },
+      cardItem("題名の変更", () => retitle(k)),
+      k.alone ? null : cardItem("複製", async () => { const got = await onCard(k, "copy"); if (got) location.assign(address(got.key)); }),
+      cardItem(k.pinned ? "ピン留めを解除" : "ピン留め", () => onCard(k, "pin", !k.pinned)),
+      cardItem(k.archived ? "アーカイブから戻す" : "アーカイブ", () => onCard(k, "archive", !k.archived)),
+      k.alone ? null : cardItem("削除", () => remove(k)))];
 }
 
-/** 一覧。トップは新しい順の 10 件、すべての資料は題名・名前で絞って 24 件ずつ。 */
+function setMenu(box, open) {
+  box.querySelector(".menu").hidden = !open;
+  box.querySelector(".more").setAttribute("aria-expanded", String(open));
+}
+/** 開くのは 1 枚だけ。box が null なら全部閉じる。 */
+function openMenu(box, open) {
+  for (const x of document.querySelectorAll(".decks li")) setMenu(x, open && x === box);
+  if (open) box.querySelector('[role="menuitem"]').focus();
+}
+
+/** 確かめの窓を開き、「決める」で閉じたときだけ then を呼ぶ。 */
+function confirmIn(dialog, then) {
+  dialog.returnValue = "";
+  dialog.onclose = () => { if (dialog.returnValue === "ok") then(); };
+  dialog.showModal();
+}
+function retitle(k) {
+  $("rename-to").value = k.title;
+  confirmIn($("rename"), () => onCard(k, "rename", $("rename-to").value));
+  $("rename-to").select();
+}
+function remove(k) {
+  $("remove-title").textContent = `「${k.title}」`;
+  confirmIn($("remove"), () => onCard(k, "trash"));
+}
+
+function cards(list, rows) {
+  list.replaceChildren(...rows.map((k) => el("li", {}, el("a", { href: address(k.key) },
+    k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : el("span", { class: "blank" }, "絵はまだ無い"),
+    el("b", {}, k.title), el("span", {}, `${day(k.updated)}・${k.pages} ページ${k.archived ? "・アーカイブ" : ""}`)), ...cardMenu(k))));
+}
+
+/** 一覧。トップはピン留めと、ほかの新しい順の 10 件。すべての資料は題名・名前で絞って 24 件ずつ。 */
 function list() {
   const all = state.decks, word = find.trim().toLowerCase();
-  const hit = ALL && word ? all.filter((k) => `${k.title}\n${k.key}`.toLowerCase().includes(word)) : all;
+  const live = all.filter((k) => !k.archived || (ALL && withArchived)), pins = ALL ? [] : live.filter((k) => k.pinned);
+  const hit = ALL ? live.filter((k) => !word || `${k.title}\n${k.key}`.toLowerCase().includes(word)) : live.filter((k) => !k.pinned);
   skip = Math.max(0, Math.min(skip, Math.floor((hit.length - 1) / PER) * PER));
   const rows = hit.slice(ALL ? skip : 0, ALL ? skip + PER : RECENT);
-  part("decks", rows, cards);
-  $("none").hidden = rows.length > 0;
+  part("pins", pins, (x) => cards($("pins"), x));
+  $("pinned").hidden = !pins.length;
+  part("decks", rows, (x) => cards($("decks"), x));
+  $("none").hidden = rows.length > 0 || pins.length > 0 || (!ALL && all.length > 0);
   $("none").textContent = all.length ? "条件に合う資料は無い。" : "会話で「資料を作って」と頼む。";
   $("all").hidden = ALL || !all.length;
   $("tools-all").hidden = !ALL;
@@ -282,7 +326,7 @@ function list() {
 
 /** 絞り込みと位置は URL に残す（開き直しても同じ一覧になる）。 */
 function relist() {
-  const p = new URLSearchParams({ ...(find && { q: find }), ...(skip && { offset: skip }) }).toString();
+  const p = new URLSearchParams({ ...(find && { q: find }), ...(withArchived && { archived: 1 }), ...(skip && { offset: skip }) }).toString();
   history.replaceState(null, "", `/slides${p ? `?${p}` : ""}`);
   if (state) list();
 }
@@ -519,6 +563,18 @@ $("fill").onclick = () => send("fill");
 $("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) give(f.dataset.format); };
 $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { text: $("ask-text").value })) $("ask-text").value = ""; };
 $("search").value = find;
+$("with-archived").setAttribute("aria-pressed", String(withArchived));
+$("with-archived").onclick = () => { withArchived = !withArchived; $("with-archived").setAttribute("aria-pressed", String(withArchived)); skip = 0; relist(); };
+for (const d of [$("rename"), $("remove")]) d.querySelector('button[type="button"]').onclick = () => d.close();
+$("home").addEventListener("keydown", (e) => {                      // ⋮ の中は矢印で選び、Esc で閉じる
+  const box = e.target.closest(".decks li"), list = box?.querySelector(".menu");
+  if (!list || list.hidden) return;
+  const all = [...list.querySelectorAll('[role="menuitem"]')], by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (by) { e.preventDefault(); all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus(); }
+  else if (e.key === "Escape") { e.preventDefault(); openMenu(box, false); box.querySelector(".more").focus(); }
+});
+$("home").addEventListener("focusout", (e) => { const box = e.target.closest(".decks li"); if (box && e.relatedTarget && !box.contains(e.relatedTarget)) setMenu(box, false); });
+addEventListener("click", (e) => { if (!e.target.closest(".decks li > .more, .decks .menu")) openMenu(null, false); });
 $("search").oninput = () => { clearTimeout(typing); typing = setTimeout(() => { find = $("search").value; skip = 0; relist(); }, 250); };
 $("before").onclick = () => { skip -= PER; relist(); };
 $("after").onclick = () => { skip += PER; relist(); };

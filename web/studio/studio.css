@@ -115,17 +115,28 @@ details > * + * { margin-top: 12px; }
 .hero-trail { fill: none; stroke: #c98a00; stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
 @media (max-width: 899px) { #hero { min-height: 264px; padding: 24px; grid-template-columns: 1.1fr 1fr; } #hero h1 { font-size: 36px; } }
 @media (max-width: 599px) { #hero { grid-template-columns: minmax(0, 1fr); padding: 24px 24px 8px; } .hero-art { width: 100%; max-width: 344px; justify-self: center; } #hero h1 { font-size: 32px; } }
-#decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
-#decks a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-#decks a:hover { border-color: var(--ink); }
-#decks img, #decks .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: var(--bg); }
-#decks .blank { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
-#decks a > span:last-child { font-size: 13px; color: var(--sub); }
+.decks li { position: relative; }
+.decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.decks a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.decks a:hover { border-color: var(--ink); }
+.decks img, .decks .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: var(--bg); }
+.decks .blank { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
+.decks a > span:last-child { font-size: 13px; color: var(--sub); }
 #tools-all p, #none { margin: 8px 0 0; }
 #tools-all p { font-size: 13px; color: var(--sub); }
 #all { margin: 0; text-align: right; font-weight: 600; }
 #all a { color: var(--key); }
 #paging { display: flex; gap: 12px; justify-content: center; align-items: center; }
+.decks .more { position: absolute; top: 14px; right: 14px; min-height: 36px; min-width: 40px; padding: 0; border-color: var(--line); font-size: 22px; line-height: 1; }
+.decks .menu { top: 54px; right: 14px; min-width: 12em; }
+#pinned h2 { margin: 0 0 8px; }
+#pins { margin-bottom: 20px; }
+#tools-all button { margin-top: 8px; min-height: 40px; }
+dialog { width: min(32em, calc(100vw - 24px)); padding: 20px; border: 2px solid var(--ink); border-radius: 8px; color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog form > * + * { margin-top: 12px; }
+dialog .row { justify-content: flex-end; }
+#remove-yes { background: var(--bad); border-color: var(--bad); }
 #told li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #told .ng { color: var(--bad); }
 #told b { display: block; font-size: 13px; color: var(--sub); }

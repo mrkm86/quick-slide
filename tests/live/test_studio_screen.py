@@ -386,7 +386,7 @@ class StudioScreenTest(StudioCase):
         page, by = self.screen(self.desk(), "")
         count = "document.querySelectorAll('#decks li').length"
         page.until(f"{count} === 10", what="トップは 10 件")
-        self.assertEqual([n for r, n, _ in by.nodes() if r in ("textbox", "searchbox", "button")], [], "トップには一覧とリンクだけ")
+        self.assertEqual([n for r, n, _ in by.nodes() if r in ("textbox", "searchbox") or (r == "button" and not n.endswith("の操作"))], [], "トップに、作る欄や検索は無い")
         self.assertTrue(page.eval("document.querySelector('header').hidden"))
         by._on("link", "すべての資料", "function () { this.click(); }")
         page.until(f"location.pathname === '/slides' && typeof state === 'object' && !!state && {count} === 24", what="全件の 1 ページ目")
@@ -396,6 +396,55 @@ class StudioScreenTest(StudioCase):
         page.until(f"{count} === 1 && new URLSearchParams(location.search).get('q') === '資料 07'", what="題名で絞る")
         by._on("searchbox", "検索", "function () { this.value = 'deck-1'; this.dispatchEvent(new Event('input')); }")
         page.until(f"{count} === 10", what="名前で絞る")
+        page.raise_if_broken()
+
+    def test_card_menu(self) -> None:
+        """⋮ から、ピン留め・題名の変更・アーカイブ・削除・複製。複製は、描いた絵を引き継いで開く。"""
+        for i in range(12):
+            make(self.work, f"deck-{i:02d}", title=f"資料 {i:02d}")
+        page, by = self.screen(self.desk(), "")
+        names = "[...document.querySelectorAll('%s b')].map((x) => x.textContent)"
+        page.until("document.querySelectorAll('#decks li').length === 10", what="10 件")
+
+        def pick(title: str, item: str) -> None:
+            by.press(f"「{title}」の操作")
+            by.choose(item)
+        pick("資料 11", "ピン留め")
+        page.until(f"{names % '#pins'}.join() === '資料 11' && !{names % '#decks'}.includes('資料 11') && document.querySelectorAll('#decks li').length === 10", what="ピン留めは上に")
+        pick("資料 10", "題名の変更")
+        by.write("資料の題名", "客先 A への提案")
+        by.press("変更する")
+        page.until(f"{names % '#decks'}[0] === '客先 A への提案'", what="題名")
+        pick("資料 09", "削除")
+        by.press("やめる")
+        page.until("!document.getElementById('remove').open")
+        self.assertTrue((self.work / "deck-09").is_dir())
+        pick("資料 09", "削除")
+        self.assertIn("資料 09", page.eval("document.getElementById('remove').textContent"))
+        by.press("削除する")
+        page.until(f"!{names % '#decks'}.includes('資料 09')", what="削除")
+        self.assertFalse((self.work / "deck-09").exists())
+        pick("資料 08", "アーカイブ")
+        page.until(f"!{names % '#decks'}.includes('資料 08')", what="アーカイブ")
+        by.press("「資料 07」の操作")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "題名の変更")
+        self.key(page, "ArrowDown")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "複製")
+        self.key(page, "Escape")
+        self.assertTrue(page.eval("document.activeElement.className === 'more' && [...document.querySelectorAll('.decks .menu')].every((x) => x.hidden)"))
+        page.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        by.press("「資料 11」の操作")
+        self.assertEqual(page.eval("[document.documentElement.scrollWidth, (() => { const r = document.querySelector('.decks .menu:not([hidden])').getBoundingClientRect(); return r.left >= 0 && r.right <= 390; })()]"), [390, True])
+        pick_all = "function () { this.click(); }"
+        by._on("link", "すべての資料", pick_all)
+        page.until("location.pathname === '/slides' && typeof state === 'object' && !!state && document.querySelectorAll('#decks li').length === 10", what="アーカイブは出さない")
+        by.press("アーカイブした物も見る")
+        page.until("document.querySelectorAll('#decks li').length === 11", what="アーカイブも")
+        pick("資料 08", "アーカイブから戻す")
+        page.until("state.decks.every((k) => !k.archived)", what="戻す")
+        pick("資料 07", "複製")
+        page.until("location.pathname.startsWith('/slides/2') && typeof state === 'object' && !!state && !!state.deck && !state.busy && state.deck.pages.every((p) => p.checked)", seconds=90, what="複製を開く")
+        self.assertEqual(page.eval("document.getElementById('title').textContent"), "資料 07（コピー）")
         page.raise_if_broken()
 
     def test_empty_top_says_how(self) -> None:
