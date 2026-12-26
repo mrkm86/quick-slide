@@ -106,7 +106,7 @@ def write_page(ask, pl: dict, no: int, text: str, material: str, known: set[str]
 
 
 def blank(title: str) -> str:
-    return f'<section data-title-ok>\n  <h2>{title.replace("&", "&amp;").replace("<", "&lt;")}</h2>\n  <p>このページは、まだ書けていない。</p>\n</section>\n'
+    return f'<section>\n  <h2>{title.replace("&", "&amp;").replace("<", "&lt;")}</h2>\n  <p>このページは、まだ書けていない。</p>\n</section>\n'
 
 
 def make(work: Path, ask, build: Callable[[Path], dict], tell: Callable[..., None], text: str, given: str) -> tuple[Path, dict, list[str]]:

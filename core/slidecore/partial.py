@@ -66,7 +66,7 @@ def plan(out: Path, now: dict, wanted: list[int]) -> tuple[list[int] | None, dic
 
 
 def merge(rep: dict, before: dict, only: list[int]) -> dict:
-    """描かなかったページの結果を、前の回から引き継ぐ。並びの警告（同じ組み方の連続）は、描いたページでは見ていない。"""
+    """描かなかったページの結果を、前の回から引き継ぐ。"""
     rep["pages"] = [p if i in only else {**before["pages"][i], "talk": p["talk"], "no": p["no"]} for i, p in enumerate(rep["pages"])]
     every = rep["doc"] + [f for p in rep["pages"] for f in p["findings"]]
     rep["errors"], rep["warnings"] = (sum(f["level"] == lv for f in every) for lv in ("error", "warn"))

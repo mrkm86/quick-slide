@@ -106,7 +106,7 @@ def section(page, raw) -> tuple[str, list[str]]:
     spec = spec_of(page, raw)
     words = words_of(spec)
     order = spec.get("_visual") or "・".join(words) or page.title
-    return (f'<section data-drawn{"" if S.TYPES[spec["type"]][1] and page.no > 1 else " data-chrome=none"}>'
+    return (f'<section{"" if S.TYPES[spec["type"]][1] and page.no > 1 else " data-chrome=none"}>'
             f'<img data-gen="{html.escape(order, quote=True)}" data-slot="{SLOT}" data-gen-role="background" data-aspect="16:9" '
             f'alt="{html.escape(" ／ ".join(words) or page.title, quote=True)}"></section>'), words
 

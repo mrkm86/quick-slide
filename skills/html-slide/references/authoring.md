@@ -63,13 +63,10 @@
 | 属性 | 意味 |
 |---|---|
 | `data-step="1"` | クリックで順に出す（小さい番号から。PDF・画像は全部出た形）。消える・強める・飛ぶ・線でつなぐは [motion-slide の書き方](../../motion-slide/references/authoring.md) |
-| `data-role="cover"`（`section`・`quote`・`closing`・`agenda`） | `<section>` に付ける。見出しが主張の文でなくてもよいページ |
-| `data-title-ok` | `<section>` に付ける。見出しの警告を外す |
 | `data-chrome="none"` | `<section>` に付ける。フッタ・ページ番号・ロゴを載せない |
 | `data-note`（または `<small>`・`<figcaption>`） | 注記・出典。小さい字の下限になる |
 | `data-overlap-ok` | わざと重ねた所。重なりの検査だけを外す（読みにくさの検査は残る） |
 | `data-bleed-ok` | わざと端に置いた字。安全な余白の検査を外す |
-| `data-ordered` | 01・02・03 に順番の意味があるとき |
 | `data-gen="…"` ほか | 挿絵の枠（[images.md](../../../core/references/images.md)） |
 
 使えないもの: `<script>`・`on…` 属性・`<iframe>`・外の URL の画像や字体。画像は `assets/` に置き、`<img src="assets/photo.jpg" alt="…">` と書く。

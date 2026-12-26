@@ -3,7 +3,7 @@
 job:    {title, root, taste: {css, dir, never_flood}, faces: [{family, weight, file, data}], limits, chrome: {footer, page_numbers, watermark, logo},
          pages: [{id, title, html, broken, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf},
         only: [描いて測るページの番目（0 から）] か null（全部）}
-result: {pages: [{id, findings, literals, cells, heads, chars, role, title_ok}], doc: [findings], slots, fonts, outputs, chrome}
+result: {pages: [{id, findings, literals, chars, steps, said}], doc: [findings], slots, fonts, outputs, chrome}
 """
 from __future__ import annotations
 

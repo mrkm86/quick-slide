@@ -6,8 +6,7 @@
 //   measure(L)            今出ているページ（.qs-page.qs-on）の DOM を測る。座標はどれも舞台（1920×1080）の px。文字は字面（インク）の枠で見る
 //   pixels({a, b, …})     描いた画素で確かめる。a = 普通の画面、b = 文字だけを消した画面（PNG などの data URI）
 //   judge(m, px)          測った値から、指摘の並びを作る
-//   whole(pages)          資料全体を見ないと分からない警告を、ページの findings に足す
-//   run()                 上の 4 つを、開いた画面の上で全ページに流す。画面の写しは、ページ自身を SVG に入れて作る（snap）
+//   run()                 上の 3 つを、開いた画面の上で全ページに流す。画面の写しは、ページ自身を SVG に入れて作る（snap）
 //   show() / hide()       結果を画面に重ねる / しまう
 (function () {
 "use strict";
@@ -35,11 +34,11 @@ function fitWindow() {
 }
 
 // --- 測る ---------------------------------------------------------------------------------------
-/** 要素の番号。同じ見た目の名前（label）の別の要素を、段をまたいで見分ける。結果には残さない（whole が外す）。 */
+/** 要素の番号。同じ見た目の名前（label）の別の要素を、段をまたいで見分ける。結果には残さない。 */
 const refs = new WeakMap();
 let lastRef = 0;
 function ref(el) { if (!refs.has(el)) refs.set(el, ++lastRef); return refs.get(el); }
-/** last=false は途中の段。文字の読みやすさ・重なり・はみ出しだけを見て、並びの警告は最後の段に任せる。 */
+/** last=false は途中の段。文字の読みやすさ・重なり・はみ出しだけを見て、字の多さは最後の段に任せる。 */
 function measure(L, last = true) {
   const page = document.querySelector(".qs-page.qs-on");
   const section = page.querySelector(":scope > section");
@@ -340,42 +339,8 @@ function measure(L, last = true) {
 
   if (last) for (const q of window.QSMotion?.problems(page) || []) add(q.level, "motion", q.el, q.detail.replace(`#${section.id.slice(2)}--`, "#"), q.fix, null);
 
-  // --- 並びの警告（禁止ではない。書き手が直すかを決める） ---
-  const painted = (e) => { const s = st(e); const sides = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== "none" && alpha(s[`border${k}Color`]) > 0.05); return alpha(s.backgroundColor) > 0.05 || sides.length === 4 || s.boxShadow !== "none" || (s.backgroundImage !== "none" && s.backgroundImage); };
-  const htmlEls = [...section.querySelectorAll("*")].filter((e) => !isSvg(e) && !(e instanceof SVGSVGElement) && visible(e));
-  const words = (e) => (e.textContent || "").replace(/\s+/g, "").length;
-  const cards = new Set();
-  for (const parent of [section, ...htmlEls]) {
-    if (/^(table|tbody|thead|tr)$/.test(parent.localName)) continue;
-    const kids = [...parent.children].filter((e) => htmlEls.includes(e) && !/^(td|th|tr)$/.test(e.localName));
-    if (kids.length < 3) continue;
-    const box = kids.filter((e) => painted(e) && words(e) >= 4).map((e) => ({ e, r: e.getBoundingClientRect() }));
-    const row = box.filter((b) => Math.abs(b.r.top - box[0].r.top) < 6 && Math.abs(b.r.width - box[0].r.width) < box[0].r.width * 0.05 && Math.abs(b.r.height - box[0].r.height) < box[0].r.height * 0.05);
-    if (row.length >= 3) { row.forEach((b) => cards.add(b.e)); add("warn", "same-boxes", parent, `同じ形の箱が ${row.length} つ横に並んでいる`, "主役を 1 つ決めて大きさに差を付けるか、箱を外して罫と余白で区切る。中身の関係（量・順・対比）を図で見せられないかも考える", rectOf(parent)); }
-    const icon = kids.filter((e) => { const p1 = e.querySelector("svg,img"); if (!p1) return false; const r = p1.getBoundingClientRect(); return r.width > 0 && r.width <= 140 && r.height <= 140 && words(e) >= 6 && words(e) <= 90 && e.children.length >= 2; });
-    if (icon.length >= 3) add("warn", "icon-cards", parent, `アイコン＋見出し＋短文のくり返しが ${icon.length} つある`, "アイコンを外し、中身に合わせた図解か、罫だけの表にする", rectOf(parent));
-  }
-  function rectOf(e) { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }
-  const pbox = htmlEls.filter((e) => painted(e) && words(e) >= 4 && !/^(td|th|tr|table|mark|span|b|em|strong|a|code)$/.test(e.localName));
-  const nested = pbox.filter((e) => { const r = e.getBoundingClientRect(); const o = pbox.find((x) => x !== e && x.contains(e)); if (!o) return false; const q = o.getBoundingClientRect(); return q.width * q.height < 1920 * 1080 * 0.85 && r.width * r.height > q.width * q.height * 0.12; });
-  if (nested.length) add("warn", "nested-boxes", nested[0], `箱の中に箱がある（${nested.length} か所）`, "内側の箱を外し、余白か罫で分ける", rectOf(nested[0]));
-  const lined = htmlEls.filter((e) => { const s = st(e), w = ["Top", "Right", "Bottom", "Left"].map((k) => (s[`border${k}Style`] === "none" ? 0 : parseFloat(s[`border${k}Width`]))); const big = w.filter((v) => v >= 3); return big.length === 1 && Math.max(w[1], w[3]) >= 3 && w.every((v) => v === big[0] || v <= 1) && parseFloat(s.borderTopLeftRadius) + parseFloat(s.borderBottomRightRadius) + parseFloat(s.borderTopRightRadius) > 0 && words(e) >= 4; });
-  if (lined.length) add("warn", "side-line-box", lined[0], `片側だけに色の線を引いた角丸の箱がある（${lined.length} か所）`, "線か箱のどちらかだけにする。強調は字の大きさと余白で付ける", rectOf(lined[0]));
-  const nums = own.filter((r) => /^0[1-9]$/.test(r.text) && !r.el.closest("ol,[data-ordered]")).map((r) => r.text);
-  if (["01", "02", "03"].every((k) => nums.includes(k))) add("warn", "numbering", own.find((r) => r.text === "01").el, "01・02・03 の番号が付いている", "順番に意味があるなら <ol> か data-ordered を付ける。無ければ番号を外す", null);
-  const emoji = own.filter((r) => r.chars.some((c) => c[9]));
-  if (emoji.length) add("warn", "emoji", emoji[0].el, "絵文字を使っている", "外すか、SVG の線画にする", emoji[0].box);
   const total = own.reduce((n, r) => n + r.text.replace(/\s/g, "").length, 0);
   if (total > L.max_chars) add("warn", "too-much-text", section, `文字が ${total} 字ある（目安は ${L.max_chars} 字まで）`, "言い切れる所を削るか、ページを分ける", null, { chars: total, max: L.max_chars });
-
-  // 組み方の似かた（隣のページと比べる材料）: 12×8 のマスに、文字と図がどれだけ載っているか
-  const cells = new Array(96).fill(0);
-  const put = ([x, y, w, h], v) => { for (let r = Math.max(0, Math.floor(y / 135)); r < 8 && r * 135 < y + h; r++) for (let c = Math.max(0, Math.floor(x / 160)); c < 12 && c * 160 < x + w; c++) cells[r * 12 + c] |= v; };
-  own.forEach((r) => put(r.box, r.fs >= 48 ? 2 : 1));
-  shapes.forEach((q) => { if (q.box[2] * q.box[3] < 1920 * 1080 * 0.8) put(q.box, 4); });
-  images.forEach((q) => put(q.rect, 8));
-  htmlEls.filter(painted).map(rectOf).forEach((b) => { if (b[2] >= 60 && b[3] >= 60 && b[2] * b[3] < 1920 * 1080 * 0.8) put(b, 4); });
-  const heads = [...section.querySelectorAll("h1,h2")].filter(visible).map((e) => e.textContent.replace(/\s+/g, "").trim()).filter(Boolean);
 
   // 画面の文字（検品用の写し）。段落やラベルごとに、出てくる順
   function blockTexts() {
@@ -387,7 +352,7 @@ function measure(L, last = true) {
   // 実際に使った字体（代わりの字体になったかは CDP で見る）
   runs.forEach((r, i) => r.el.setAttribute("data-qs-run", String(i)));
   return {
-    findings, crossings, images, cells, heads, chars: total, role: section.getAttribute("data-role") || "", titleOk: section.hasAttribute("data-title-ok"), drawn: section.hasAttribute("data-drawn"),
+    findings, crossings, images, chars: total,
     said: blockTexts(),
     steps: window.QSMotion ? QSMotion.stops(page).slice(1) : [],
     runs: runs.map((r) => ({ label: label(r.el), ref: ref(r.el), text: r.text.slice(0, 40), chars: r.chars.filter((c) => !c[9]).map((c) => c.slice(0, 4).map((v) => +v.toFixed(1))), box: r.box, fs: r.fs, bold: r.bold, pure: r.pure, dim: r.dim, fill: r.fill, chrome: r.chrome, family: r.family, weight: r.weight, svg: r.svg })),
@@ -526,28 +491,6 @@ function stages(last, early) {
   return out;
 }
 
-// --- 資料全体 ---------------------------------------------------------------------------------
-const FREE = new Set(["cover", "section", "quote", "closing", "agenda"]);
-/** 見出しが主張の文になっているか（機械で分かる範囲。迷うものは主張とみなす）。 */
-function claims(title) {
-  const t = title.replace(/\s+/g, "").replace(/[。．.!！?？」』）)]+$/, "");
-  if (!t) return true;
-  if (/(について|とは|概要|背景|目次|まとめ|はじめに|課題|現状|目的|結果|結論|提案|効果|計画|スケジュール|体制|今後)$/.test(t) && !/[はがをもに]/.test(t.slice(0, -2))) return false;
-  if (/[ぁ-ん]$/.test(t)) return true;             // 言い切り・動詞で終わる
-  return /[はがをもへにで]/.test(t);               // 体言で終わっても、助詞があれば文とみなす
-}
-/** pages: [{title, role, title_ok, drawn, cells, findings}]。1 枚絵のページは、中の組み方が見えないので並びに数えない */
-function whole(pages) {
-  const warn = (p, rule, target, detail, fix) => p.findings.push({ level: "warn", rule, target, detail, fix, rect: null, px: null });
-  const like = (a, b) => { let same = 0, n = 0; (a || []).forEach((v, i) => { const w = (b || [])[i]; if (v || w) { n++; if (v === w) same++; } }); return n ? same / n : 0; };
-  pages.forEach((p, i) => {
-    if (p.title && i > 0 && !FREE.has(p.role) && !p.title_ok && !claims(p.title)) warn(p, "title-not-claim", p.title, `見出し「${p.title}」が主張の文になっていない`, "「何がどうだ」と言い切る 1 文にする（章扉などなら section に data-role=\"section\"）");
-    p.findings.forEach((f) => { delete f.ref; });
-    if (i > 1 && ![p, pages[i - 1], pages[i - 2]].some((q) => q.drawn) && like(p.cells, pages[i - 1].cells) >= 0.8 && like(pages[i - 1].cells, pages[i - 2].cells) >= 0.8) warn(p, "same-layout", "", "同じ組み方のページが 3 枚続いている", "中身に合わせて、見せ方（図・数字・絵・文）を変える");
-  });
-  return pages;
-}
-
 // --- 開いた画面の上で ---------------------------------------------------------------------------
 /** 今出ているページを画素にする。文書の <style> と一緒に SVG へ入れ、画像として描く（data: だけなので外へ出ない）。 */
 function snap() {
@@ -638,10 +581,9 @@ async function run() {
       const early = [], stops = window.QSMotion?.stops(p) || [];
       for (let k = 0; k < stops.length - 1; k++) early.push({ stop: stops[k], findings: (await look(k, false)).found });
       const { m, found } = await look(null, true);
-      Object.assign(row, { findings: [...found, ...stages(found, early)], cells: m.cells, role: m.role, title_ok: m.titleOk, drawn: m.drawn });
+      Object.assign(row, { findings: [...found, ...stages(found, early)] });
       p.querySelectorAll("[data-qs-run],[data-qs-cliptext],[data-qs-outline]").forEach((e) => ["data-qs-run", "data-qs-cliptext", "data-qs-outline"].forEach((k) => e.removeAttribute(k)));
     }
-    whole(pages);
   } finally {
     all.forEach((p) => p.classList.remove("qs-on"));
     void stage.offsetWidth;                                         // いったん全部しまうと、CSS の動きは作り直される。時刻と止め方は下で戻す
@@ -664,7 +606,7 @@ async function run() {
     document.dispatchEvent(new CustomEvent("qs:checking", { detail: false }));
   }
   const rank = { error: 0, warn: 1, info: 2 }, n = (lv) => pages.reduce((s, p) => s + p.findings.filter((f) => f.level === lv).length, 0);
-  pages.forEach((p) => { delete p.cells; p.findings.sort((a, b) => rank[a.level] - rank[b.level]); });
+  pages.forEach((p) => { p.findings.forEach((f) => { delete f.ref; }); p.findings.sort((a, b) => rank[a.level] - rank[b.level]); });
   return { errors: n("error"), warnings: n("warn"), pages, notes };
 }
 
@@ -735,7 +677,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
   return rep;
 }
 
-window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, stages, claims, whole, snap, run, text, show, hide };
+window.QSCheck = { LIMITS, measure, hideText, restoreText, pixels, grounds, judge, stages, snap, run, text, show, hide };
 if (typeof document !== "undefined" && document.getElementById("qs-stage")) {
   addEventListener("keydown", (e) => { if (e.shiftKey && e.key === "C" && !e.ctrlKey && !e.metaKey && !e.altKey) { if (panel) hide(); else show(); } });
   if (new URLSearchParams(location.search).has("check") || location.hash === "#check") addEventListener("load", () => show(new URLSearchParams(location.search).get("check") === "marks"));
