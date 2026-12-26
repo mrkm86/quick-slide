@@ -20,6 +20,7 @@ Windows で孫ごと止めるのに Job Object を使うのは、`codex.cmd` の
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
@@ -124,6 +125,21 @@ def replace(src: "str | os.PathLike[str]", dst: "str | os.PathLike[str]") -> Non
         except PermissionError:
             time.sleep(wait)
     os.replace(src, dst)
+
+
+def unlink(path: "str | os.PathLike[str]") -> None:
+    """あれば消す。Windows では、読まれている最中のファイルは消せない（WinError 32）ので、`replace` と同じだけ待って試し直す。
+    画面は、描き直しの間も前の検査の結果を読んでいる。"""
+    for wait in (_REPLACE_WAITS if WINDOWS else ()):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(wait)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
 
 
 # --- 台本のパスが URL か ----------------------------------------------------------------------

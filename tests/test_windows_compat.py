@@ -375,3 +375,25 @@ class ReplaceTests(unittest.TestCase):
                     mock.patch.object(OS.os, "replace", flaky):
                 OS.replace(src, dst)
             self.assertEqual((len(calls), dst.read_text(encoding="utf-8")), (3, "new"))
+
+    def test_unlink_retries_when_windows_refuses(self) -> None:
+        from unittest import mock
+
+        from quick_slide import oscompat as OS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "a"
+            f.write_text("x", encoding="utf-8")
+            real, calls = os.unlink, []
+
+            def flaky(a):
+                calls.append(1)
+                if len(calls) < 3:
+                    raise PermissionError(13, "別のプロセスが使っている")
+                real(a)
+
+            with mock.patch.object(OS, "WINDOWS", True), mock.patch.object(OS, "_REPLACE_WAITS", (0, 0, 0, 0)), \
+                    mock.patch.object(OS.os, "unlink", flaky):
+                OS.unlink(f)
+                OS.unlink(f)                                 # 無ければ、何もしない
+            self.assertFalse(f.exists())

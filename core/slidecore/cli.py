@@ -112,7 +112,7 @@ def clean(out: Path, keep=()) -> None:
     """前の回の出力を消す（作れなかったものが、前の回のまま残って成功に見えないように）。keep は残す名前。"""
     for n in MADE:
         if n not in keep:
-            (out / n).unlink(missing_ok=True)
+            OS.unlink(out / n)
     for p in out.glob("thumbs-[0-9][0-9].png"):
         p.unlink()
     OUT.prune_pages(out / "slides", 0)
