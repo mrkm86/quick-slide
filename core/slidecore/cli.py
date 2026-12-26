@@ -417,7 +417,7 @@ def cmd_new(a) -> int:
            **({"player": {"notes": True, "sound": True}} if kind == "motion" else {}), "pages": [first]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"雛形を作った: {root}（テイスト {taste.name}）")
-    print(taste.dir / "taste.md")
+    print(f"書く前に読む（テイストの説明）: {taste.dir / 'taste.md'}")
     return 0
 
 
