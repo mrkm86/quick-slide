@@ -20,7 +20,7 @@ description: 自由な HTML と SVG で、図解の資料を 1 ページずつ�
 | したいこと | 入口 |
 |---|---|
 | 文書とテイスト・見本の在りかを絶対パスで出す | `where` |
-| 資料のフォルダの雛形を作る | `new <フォルダ> --title "…" [--taste quiet\|pitch\|paper] [--brand "#1c4fd6"]` |
+| 資料のフォルダの雛形を作る（表紙つき。要らなければ `pages/01-cover.html` を消し、`deck.json` の `pages` からも外す） | `new <フォルダ> --title "…" [--taste quiet\|pitch\|paper] [--brand "#1c4fd6"]` |
 | 検査だけ | `check <資料> --out <フォルダ>` |
 | 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx] [--no-fill]` |
 | 全ページを並べて、メモと検査の結果を見る | `review <資料>` |
