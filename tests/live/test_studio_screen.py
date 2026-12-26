@@ -105,7 +105,15 @@ class StudioScreenTest(StudioCase):
                 break
             time.sleep(0.2)
         self.assertTrue(at, f"枠に {selector} が無い")
-        self.click(page, *at)
+        page.eval("window.heard === undefined && addEventListener('message', (e) => e.data && e.data.qs === 'press' && window.heard++), window.heard = 0")
+        for _ in range(5):                                          # 描いた直後の枠は、押した事が届かないことがある。届かないときだけ押し直す
+            self.click(page, *at)
+            for _ in range(20):
+                if page.eval("window.heard >= 1"):
+                    page.until("!!editing", what=f"{selector} の欄（画面の案内: {page.eval('note')!r}）")
+                    return
+                time.sleep(0.1)
+        self.fail(f"{selector} を押した知らせが、画面に届かない")
 
     def key(self, page, key: str, **more) -> None:
         code = {"Enter": 13, "Escape": 27}[key]
