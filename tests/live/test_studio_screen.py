@@ -386,6 +386,7 @@ class StudioScreenTest(StudioCase):
         page, by = self.screen(self.desk(), "")
         count = "document.querySelectorAll('#decks li').length"
         page.until(f"{count} === 10", what="トップは 10 件")
+        self.assertEqual([n for r, n, _ in by.nodes() if r == "heading"], ["Quick Slide", "最近のスライド"])      # 絵は読み上げない
         self.assertEqual([n for r, n, _ in by.nodes() if r in ("textbox", "searchbox") or (r == "button" and not n.endswith("の操作"))], [], "トップに、作る欄や検索は無い")
         self.assertTrue(page.eval("document.querySelector('header').hidden"))
         by._on("link", "すべての資料", "function () { this.click(); }")
@@ -411,6 +412,8 @@ class StudioScreenTest(StudioCase):
             by.choose(item)
         pick("資料 11", "ピン留め")
         page.until(f"{names % '#pins'}.join() === '資料 11' && !{names % '#decks'}.includes('資料 11') && document.querySelectorAll('#decks li').length === 10", what="ピン留めは上に")
+        self.assertEqual(sorted(n for r, n, _ in by.nodes() if r == "heading"), sorted(["Quick Slide", "ピン留め", "最近のスライド"]))     # 読み上げの木は、並び順を保たない
+        self.assertEqual(page.eval("[...document.querySelectorAll('#home h2')].filter((x) => x.offsetParent).map((x) => x.textContent)"), ["ピン留め", "最近のスライド"])
         pick("資料 10", "題名の変更")
         by.write("資料の題名", "客先 A への提案")
         by.press("変更する")

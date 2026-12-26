@@ -312,6 +312,7 @@ function list() {
   const rows = hit.slice(ALL ? skip : 0, ALL ? skip + PER : RECENT);
   part("pins", pins, (x) => cards($("pins"), x));
   $("pinned").hidden = !pins.length;
+  $("recent-h").hidden = ALL || !rows.length;
   part("decks", rows, (x) => cards($("decks"), x));
   $("none").hidden = rows.length > 0 || pins.length > 0 || (!ALL && all.length > 0);
   $("none").textContent = all.length ? "条件に合う資料は無い。" : "会話で「資料を作って」と頼む。";
