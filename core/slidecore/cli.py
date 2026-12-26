@@ -102,7 +102,7 @@ def cmd_check(a) -> int:
 def clean(out: Path) -> None:
     """前の回の出力を消す（作れなかったものが、前の回のまま残って成功に見えないように）。"""
     for n in MADE:
-        (out / n).unlink(missing_ok=True)
+        OS.unlink(out / n)
     for p in out.glob("thumbs-[0-9][0-9].png"):
         p.unlink()
     OUT.prune_pages(out / "slides", 0)
