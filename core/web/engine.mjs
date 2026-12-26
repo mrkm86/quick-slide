@@ -87,19 +87,21 @@ function facesCss(forRender) {
 }
 
 function chromeHtml(p, i, d) {
-  if (!p.chrome && !job.chrome.watermark) return "";
+  const logo = d?.logo;                                    // 1 枚絵のページは、帯の部品を載せない表紙でも、ロゴだけは載せる
+  if (!p.chrome && !job.chrome.watermark && !logo) return "";
   const parts = [];
   if (p.chrome) {
     const at = d || {};
-    const logo = at.logo;
     const style = (o) => (o ? ` style="${o}"` : "");
-    if (job.chrome.footer) parts.push(`<div class="qs-foot${at.foot?.plate ? " qs-plate" : ""}"${style([at.foot?.css, logo?.corner === "bottom-left" ? `left:calc(var(--pad-x) + ${logo.box[2] + 24}px)` : ""].filter(Boolean).join(";"))}>${esc(job.chrome.footer)}</div>`);
+    const pic = p.mode === "image";                      // 1 枚絵のページのフッタは、前の呼び方（image_slide.py）の位置・大きさ・濃さ
+    if (job.chrome.footer) parts.push(`<div class="qs-foot${pic ? " qs-foot-pic" : ""}${at.foot?.plate ? " qs-plate" : ""}"${style([at.foot?.css, logo?.corner === "bottom-left" ? `left:calc(var(--pad-x) + ${logo.box[2] + (pic ? 28 : 24)}px)` : ""].filter(Boolean).join(";"))}>${esc(job.chrome.footer)}</div>`);
     if (job.chrome.page_numbers) parts.push(`<div class="qs-no${at.no?.plate ? " qs-plate" : ""}"${style([at.no?.css, logo?.corner === "bottom-right" ? `right:calc(var(--pad-x) + ${logo.box[2] + 24}px)` : ""].filter(Boolean).join(";"))}>${i + 1}</div>`);
-    if (logo) {
-      const [x, y, w, h] = logo.box;
-      if (logo.plate) parts.push(`<div style="left:${x - 12}px;top:${y - 12}px;width:${w + 24}px;height:${h + 24}px;border-radius:8px;background:${logo.plate}"></div>`);
-      parts.push(`<img class="qs-logo" alt="ロゴ" src="${logo.white ? job.chrome.logo.white : job.chrome.logo.data}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">`);
-    }
+  }
+  if (logo) {
+    const [x, y, w, h] = logo.box;
+    const [l, t, pw, ph] = logo.plateBox || [x - 12, y - 12, w + 24, h + 24];
+    if (logo.plate) parts.push(`<div style="left:${l}px;top:${t}px;width:${pw}px;height:${ph}px;border-radius:${logo.radius ?? 8}px;background:${logo.plate}"></div>`);
+    parts.push(`<img class="qs-logo" alt="ロゴ" src="${logo.white ? job.chrome.logo.white : job.chrome.logo.data}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">`);
   }
   if (job.chrome.watermark) parts.push(`<div class="qs-mark">${esc(job.chrome.watermark)}</div>`);
   return `<div class="qs-chrome">${parts.join("")}</div>`;
@@ -163,7 +165,7 @@ try {
     const gen = {};
     for (const s of first.slots) { const f = job.gen?.[`${s.page}/${s.slot}`]; if (f) gen[`${s.page}/${s.slot}`] = await dataUri(f, MIME[path.extname(f).toLowerCase()] || "image/png", tool); }
     const got = await tool.evaluate(composeInPage, { page: p, map, gen });
-    pages.push({ ...got, id: p.id, title: p.title, mode: p.mode });
+    pages.push({ ...got, id: p.id, title: p.title, mode: p.mode, logo: p.logo });
     result.pages.push({ id: p.id, findings: got.findings, literals: got.literals, chrome: got.chrome });
     result.slots.push(...got.slots);
   }
@@ -206,7 +208,8 @@ try {
 
   // 1 回目: 枠の無い地を見て、フッタ・ページ番号の色とロゴの置き場を決める
   const lg = job.chrome.logo;
-  let decisions = pages.map(() => ({}));
+  let decisions = pages.map((p) => (p.logo && !p.logo.off ? { logo: p.logo } : {}));
+  pages.forEach((p, i) => { if (p.logo?.off) result.doc.push({ level: "info", rule: "logo", target: `${i + 1}枚目`, detail: "ロゴを置く空きが無いので載せていない", fix: "" }); });
   const plated = [];
   const wantsChrome = pages.some((p) => p.chrome) && (job.chrome.footer || job.chrome.page_numbers || lg);
   const needSlots = result.slots.length > 0;
@@ -252,10 +255,11 @@ try {
       for (const k of ["foot", "no"]) {
         if (!g[k]) continue;
         const worst = (c) => Math.min(ratio(lumOf(c), g[k].dark), ratio(lumOf(c), g[k].light));
-        const pick = [["var(--sub)", at.col["--sub"]], ["var(--ink)", at.col["--ink"]], ["var(--bg)", at.col["--bg"]], ["#ffffff", "#ffffff"], ["#111111", "#111111"]].find(([, c]) => worst(c) >= 4.7);
+        const tones = [["var(--sub)", at.col["--sub"]], ["var(--ink)", at.col["--ink"]], ["var(--bg)", at.col["--bg"]], ["#ffffff", "#ffffff"], ["#111111", "#111111"]];
+        const pick = tones.slice(k === "foot" && pages[i].mode === "image" ? 1 : 0).find(([, c]) => worst(c) >= 4.7);   // 1 枚絵のフッタは控えめな色にしない
         d[k] = pick ? { css: `color:${pick[0]}` } : { css: "color:var(--ink);background:var(--bg)", plate: true };
       }
-      if (lg) {
+      if (lg && pages[i].mode !== "image") {                  // 1 枚絵のページの置き場は決まっている（絵が無いうちは、載せも知らせもしない）
         if (!cands.length) result.doc.push({ level: "info", rule: "logo", target: `${i + 1}枚目`, detail: "ロゴを置く空きが無いので載せていない", fix: "" });
         else {
           const ground = lumOf(g.logo0.main), c = cands[0];

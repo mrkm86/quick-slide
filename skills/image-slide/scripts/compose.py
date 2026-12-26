@@ -66,6 +66,12 @@ def band_check(im) -> dict:
             "dark": lum < 0.45}
 
 
+def band_notice(band: dict) -> str:
+    return (f"【やり直しの理由】前回の絵は、下端の帯（高さ {L.BAND_RATIO:.0%}）に物が描かれていた"
+            f"（帯の {band['share']:.1%} が帯の色と違っていた）。同じ構図をもう一度描かない。"
+            "要素は帯の手前で終え、帯は端から端まで1色の無地にする。帯の上にもはっきり余白を空ける。")
+
+
 def chrome_check(im, boxes: dict, theme: dict) -> dict:
     """全面に描かせたページで、フッタ・ページ番号を載せる所で、載せる文字が読めるか（ADR 0019）。
 

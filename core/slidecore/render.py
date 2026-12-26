@@ -1,7 +1,7 @@
 """資料 → engine.mjs（Chrome）→ 測った結果と出力。job と result の形はここが正本。
 
 job:    {title, root, taste: {css, dir, never_flood}, faces: [{family, weight, file, data}], limits, chrome: {footer, page_numbers, watermark, logo},
-         pages: [{id, title, html, broken, dir}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf},
+         pages: [{id, title, html, broken, dir, logo?（1 枚絵のページのロゴの置き場）}], gen: {"ページ/枠": 絵のパス}, want: {slots_only}, out: {html, shots, pdf},
         only: [描いて測るページの番目（0 から）] か null（全部）}
 result: {pages: [{id, findings, literals, chars, steps, said}], doc: [findings], slots, fonts, outputs, chrome}
 """
@@ -92,8 +92,18 @@ def job_of(deck: D.Deck, taste: T.Taste, *, out: dict | None = None, gen: dict |
               "watermark": (raw.get("watermark") or "").strip(), "logo": logo}
     texts = [p.html for p in deck.pages] + [chrome["footer"], chrome["watermark"], taste.css]
     faces, notes = F.faces(taste.fonts, taste.dir, texts, cfg)
+    if chrome["footer"] and any(p.mode == "image" for p in deck.pages):
+        file = M.image().foot_font()
+        if file:   # data を持たせない: 配る deck.html には字体を埋め込まない
+            faces.append({"family": "qs-foot-pic", "weight": 700, "file": file, "data": None})
+    pages = [{"id": p.id, "title": p.title, "mode": p.mode, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages]
+    for page, p in zip(pages, deck.pages) if logo else ():     # 1 枚絵のページは全面が絵なので、置き場は画素を見て決める
+        picture = (gen or {}).get(f"{p.id}/page")
+        if p.mode == "image" and not p.broken and picture and Path(picture).is_file():
+            mine, white = (deck.root / Path(str(raw[k])).expanduser() if raw.get(k) else None for k in ("logo", "logo_white"))
+            page["logo"] = M.image().logo_spot(deck, p, taste, picture, mine, white, raw.get("logo_position") or "bottom-right")
     return {"title": deck.title, "root": str(deck.root), "taste": {"css": taste.css, "dir": str(taste.dir), "motion": taste.motion, "never_flood": None if taste.brand.primary_ground else taste.brand.primary}, "faces": faces, "limits": taste.limits, "player": M.player(deck),
-            "chrome": chrome, "pages": [{"id": p.id, "title": p.title, "mode": p.mode, "html": p.html, "broken": p.broken, "dir": str(p.file.parent if p.file else deck.root)} for p in deck.pages],
+            "chrome": chrome, "pages": pages,
             "gen": gen or {}, "want": {"slots_only": slots_only}, "out": out or {}, "only": only}, notes
 
 

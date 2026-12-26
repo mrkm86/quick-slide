@@ -257,7 +257,8 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         j["no"] = i
         j.setdefault("lead", None)
         log(f"  {i}. {j['slot']['page']} の {j['slot']['slot']}: {j['slot']['prompt'][:40]}")
-    runner = X.Runner(parallel or int(cfg.get("max_parallel") or PARALLEL), 1 + max(0, retries), log=lambda m: log(re.sub(r"(\d+)枚目", r"\1.", m)))
+    tries = 1 + max(0, retries)
+    runner = X.Runner(parallel or int(cfg.get("max_parallel") or PARALLEL), tries, log=lambda m: log(re.sub(r"(\d+)枚目", r"\1.", m)))
 
     drawn = []
     PR.say(f"絵を {len(jobs)} 枚描いている（1 枚に 1〜2 分）")
@@ -267,6 +268,8 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         if j["lead"] and Path(j["lead"]).is_file() and len(refs) < MAX_REFS:
             refs.append(Path(j["lead"]))
             text += (f"\n添付の参照画像{len(refs)}は、同じ場面の別の絵。画風・線の太さ・色・光の向き・見る角度をそろえるための見本で、そこに写っている物はこの絵には描かない。")
+        if last is not None and last.kind == "band":
+            text += "\n\n" + last.detail["notice"]
         cand = dest.with_name(dest.stem + ".try.png")
         limit = int(cfg.get("timeout") or TIMEOUT)
         got = (X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=limit, should_stop=runner.stop.is_set, shape=j["slot"]["shape"])
@@ -277,8 +280,12 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
             except X.CodexError:
                 cand.unlink(missing_ok=True)
                 raise
-        if j["slot"]["finish"]:
-            j["slot"]["finish"](cand)
+        again = j["slot"]["finish"](cand) if j["slot"]["finish"] else None
+        if again:                                           # 1 枚絵の下端の帯が空いていない。回数が残っていれば描き直す
+            if attempt < tries:
+                cand.unlink(missing_ok=True)
+                raise X.CodexError("band", again)
+            log(f"警告: {j['slot']['page']} の {j['slot']['slot']}: 下端の帯（フッタ・ロゴを載せる所）が空いていないまま")
         OS.replace(cand, dest)
         meta = {**{k: j["slot"][k] for k in ("key", "page", "slot", "role", "scene", "clear", "prompt", "shape", "style")}, "text": text}
         dest.with_suffix(".json").write_text(json.dumps({**meta, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": got["seconds"], "attempts": attempt, **j.get("extra", {})},

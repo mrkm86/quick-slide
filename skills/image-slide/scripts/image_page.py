@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import compose as C  # noqa: E402
+import layout as L  # noqa: E402
 import layouts as Y  # noqa: E402
 import prompt as P  # noqa: E402
 import script_io as S  # noqa: E402
@@ -111,6 +112,32 @@ def section(page, raw) -> tuple[str, list[str]]:
             f'alt="{html.escape(" ／ ".join(words) or page.title, quote=True)}"></section>'), words
 
 
+def foot_font() -> str | None:
+    """フッタの字体のファイル（前の呼び方が、字体を指定しないテーマで使う太字）。"""
+    return C.font_path({"font": ""}, {})
+
+
+def logo_spot(deck, page, taste, picture, logo, white=None, position: str = "bottom-right") -> dict:
+    """1 枚絵のページの、ロゴの置き場。絵の画素を見て、前の口（image_slide.py deck）と同じ計算で決める（compose.place_logo）。
+    返り値は {off: True} か、engine.mjs がそのまま載せる {corner, box, white, plate, plateBox, radius}。"""
+    spec = spec_of(page, page.draw)
+    style, theme, _ = look_of(deck, taste)
+    # 本文のページか。言葉と場面だけで注文した 1 枚目は表紙なので、空いた角にだけ置く（型で書いた 1 枚目は、型のとおり）
+    body = S.TYPES[spec["type"]][1] and (page.no > 1 or "type" in (page.draw or {}))
+    footer = body and str(deck.raw.get("footer") or "").strip()
+    wants, bleed = body, body and style["bleed"]
+    im, _ = C.normalize(Path(picture), theme["background"])
+    rgba, geo = C.read_logo(Path(logo), L.row_mid(bool(footer or body and deck.raw.get("page_numbers", True))))
+    mark = {**geo, "lum": C._logo_lum(rgba), "white_lum": C._logo_lum(C.read_logo(Path(white))[0]) if white else None}
+    band = "ok" if wants and not bleed and C.band_check(im)["ok"] else None
+    # 帯を頼んだのに空いていない絵は、全面の絵と同じく、空いた角（無ければ地を敷いて）に置く
+    got = C.place_logo(im, mark, band=band, position=position, bleed=bool(bleed or wants and not band), background=theme["background"])
+    if got.get("off"):
+        return {"off": True}
+    return {"corner": got["corner"], "box": [got["x"], got["y"], got["w"], got["h"]], "white": got["variant"] == "white",
+            "plate": got["plate"], "plateBox": list(got["plate_box"]) if got["plate"] else None, "radius": L.LOGO_STICKER_RADIUS if got["sticker"] else 0}
+
+
 def look_of(deck, taste) -> tuple[dict, dict, str]:
     """(スタイル, 色, スタイルへの追加の注文)。色はブランドから導いた役割の色、画風はテイストの文。"""
     d = deck.raw.get("draw") or {}
@@ -155,8 +182,15 @@ def order(deck, page, raw, taste) -> dict:
                                     ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
     stamp = hashlib.sha256(json.dumps([theme, style["text"], style.get("image_look"), note], ensure_ascii=False).encode()).hexdigest()[:8]
 
-    def finish(path: Path) -> None:
-        """返った絵を 16:9 の 1920×1080 にそろえる（透けた所は地の色に・横に長ければ少し切る・足りなければ地の色で足す）。"""
+    # 下端の帯を空けるように頼んだページ（フッタ・ページ番号・ロゴを載せる本文のページ。全面に描かせるスタイルは除く）
+    band = bool(S.TYPES[spec["type"]][1] and not style["bleed"]
+                and (deck.raw.get("logo") or taste.brand.logo or deck.raw.get("footer") or deck.raw.get("page_numbers", True)))
+
+    def finish(path: Path) -> dict | None:
+        """返った絵を 16:9 の 1920×1080 にそろえる（透けた所は地の色に・横に長ければ少し切る・足りなければ地の色で足す）。
+        帯を頼んだのに空いていなければ、描き直しの理由 {notice} を返す。"""
         im, _ = C.normalize(path, theme["background"])
         im.save(path, "PNG")
+        got = C.band_check(im) if band else {"ok": True}
+        return None if got["ok"] else {**got, "notice": C.band_notice(got)}
     return {"text": got["text"], "key": key, "style": stamp, "refs": refs, "finish": finish, "words": words_of(spec)}

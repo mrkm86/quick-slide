@@ -1,4 +1,4 @@
-# 0048. ページの非表示は `hidden` の 1 つの印で、読み込みの 1 か所で外す
+# 0049. ページの非表示は `hidden` の 1 つの印で、読み込みの 1 か所で外す
 
 - 状態: 採用（2026-12-26）
 - 関わる所: `core/slidecore/deckio.py`・`core/slidecore/edit.py`・`src/quick_slide/studio/`

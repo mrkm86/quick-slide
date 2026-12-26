@@ -38,6 +38,8 @@ html,body{margin:0;padding:0;background:#15171c;-webkit-print-color-adjust:exact
 .qs-chrome{position:absolute;inset:0;pointer-events:none;font-family:var(--font-body);font-size:var(--t-note);line-height:1.4;font-weight:400;letter-spacing:0}
 .qs-chrome>*{position:absolute;white-space:nowrap}
 .qs-foot{bottom:32px;left:var(--pad-x)}
+/* 1 枚絵のページのフッタ。qs-foot-pic の字体は、前の呼び方が使う太字（render.job_of が渡す。無ければ本文の字体） */
+.qs-foot.qs-foot-pic{bottom:39px;font-family:"qs-foot-pic",var(--font-body);font-size:22px;font-weight:700;font-feature-settings:normal}
 .qs-no{bottom:32px;right:var(--pad-x);font-family:var(--font-num);font-variant-numeric:tabular-nums}
 .qs-plate{padding:2px 12px;margin:0 -12px -2px;border-radius:4px}
 .qs-mark{bottom:4px;left:0;width:1920px;text-align:center;font-size:18px;letter-spacing:.2em;color:#8a8f99}
