@@ -13,7 +13,7 @@ Quick Slide のバージョンごとの変更です。バージョンの付け�
 
 ### 追加
 
-- 前の形の台本を読み替える `convert` で、画風（`--style`）・絵の画風（`--image-look`）・ロゴ（`--logo`・`--logo-white`・`--logo-position`）を渡せるようにした。渡した値は資料のフォルダに入り、描く指示が前の呼び方と同じになる
+- 前の形の台本を読み替える `convert` で、画風（`--style`）・絵の画風（`--image-look`）・ロゴ（`--logo`・`--logo-white`・`--logo-position`）を渡せるようにした。渡した値は資料のフォルダに入る。テーマに 6 色（background・ink・primary・accent・muted・surface）がそろっていて、全面に描かせない画風（standard や持ち込みの YAML）のときは、描く指示が前の呼び方と同じになる
 
 ### 変更
 
