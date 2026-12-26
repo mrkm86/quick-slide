@@ -165,6 +165,89 @@ def t_convert():
     check("上書きしない" in image_cli("convert", root, "--script", src / "s.json", ok=2)[2], "あるものを上書きした")
 
 
+LOGO = (10, 20, 120)
+
+
+def t_image_logo():
+    """1 枚絵のページのロゴ: 絵の画素を見て前の口と同じ位置に載せる。表紙は空いた角にだけ・本文は塞がっていても載せる。絵が無いうちは何も言わない。一部の描き直しでも残る。図解のページは変わらない"""
+    from PIL import Image, ImageDraw
+    root, out = tmp(), tmp()
+    png(root / "logo.png", LOGO, (300, 44))
+    words = {"words": ["朝の受付"], "scene": "受付"}
+    pages = [{"id": i, "title": "朝の受付", "draw": d} for i, d in (("a", words), ("b", words), ("c", words), ("d", words))]
+    (root / "deck.json").write_text(json.dumps({"title": "試験", "mode": "image", "footer": "窓口の案内", "logo": "logo.png", "page_numbers": False, "pages": pages}, ensure_ascii=False), encoding="utf-8")
+    said = cli("build", root, "--out", out, "--format", "png", "--no-fill", ok=1)
+    check("ロゴを置く空き" not in said[1] + said[2], "絵が無いのに、空きが無いと言った")
+
+    def busy(im):
+        d = ImageDraw.Draw(im)
+        for x in range(0, 1920, 8):
+            d.rectangle((x, 940, x + 3, 1079), fill=(20, 20, 20))
+    for pid, paint in (("a", None), ("b", busy), ("c", None), ("d", busy)):
+        im = Image.new("RGB", (1920, 1080), (255, 255, 255))
+        if pid == "a":                                       # 表紙の右下だけ塞ぐ → 左下へ
+            ImageDraw.Draw(im).rectangle((1500, 1000, 1700, 1060), fill=(20, 20, 20))
+        if paint:
+            paint(im)
+        (root / "assets" / "gen").mkdir(parents=True, exist_ok=True)
+        im.save(root / "assets" / "gen" / f"{pid}-page.png")
+
+    def at(no, x, y):
+        with Image.open(out / "slides" / f"slide-{no:02d}.png") as im:
+            return im.convert("RGB").getpixel((x, y))
+    cli("build", root, "--out", out, "--format", "png", "--no-fill", ok=0)
+    check(at(1, 130, 1042) == LOGO and at(1, 1790, 1042) != LOGO, "表紙のロゴが、空いた角に無い")
+    check(at(2, 1790, 1026) == LOGO and at(3, 1790, 1026) == LOGO, "本文のロゴが右下に無い")
+    cli("build", root, "--out", out, "--format", "png", "--no-fill", "--page", "c", ok=0)
+    check(at(1, 130, 1042) == LOGO and at(3, 1790, 1026) == LOGO, "一部の描き直しで、ロゴが消えた")
+    (root / "assets" / "gen" / "a-page.png").unlink()
+    im = Image.new("RGB", (1920, 1080), (255, 255, 255))
+    busy(im)
+    im.save(root / "assets" / "gen" / "a-page.png")
+    said = cli("build", root, "--out", out, "--format", "png", "--no-fill", ok=0)
+    check("1枚目: ロゴを置く空き" in said[2] and at(1, 130, 1042) != LOGO, "塞がった表紙に載せた")
+
+
+def t_convert_same_order():
+    """前の口に渡していた画風・絵の画風・ロゴ・テーマを convert に渡すと、描く指示が前の口と 1 字も違わない"""
+    src, root = tmp(), tmp() / "deck"
+    png(src / "logo.png", LOGO, (300, 44))
+    (src / "t.yaml").write_text('background: "#fffdf8"\nink: "#111111"\nprimary: "#f5a623"\naccent: "#399dd1"\nmuted: "#555555"\nsurface: "#fff1d6"\n', encoding="utf-8")
+    (src / "st.yaml").write_text("name: 研究\ntext: 落ち着いた資料の調子\n", encoding="utf-8")
+    (src / "s.json").write_text(json.dumps({"title": "前の台本", "footer": "窓口の案内", "slides": [
+        {"type": "cover", "title": "朝の受付"}, {"type": "statement", "headline": "受付を分ける"}]}, ensure_ascii=False), encoding="utf-8")
+    same = ("--theme", src / "t.yaml", "--style", src / "st.yaml", "--image-look", "illustration", "--logo", src / "logo.png")
+    image_cli("check", "--script", src / "s.json", "--prompts", src / "old", *same, ok=0)
+    image_cli("convert", root, "--script", src / "s.json", *same, ok=0)
+    raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    check(str(src) not in json.dumps(raw, ensure_ascii=False) and (root / raw["logo"]).is_file(), str(raw))
+    new = Studio().slots(root)
+    for no, pid in ((1, "p01"), (2, "p02")):
+        check(new[f"{pid}/page"]["text"] + "\n" == (src / "old" / f"slide-{no:02d}.txt").read_text(encoding="utf-8"), f"{no} 枚目の指示が違う")
+    check("資料全体を 1 枚" in image_cli("convert", tmp() / "x", "--script", src / "s.json", "--style", "infographic", ok=2)[2], "1 枚に凝縮する画風を通した")
+
+
+def t_image_band():
+    """1 枚絵の下端の帯に絵がはみ出したら、理由を添えて描き直す。回数が尽きたら受け取って知らせる。表紙は見ない"""
+    body = {"type": "statement", "headline": "受付を分ける"}
+
+    def studio(mode, *more, draw=body):
+        root = tmp()
+        (root / "deck.json").write_text(json.dumps({"title": "試験", "mode": "image", "draw": {"style": "standard"}, "pages": [
+            {"id": "a", "title": "朝", "draw": {"type": "cover", "title": "朝"}}, {"id": "b", "title": "昼", "draw": draw}]}, ensure_ascii=False), encoding="utf-8")
+        st = Studio()
+        said = st("fill", root, "--page", "b" if draw else "a", *more, mode=mode)
+        return st.calls, said
+    calls, said = studio("band_first")
+    check(len(calls) == 2 and sum("やり直しの理由" in c["text"] for c in calls) == 1 and "空いていないまま" not in said, f"{len(calls)}\n{said}")
+    calls, said = studio("band")
+    check(len(calls) == 2 and "空いていないまま" in said, f"{len(calls)}\n{said}")
+    calls, _ = studio("band", "--retries", "0")
+    check(len(calls) == 1, str(len(calls)))
+    calls, _ = studio("band", draw=None)
+    check(len(calls) == 1, "表紙を描き直した")
+
+
 def t_bundled_samples():
     """同梱の見本 4 冊が、絵を描かずに、誤りも警告も無く書き出せる。入口（quick-slide の slide.py）は 3 つのスキルと同じ口"""
     import subprocess

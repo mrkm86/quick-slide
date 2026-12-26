@@ -31,7 +31,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 | 描いて書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx]` |
 | 1 枚だけ言葉で直す | `revise <資料> --page <id か番号> --note "人を右に寄せて"`（調子ごと変えるなら `--remake`） |
 | 色と画風を今のブランドとテイストにそろえ直す | `fill <資料> --restyle` |
-| 前の形の台本を資料のフォルダに読み替える | `convert <フォルダ> --script <台本.json>` |
+| 前の形の台本を資料のフォルダに読み替える | `convert <フォルダ> --script <台本.json>`（前の口に渡していた `--theme`・`--style`・`--image-look`・`--logo`・`--logo-white`・`--logo-position` も同じ名前で渡すと、同じ指示になる） |
 
 終了コード: 0 成功／1 描けなかった絵がある／2 資料の誤り／4 道具が足りない・Codex の認証切れ。
 
