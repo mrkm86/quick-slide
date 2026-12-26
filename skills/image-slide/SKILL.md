@@ -52,7 +52,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 
 - **`words`** … 絵の中に描く文字。1 つ目が主役。**2 つか 3 つまで**。1 つを 15 字くらいまでにすると、字の崩れが少ない
 - **`scene`** … 誰が・どこで・何をしているか、いつの光か、どの角度から見るか。「かっこよく」ではなく、写真に撮れる言葉で書く。構図は書かなくてよい
-- `draw` に台本の 1 枚（`"type": "big-number"` など型とキー・[`intake.md`](references/intake.md)）を書いてもよい。型の選び方（合う・合わない）は `catalog --mode image`。中身の形（比べる・並べる・数字）を渡したいとき
+- `draw` に台本の 1 枚（`"type": "big-number"` など型とキー・[`intake.md`](references/intake.md)）を書いてもよい。中身の形（比べる・並べる・数字）を渡したいとき
 - `_characters`（`[{name, image, pose}]`）で、決まった人物を描かせる。参照の画像は 1 枚に 4 枚まで
 - 資料の `draw`: `style`（`visual` 既定・`standard`・YAML のパス）・`look`（`photo`・`illustration`・`handdrawn`）・`note`（作風への一言）。省けばテイストの画風
 - 名前・場所・社内の事情など、外に出せないことは `words` にも `scene` にも書かない（Codex に送られる）
