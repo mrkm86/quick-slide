@@ -147,6 +147,7 @@ details > * + * { margin-top: 12px; }
 }
 @media (max-width: 480px) {                /* スマホ: スライドを幅いっぱいに、その下に一覧、右の欄の順 */
   #room, #room:not(.empty) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 8px 0; }
+  #room.home { padding: 8px; }
   #room:not(.empty) #pages, #room:not(.empty) main, #room:not(.empty) aside { grid-column: 1; grid-row: auto; }
   #room:not(.empty) main { order: -1; }
   #room:not(.empty) #pages { position: static; max-height: 45vh; padding: 0 8px; }
