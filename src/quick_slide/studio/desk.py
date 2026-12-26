@@ -39,6 +39,7 @@ class Desk:
         self.root: Path | None = None
         self.page = ""
         self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
+        self.taken = self.done = 0                         # 順番待ちに入れた数と、終えた数。画面が、自分の頼みがもう映ったかを知る
         self.stops = (0, 1)
         self.jobs: queue.Queue = queue.Queue(WAITING)
         self.seen: tuple = ()
@@ -98,14 +99,14 @@ class Desk:
         return self.state()
 
     def state(self) -> dict:
-        v, rows = self.v, []
+        v, done, rows = self.v, self.done, []          # done は、中身を読む前に控える
         for n, d in enumerate(self.decks(), 1):
             try:
                 title = json.loads((d / "deck.json").read_text(encoding="utf-8")).get("title")
             except (OSError, ValueError, AttributeError):
                 title = None
             rows.append({"no": n, "key": self.key(d), "title": str(title or d.name), "open": d == self.root})
-        return {"v": v, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
+        return {"v": v, "done": done, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
                 "deck": self._deck(), "writer": self.writer.name(), "painter": HANDS.get(self.hand, Path(self.hand).name),
                 "tastes": [{"name": n, "title": _taste_title(n)} for n in M.TASTES], "modes": [{"name": k, "title": t} for k, t in MODE_NAMES.items()]}
 
@@ -121,23 +122,28 @@ class Desk:
         rep = report(root)
         found = {p["id"]: p for p in rep["pages"]}
         url = "/d/" + quote(self.key(root)) + "/"
-        drawn = {s["id"] for s in rep["scenes"]}
+        built = {s["id"]: i for i, s in enumerate(rep["scenes"], 1)}      # いまの出力での番号。並べ替えてから描き直すまでは、資料の番号と違う
         fresh = self.engine.fresh(root)                       # 直したあと、まだ描いていない間の検査は、前の形のもの
         pages = []
         for row in edit.listing(deck):
             f = found.get(row["id"], {}).get("findings", [])
-            looked = row["id"] in drawn and fresh
-            shot = out_of(root) / "slides" / f"slide-{row['no']:02d}.png"
+            out = built.get(row["id"], 0)
+            looked = bool(out) and fresh
+            shot = out_of(root) / "slides" / f"slide-{out:02d}.png"
             pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
                           "findings": [{"level": x["level"], "text": S.sentence(row["no"], x)} for x in f if x["level"] in ("error", "warn")],
-                          "image": f"{url}slides/slide-{row['no']:02d}.png?v={shot.stat().st_mtime_ns}" if row["id"] in drawn and shot.is_file() else ""})
+                          "out": out or row["no"], "image": _picture(shot, f"{url}slides/{shot.name}") if out else ""})
         if self.page not in {p["id"] for p in pages}:
             self.page = pages[0]["id"]
         ideas = self._ideas()
-        return {**base, "title": deck.title, "page": self.page, "pages": pages, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
+        seen = {p["id"]: p for p in pages}
+        order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
+                 for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
+        return {**base, "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
                 "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "undo": edit.last(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
-                "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx") if (out_of(root) / n).is_file()],
+                "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
+                "video": any(p["mode"] == "motion" for p in pages),          # 動画は、動きのページがある資料だけ
                 "ideas": {"asked": ideas["asked"], "chosen": ideas["chosen"], "options": [{"no": i, "title": o["title"]} for i, o in enumerate(ideas["options"], 1)]} if ideas else None}
 
     # --- 案 ---
@@ -168,12 +174,16 @@ class Desk:
             with contextlib.suppress(deckio.DeckError):
                 more["view"] = (deckio.load(root), self.page)
         try:
-            self.jobs.put_nowait((name, more, root))
+            with self.cond:
+                self.jobs.put_nowait((name, more, root))
+                self.taken += 1
+                n = self.taken
         except queue.Full:
             with self.cond:
                 self.todo -= 1
             raise Busy(f"順番待ちがいっぱい（{WAITING} つ）。前の頼みごとが終わるのを待つ") from None
         self.bump()
+        return n
 
     def open(self, key: str) -> None:
         root = self.find(key)
@@ -216,6 +226,7 @@ class Desk:
                 self.busy, self.plan = "", []
                 with self.cond:
                     self.todo -= 1
+                    self.done += 1
                 self.bump()
 
     def _need(self) -> Path:
@@ -263,7 +274,8 @@ class Desk:
         root = self._need()
         with edit.alone(root):
             got, mine = edit.apply_all(root, [op]), edit.last_id(root)
-        return self._after(got, {p for g in got for p in g["pages"]}, mine)
+        # 並べ替えは、見ているページを動かさない
+        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=op.get("do") != "move")
 
     def do_undo(self, force: bool = False) -> str:
         root = self._need()
@@ -373,11 +385,17 @@ class Desk:
         self.seen = self.engine.drew[2]
         return f"{page.no} ページ目の絵を直した"
 
-    def _after(self, got: list[dict], hit: set[str], mine: str, before: dict | None = None, layer: str = "whole") -> str:
+    def _after(self, got: list[dict], hit: set[str], mine: str, before: dict | None = None, layer: str = "whole", jump: bool = True) -> str:
         """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
         root = self.root
         deck = deckio.load(root)
-        if len(hit) == 1:
+        shown = [p.id for p in deck.pages]
+        if self.page and self.page not in shown:          # 見ていたページが隠れたら、隣を見せる（ボタンでも、言葉でも、案でも）
+            every = [p.id for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]
+            if self.page in every:
+                at = every.index(self.page)
+                self.look(next(x for x in [*every[at + 1:], *reversed(every[:at])] if x in shown))
+        elif jump and len(hit) == 1 and hit <= set(shown):
             self.look(next(iter(hit)))
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
         try:
@@ -444,6 +462,10 @@ class Desk:
         self.halt.set()
         self.stop.set()
         self.bump()
+
+
+def _picture(f: Path, url: str) -> str:
+    return f"{url}?v={f.stat().st_mtime_ns}" if f.is_file() else ""
 
 
 def _layer(ops: list[dict]) -> str:

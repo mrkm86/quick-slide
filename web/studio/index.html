@@ -7,27 +7,57 @@
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
+<div id="top">
 <header>
   <h1 id="title">資料を開いていない</h1>
-  <p id="say" role="status" aria-live="polite" aria-label="いまの進み">つないでいる</p>
-  <button id="stop" type="button" hidden>止める</button>
+  <div id="bar" hidden>
+    <button id="app-menu" type="button" aria-label="資料のメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="app-list">≡</button>
+    <div id="app-list" class="menu" role="menu" aria-label="資料のメニュー" hidden>
+      <button id="show" type="button" role="menuitem" tabindex="-1" disabled>スライドショー（全画面）</button>
+      <button id="export-menu" type="button" role="menuitem" tabindex="-1" aria-expanded="false" aria-controls="exports">エクスポート</button>
+      <div id="exports" role="group" aria-label="エクスポート" hidden>
+        <button type="button" role="menuitem" tabindex="-1" data-format="pdf">PDF</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="pptx">PPTX</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="html">HTML</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="mp4" hidden>動画</button>
+      </div>
+    </div>
+  </div>
 </header>
+<div id="note">
+  <p id="say" role="status" aria-live="polite" aria-label="いまの進み"></p>
+  <span id="got"></span>
+  <button id="stop" type="button" aria-label="止める" title="止める" hidden><span aria-hidden="true">■</span></button>
+</div>
+</div>
+<div id="showing" hidden><button id="leave" type="button">スライドショーを終える</button></div>
 
 <div id="room" class="empty">
   <nav id="pages" aria-label="ページの一覧"></nav>
+  <p id="how" hidden>上下の矢印キーでページを選ぶ。Alt を押しながらなら、順を入れ替える。隠す・出すは、中央の右上の「このページの操作」。</p>
 
   <main>
     <section id="view" aria-label="いまのページ" hidden>
-      <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
-      <div class="row" role="group" aria-label="ページを送る">
-        <button id="prev" type="button">前のページ</button>
-        <strong id="where"></strong>
-        <button id="next" type="button">次のページ</button>
-        <button id="step" type="button" hidden>次の段を出す</button>
-        <button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button>
+      <div id="corner">
+        <button id="menu" type="button" aria-label="このページの操作" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list">⋮</button>
+        <div id="menu-list" class="menu" role="menu" aria-label="このページの操作" hidden>
+          <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
+          <button id="save" type="button" role="menuitem" tabindex="-1">画像を保存</button>
+          <button id="hide-this" type="button" role="menuitem" tabindex="-1">このページを隠す</button>
+        </div>
       </div>
-      <section aria-label="検査の結果"><h2>検査の結果</h2><ul id="findings"></ul></section>
-      <section aria-label="このページの文字"><h2 id="items-title">このページの文字</h2><div id="items"></div></section>
+      <div id="stage">
+        <iframe id="frame" title="いまのページの見た目" sandbox="allow-scripts allow-downloads"></iframe>
+        <img id="still" alt="" hidden>
+        <p id="no-still" hidden>隠したページの絵がまだ無い。出すと見られる。</p>
+      </div>
+      <div id="pager" role="group" aria-label="ページを送る">
+        <button id="prev" type="button" aria-label="前のページ">＜</button>
+        <strong id="where"><span id="count" aria-hidden="true"></span><span id="count-said" class="sr"></span></strong>
+        <button id="next" type="button" aria-label="次のページ">＞</button>
+        <button id="step" type="button" hidden>次の段を出す</button>
+      </div>
+      <section id="checks" aria-label="検査の結果" hidden><h2>検査の結果</h2><ul id="findings"></ul><button id="overlay" type="button" aria-pressed="false">検査を重ねて見る</button></section>
     </section>
 
     <section id="new" aria-label="新しい資料を作る">
@@ -44,23 +74,23 @@
   </main>
 
   <aside>
-    <form id="ask" aria-label="言葉で直す">
-      <label for="ask-text">どうするか（言葉で）</label>
-      <textarea id="ask-text" rows="3" required placeholder="3 ページ目の見出しを短く"></textarea>
-      <button type="submit">頼む</button>
-    </form>
     <section id="ideas" aria-label="直しの案" hidden></section>
     <section id="tools" hidden>
       <button id="undo" type="button">元に戻す</button>
       <button id="fill" type="button" hidden>描いていない絵を描く</button>
-      <div role="group" aria-label="このページの描き方"><h2>このページの描き方</h2><div id="modes" class="row"></div></div>
-      <div role="group" aria-label="資料全体のテイスト"><h2>資料全体のテイスト</h2><div id="tastes" class="row"></div></div>
-      <form id="brand-form" aria-label="ブランドの色"><label for="brand">ブランドの色（#rrggbb）</label><div class="row"><input id="brand" type="text" size="9" spellcheck="false"><button type="submit">この色にする</button></div></form>
-      <div role="group" aria-label="書き出す"><h2>書き出す</h2><div id="exports" class="row"><button type="button" data-format="pdf">PDF を書き出す</button><button type="button" data-format="png">画像を書き出す</button><button type="button" data-format="pptx">PPTX を書き出す</button><button type="button" data-format="mp4">動画を書き出す</button></div><ul id="files"></ul></div>
     </section>
     <section aria-label="資料の一覧"><h2>資料の一覧</h2><ul id="decks"></ul></section>
-    <section aria-label="これまでのやり取り"><h2>これまでのやり取り</h2><ol id="told"></ol></section>
-    <p id="hands"></p>
+    <details id="more">
+      <summary>画面から頼む</summary>
+      <form id="ask" aria-label="言葉で直す">
+        <label for="ask-text">どうするか（言葉で）</label>
+        <textarea id="ask-text" rows="3" required placeholder="3 ページ目の見出しを短く"></textarea>
+        <button type="submit">頼む</button>
+        <p id="ask-off" hidden>隠したページを見ている間は頼めない。出るページを選んでから。</p>
+      </form>
+      <section aria-label="これまでのやり取り"><h2>これまでのやり取り</h2><ol id="told"></ol></section>
+      <p id="hands"></p>
+    </details>
   </aside>
 </div>
 <script src="/studio.js"></script>
