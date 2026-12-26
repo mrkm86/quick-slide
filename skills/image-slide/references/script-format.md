@@ -25,11 +25,12 @@
 |---|---|
 | `type` | 型の名前（下の一覧）。**必須** |
 | `talk` | 話す台本（文字の配列）。PPTX のノートに入る |
-| `kicker`・`headline`・`sub` | 小さな名札・**主張の見出し**・リード文（`cover`・`section` のほか） |
-| `source`・`footnote` | 出典・注記／脚注の 1 行 |
-| `takeaway`・`takeaway_icon` | 中身の下に置く結論の 1 行と、その頭のアイコンの名前（中身の型だけ） |
+| `headline` | **主張の見出し。`cover`・`section`・`quote`・`agenda` のほかの型では必須**（`cover`・`section`・`quote` には書けない。`agenda` は省ける） |
+| `kicker`・`sub` | 小さな名札・リード文。`cover`・`section` には書けない。`sub` は `statement`・`photo`・`quote` にも書けない |
+| `source`・`footnote` | 出典・注記／脚注の 1 行。`cover`・`section`・`photo` には書けない |
+| `takeaway`・`takeaway_icon` | 中身の下に置く結論の 1 行と、その頭のアイコンの名前。書けるのは `cards`・`flow`・`compare`・`bullets`・`timeline`・`summary`・`kpi`・`bar-chart`・`line-chart`・`table`・`matrix`・`equation`・`hub`・`pairs`・`deflist`・`steps`・`layers`・`free` |
 | `_visual`・`_layout`・`_characters` | 描き方の注文・持ち込みのレイアウト・出すキャラ（[`intake.md`](intake.md)） |
-| `role`・`transition`・`steps`・`fx`・`id` | 読むが使わない |
+| `role`・`transition`・`steps`・`fx`・`id`・`overlays` | 書いてあっても止めないが、使わない |
 
 ## 型の一覧
 
@@ -61,11 +62,11 @@
 | `equation` | 式で言い切る（A＋B＋C＝D・構成要素とその結果）。要素2〜4と答え |
 | `hub` | 中心と周り（司令塔と道具・1つの仕組みと関わる人や部品 3〜6） |
 | `pairs` | よくない例 → よい例 を 2〜4 組（直し方・やり方の違い） |
-| `notice` | 補足・注意・決まりごとを、種類（お知らせ・完了・注意・重要）つきの枠で 1〜4 個（DADS の注釈ブロック）。4つで「課題・原因・対策・アクション」に使う見本は「[組み合わせの見本](#組み合わせの見本)」 |
+| `notice` | 補足・注意・決まりごとを、種類（お知らせ・完了・注意・重要）つきの枠で 1〜4 個（DADS の注釈ブロック） |
 | `deflist` | 用語と説明・項目と内容の対を、左右 2 列で 3〜8 行（DADS の説明リスト）。比べるなら `table` |
 | `steps` | 手順の進み具合（済・いま・これから）を、番号の丸と札で見せる。横 3〜5 段・縦 3〜6 段（DADS のステップナビゲーション）。順番の説明だけなら `flow` |
 | `layers` | 構成図。層（1〜3 段）に箱（1〜4 個）を並べ、箱と箱を矢印でつなぐ（システムの構成・データの流れ・役割分担） |
-| `free` | 自由なページ。見出しの下の「中身の箱」の中を、そのページの中身に合わせて組む（中身のページは、まずこれ。「書く前に」の 9）。書き方は「[自由なページ](#自由なページtype-free)」 |
+| `free` | 自由なページ。見出しの下の「中身の箱」の中を、そのページの中身に合わせて組む。書き方は下 |
 
 ## 型ごとのキー（★は必須）
 
@@ -76,7 +77,7 @@
 | `section` | `title`★・`subtitle`・`number`（省くと章扉の通し番号）・`label`（「CHAPTER」など）・`image`（あれば右半分に写真、無ければ左に主役の色の帯）・`layout`・`text_side`・`tone`・`motif`（cover と同じ。`hero` で全面の写真、`graphic` で右半分を図形で飾る） |
 | `statement` | `headline`★（主張・3行まで）・`body`（補足・3行）・`kicker` |
 | `big-number` | `value`★（数字の文字）・`unit`（単位）・`label`（説明・2行）・`note`・`side`（`{value, text}`・0〜3） |
-| `cards` | `items`★（`{label, title★, body, accent, image, icon, badge}`・2〜4）・`layout`（`row`＝横に並べる・既定／`lead`＝主役の1枚を左に大きく置く。下の「主役を大きく置く」）。`accent: true` の1枚を強める（頭に札「注目」が付く。`badge` でその語を替える）。`image` はカードの上に 16:9 で、書くなら全部のカードに |
+| `cards` | `items`★（`{label, title★, body, accent, image, icon, badge}`・2〜4）・`layout`（`row`＝横に並べる・既定／`lead`＝主役の1枚を左に大きく置く。`accent: true` の 1 枚）。`accent: true` の1枚を強める（頭に札「注目」が付く。`badge` でその語を替える）。`image` はカードの上に 16:9 で、書くなら全部のカードに |
 | `flow` | `items`★（`{label★, title, body, accent, badge}`・3〜5）。`label` は矢羽根の中の短い語（「課題」）。既定で最後の段を強める（濃い面と太い輪郭。`badge` を書けば、その段の頭に札が付く） |
 | `compare` | `left`★・`right`★（`{label, title, points: [文字…], image, badge}`・points は5つまで。強める側の頭に札「注目」が付く（`badge` でその語を替える）。`image` は列の上に 16:9 で、書くなら両方に＝ビフォー・アフター）・`accent`（`right` 既定／`left`／`none`）・`arrow`（既定 true） |
 | `bar-chart` | `bars`★（`{label★, value★（0以上の数）, highlight, display, tone}`・2〜8。`tone` は `good-strong`・`good`・`good-soft`（良い側の濃い・中・淡）／`warn`／`bad`／`neutral`。`neutral` と省略は今の灰。色は棒と値の文字に付き、`label` は必ず出る。`highlight` と同時なら色は `tone`・強調はラベルの太字だけ。有彩色の `tone` で値が 0 の棒は、軸の上に高さ 16px の短い帯（0 の札）で残る。量の高さではない）・`unit`（値の後ろに付ける）・`max`（軸の上限）・`note`（グラフの注記）・`callout`（`{value, text}` 右に要点） |
@@ -96,11 +97,11 @@
 | `equation` | `items`★（`{title★, body, icon}`・2〜4）・`result`★（`{title★, body, icon}`・答え。主役の色で塗った箱。`body` は札になる）。見出しは大きく出る |
 | `hub` | `center`★（`{title★, body, icon}`・中心の丸）・`items`★（`{title★, body, icon, tag}`・3〜6。左右に分けて並べ、中心と線でつなぐ。title・body・tag はそれぞれ1行）。見出しは大きく出る |
 | `pairs` | `items`★（`{label★, before★, after★, icon}`・2〜4。label は何の話か・before はよくない例・after はよい例。どれも短く）・`bad_label`（既定「NG」）・`good_label`（既定「OK」）。札には×・チェックのアイコンが付く。見出しは大きく出る |
-| `notice` | `items`★（`{kind, label, title★, body, points}`・1〜4）。`kind` は `info`（お知らせ・既定）／`success`（完了）／`warning`（注意）／`error`（重要）で、アイコン・種類の語・枠の色が決まる（`label` を書けばその語）。`points` は短い箇条（4つまで）。`label_style`（一番外）は `icon`（アイコン＋語の行・既定）か `chip`（頭の行をアイコンでなく kind の色の札にする。語は残る）。4個のときは枠の余白と文字を詰めるので、題は1〜2行・本文は短く。1つずつクリックで出る。見出しの下に枠を縦に並べる |
+| `notice` | `items`★（`{kind, label, title★, body, points}`・1〜4）。`kind` は `info`（お知らせ・既定）／`success`（完了）／`warning`（注意）／`error`（重要）で、アイコン・種類の語・枠の色が決まる（`label` を書けばその語）。`points` は短い箇条（4つまで）。`label_style`（ページの直下）は `icon`（アイコン＋語の行・既定）か `chip`（頭の行をアイコンでなく kind の色の札にする。語は残る）。4個のときは枠の余白と文字を詰めるので、題は1〜2行・本文は短く。1つずつクリックで出る。見出しの下に枠を縦に並べる |
 | `deflist` | `items`★（`{term★, body★, icon}`・3〜8）。左に用語（太字）・右に説明。用語の列は格子の 3 列（長ければ 4 列）で固定。`icon` は書くなら全部の行に。1行ずつクリックで出る |
 | `steps` | `items`★（`{title★, body, state}`・横 3〜5・縦 3〜6）・`current`（いま何段目か・1から。それより前が済・後ろがこれから）・`layout`（`row` 既定＝横／`column`＝縦）。`state`（`done`＝済・`current`＝いま・`todo`＝これから）を段ごとに書けば `current` より優先。どちらも無ければ rc=2。状態は丸の形（済は塗り・いまは二重の輪・これからは白に枠）・札の語・線（済は実線・これからは破線）で示す。1段ずつクリックで出る |
 | `layers` | `rows`★（`{label, items★}`・1〜3 段。上から順。`label` は層の名前）・`items`（`{id★, title★, body, label, icon, accent, col}`・1 段に 1〜4 個。`id` は箱の名前で、このページの中で重ならない文字。`col` は列の番号（1〜4）で、省くと並び順。段をまたいで同じ `col` の箱は縦にそろう）・`links`（`{from★, to★, label, both, accent}`・0〜8 本。`from`・`to` は箱の `id`。つなげるのは、同じ層の隣どうし（横）と、隣の層の箱（同じ列なら縦・違う列なら鉤の手）だけ。層をまたいで飛ばす・間の箱をまたぐ矢印は rc=2。`label` は矢印の名札。`both: true` は両向き。`accent: true` の箱と矢印は差し色の太い枠・太い線）。箱が1クリックでまとめて出て、矢印と名札はそのあとに続けて出る（クリックは1）。アイコンは箱の幅が 400px 以上のときだけ付く |
-| `free` | `body`★（中身の箱に置く HTML。使ってよい書き方は「自由なページ」）・`kicker`・`headline`★・`sub`・`source`・`footnote`・`takeaway` |
+| `free` | `body`★（中身の箱に置く HTML。書き方は下）・`kicker`・`headline`★・`sub`・`source`・`footnote`・`takeaway` |
 | `matrix` | `x`★・`y`★（`{label★, low, high}`）・`items`★（`{label★, x★, y★（0〜100）, accent}`・1〜8。accent の点は二重の輪。名前どうし・区切り線との重なりはずらし、置けなければ rc=2＝x・y を離す）・`quadrants`（`{title, body}` を 左上・右上・左下・右下 の順に4つ）・`focus`（淡く塗る象限・同じ順で1〜4）・`callout`（`{title, text}` 右に要点） |
 
 `free` の `body` は、中身を HTML で書いたもの。絵では、書いてある文字と並びを読んで描く。
@@ -112,10 +113,9 @@
 | キー | 中身 |
 |---|---|
 | `path` | ローカルのファイルのパス（台本からの相対か絶対）。png / jpg / webp。URL（`https:`・`data:`）は rc=2 |
-| `prompt` | 何を描くか（画像生成への指示）。`path` が無ければ、`deck` が Codex で描いて埋める（下の「絵の出どころ」） |
-| `focus` | 枠に合わせて切り抜くときに残す位置: `center`（既定）・`left`・`right`・`top`・`bottom` か `"40% 30%"`（横・縦の %） |
-| `alt` | 画像の説明（PPTX の代替テキストになる） |
-| `labels` | **絵で描く図解**にするときに書く。図の中に描く文字の並び（1〜30 個・1 つ 30 字まで）。`prompt` と一緒に書く。下の「絵で描く図解」 |
+| `prompt` | 何を描くか（画像生成への指示）。画像だけを別に描くことはなく、ページの絵を描く指示に「この位置に描く絵」として入る |
+| `focus`・`alt` | 書いてあっても止めないが、使わない |
+| `labels` | **絵で描く図解**にするときに書く。図の中に描く文字の並び（1〜30 個・1 つ 30 字まで）。`prompt` と一緒に書く。ページの絵の中に、その文字も描かせる |
 
 `path` が無ければ、`<台本のフォルダ>/images/s{NN}-{枠の名前}.png` を探す（`NN` は何枚目か。枠の名前は `image`・`image1`・`item1`・`left`・`member1` など。.jpg・.webp も見る）。
 
