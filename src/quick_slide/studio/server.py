@@ -16,6 +16,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import shelf
 from .desk import Busy, Desk
 from .engine import REPO, deckio, oscompat, out_of, places
 from .writer import WriterFailed
@@ -57,6 +58,23 @@ class Server(ThreadingHTTPServer):
             if key not in self.desks:
                 self.desks[key] = hub.sibling(key)
             return self.desks[key]
+
+    def card(self, do: str, key: str, value) -> dict:
+        """一覧のカードの操作。資料は一覧にある名前からだけ引く（要求の文字列から場所を組み立てない）。"""
+        with self.making:
+            hub = self.desk
+            root = hub.find(key)
+            holders = [d for d in (hub, *self.desks.values()) if d.root == root]
+            if do == "trash" and any(d.todo for d in holders):      # 動かしたまま移すと、書き出しが元の場所にフォルダを作り直す
+                raise Busy("この資料は頼みごとの途中なので、終わってから削除する")
+            said, made = shelf.apply(hub.work, root, do, value)
+            if do == "trash":
+                for d in holders:
+                    d.root = None
+                if gone := self.desks.pop(key, None):
+                    gone.close()
+        hub.answer(said, said)
+        return {"key": hub.key(made)} if made else {}
 
     def server_close(self) -> None:
         for d in getattr(self, "desks", {}).values():
@@ -151,14 +169,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "JSON が読めない"})
         try:
-            n = self._do(self.path, a)
+            got = self.server.card(str(a["do"]), str(a["deck"]), a.get("value")) if self.path == "/api/card" else {"n": self._do(self.path, a)}
         except (deckio.DeckError, WriterFailed) as e:
             return self._json(400, {"error": str(e)})
         except Busy as e:
             return self._json(409, {"error": str(e)})
         except (KeyError, TypeError, ValueError):
             return self._json(400, {"error": "頼みごとの形が違う"})
-        return self._json(200, {"ok": True, "n": n})                  # n は順番待ちの何件目か（待たせない頼みは null）
+        return self._json(200, {"ok": True, **got})                   # n は順番待ちの何件目か（待たせない頼みは null）。key は複製でできた資料
 
     def _do(self, path: str, a: dict) -> None:
         desk = self.server.desk_for(unquote(self.headers.get("X-Deck") or ""))

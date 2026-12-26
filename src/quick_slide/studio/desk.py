@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 from . import make as M
 from . import say as S
+from . import shelf
 from .engine import Engine, EngineFailed, deckio, edit, newest, out_of, painter, places, report, sources, stamp, tastes
 from .writer import Writer, WriterFailed
 
@@ -121,7 +122,7 @@ class Desk:
             title, pages = None, 0
         shot = out_of(root) / "slides" / "slide-01.png"
         return {"key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages,
-                "updated": newest(sources(root)) // 1_000_000_000, "image": _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")}
+                "updated": newest(sources(root)) // 1_000_000_000, "pinned": shelf.marked(root, "pin"), "archived": shelf.marked(root, "archive"), "alone": root == self.work, "image": _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")}
 
     def _deck(self) -> dict | None:
         root = self.root

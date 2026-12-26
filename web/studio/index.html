@@ -51,9 +51,15 @@
     <section id="home" aria-label="資料の一覧" hidden>
       <div id="tools-all" hidden>
         <input id="search" type="search" aria-label="検索" placeholder="題名・名前で検索">
+        <button id="with-archived" type="button" aria-pressed="false">アーカイブした物も見る</button>
         <p id="total" aria-live="polite"></p>
       </div>
-      <ul id="decks"></ul>
+      <div id="pinned" hidden>
+        <h2 id="pinned-h">ピン留め</h2>
+        <ul id="pins" class="decks" aria-labelledby="pinned-h"></ul>
+        <h2>最近のスライド</h2>
+      </div>
+      <ul id="decks" class="decks"></ul>
       <p id="none" hidden></p>
       <p id="all" hidden><a href="/slides">すべての資料</a></p>
       <div id="paging" role="group" aria-label="一覧のページを送る" hidden>
@@ -107,6 +113,22 @@
     </details>
   </aside>
 </div>
+<dialog id="rename" aria-labelledby="rename-h">
+  <form method="dialog">
+    <h2 id="rename-h">題名の変更</h2>
+    <label for="rename-to">資料の題名</label>
+    <input id="rename-to" required>
+    <p>変わるのは資料の題名だけ。フォルダの名前（URL）と、表紙に書いてある文字は変わらない（表紙の文字は会話で直す）。</p>
+    <div class="row"><button type="button" value="">やめる</button><button type="submit" value="ok">変更する</button></div>
+  </form>
+</dialog>
+<dialog id="remove" aria-labelledby="remove-h">
+  <form method="dialog">
+    <h2 id="remove-h">削除の確認</h2>
+    <p><b id="remove-title"></b> を削除する。一覧から消え、作業フォルダの .trash に移る。</p>
+    <div class="row"><button type="button" value="">やめる</button><button id="remove-yes" type="submit" value="ok">削除する</button></div>
+  </form>
+</dialog>
 <script src="/studio.js"></script>
 </body>
 </html>
