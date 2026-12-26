@@ -110,6 +110,8 @@ class StudioScreenTest(StudioCase):
     def pick(self, by, item: str) -> None:
         """上の帯のメニューから選ぶ。"""
         by.press("資料のメニュー")
+        if item != "スライドショー（全画面）":
+            by.choose("エクスポート")
         by.choose(item)
 
     def order(self, page) -> str:
@@ -237,11 +239,11 @@ class StudioScreenTest(StudioCase):
         menu("このページを隠す")
         self.settled(page, "cover,plan(隠),end")
 
-        self.pick(by, "PDF を書き出す")                                    # 隠したページは入らない
+        self.pick(by, "PDF")                                    # 隠したページは入らない
         self.said(page, "書き出した")
         pdf = (root / "out" / "deck.pdf").read_bytes()
         self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", pdf)), 2)
-        page.until("[...document.querySelectorAll('#pdf-files a')].map((a) => a.textContent).join() === 'PDF を開く,PDF を保存する'", what="PDF の入口")
+        page.until("[...document.querySelectorAll('#got a')].map((a) => a.textContent).join() === 'PDF を開く,PDF を保存する'", what="PDF の入口")
 
         by.press("1 ページ目を開く: 窓口を、ひとつにする")
         on("cover")
@@ -257,8 +259,12 @@ class StudioScreenTest(StudioCase):
 
         page.eval("window.blank = 0; new MutationObserver(() => { if (document.getElementById('frame').hidden) window.blank++; }).observe(document.getElementById('frame'), { attributes: true })")
         done = page.eval("state.done")
-        self.pick(by, "PDF を書き出す")
-        page.until(f"state.done > {done}", seconds=90, what="PDF ができる")
+        self.pick(by, "PDF")                                           # 出来ていて古くなければ、書き出し直さずに渡す
+        page.until("[...document.querySelectorAll('#got a')].map((a) => a.textContent).join() === 'PDF を開く,PDF を保存する'", what="出来ている PDF の入口")
+        self.assertEqual(page.eval("state.done"), done)
+        self.pick(by, "PPTX")
+        page.until(f"state.done > {done} && [...document.querySelectorAll('#got a')].some((a) => a.textContent === 'PPTX を保存する')", seconds=90, what="PPTX ができる")
+        self.assertTrue(page.eval("document.querySelector('[data-format=mp4]').hidden"), "動きのページが無いのに、動画がある")
         self.assertEqual(page.eval("window.blank"), 0, "書き出しの間に、中央のスライドが消えた")
         self.pick(by, "スライドショー（全画面）")
         page.until("showing !== null && showing.frame.src.endsWith('#1')", what="いまのページから始まる")
@@ -301,7 +307,7 @@ class StudioScreenTest(StudioCase):
         self.key(page, "Enter")
         page.until("document.activeElement.textContent === '画像をコピー'", what="メニューが開く")
         self.key(page, "ArrowDown")
-        self.assertEqual(page.eval("document.activeElement.textContent"), "このページを隠す")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "画像を保存")
         self.key(page, "Escape")
         self.assertTrue(page.eval("document.getElementById('menu-list').hidden && document.activeElement.id === 'menu'"))
         by.press("このページの操作")
@@ -313,13 +319,21 @@ class StudioScreenTest(StudioCase):
         by.choose("画像をコピー")                                      # 許されない場では、保存に切り替えて、そう言う
         page.until(f"{status}.includes('画像を保存した')", what="保存に切り替わる")
         self.assertEqual(page.eval("window.saved.length"), 1)
+        by.press("このページの操作")
+        by.choose("画像を保存")
+        page.until(f"{status}.includes('ページ目の画像を保存した')", what="ページの画像を保存")
+        self.assertEqual(page.eval("window.saved.length"), 2)
 
         page.eval("scrollTo(0, 0)")
         by.focus("資料のメニュー")                                       # 上の帯のメニューも、キーだけで開けて選べる
         self.key(page, "Enter")
         page.until("document.activeElement.id === 'show'", what="資料のメニューが開く")
         self.key(page, "ArrowDown")
-        self.assertEqual(page.eval("document.activeElement.textContent"), "PDF を書き出す")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "エクスポート")
+        self.key(page, "ArrowRight")
+        self.assertEqual(page.eval("document.activeElement.textContent"), "PDF")
+        self.key(page, "ArrowLeft")
+        self.assertTrue(page.eval("document.getElementById('exports').hidden && document.activeElement.id === 'export-menu'"))
         self.key(page, "Escape")
         self.assertTrue(page.eval("document.getElementById('app-list').hidden && document.activeElement.id === 'app-menu'"))
         page.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": False})

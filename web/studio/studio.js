@@ -5,7 +5,7 @@ const frame = $("frame");
 let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
 let peek = null, peekKey = "";                                                                // 隠したページを見ている間の id（サーバの「いまのページ」は、出るページのまま）
-let pending = null, drag = null, dragged = false, showing = null, note = "";             // note: 次に状態が変わるまで出す 1 行                                             // pending: 送ったがまだ返っていない並び
+let pending = null, drag = null, dragged = false, showing = null, note = "", wanted = null;             // wanted: 選んだ書き出し {format, n}。出来たら、帯の下に入口を出す。note: 次に状態が変わるまで出す 1 行                                             // pending: 送ったがまだ返っていない並び
 const thumbs = new Map();                                                                     // id → 小さな絵。描き直しの間は、前の絵を残す
 
 function el(tag, props, ...kids) {
@@ -43,7 +43,7 @@ function part(name, data, draw) {
 function doing(s) {
   const label = s.busy, at = s.say || "", head = "作業中: ";
   let m;
-  if ((m = /^(.+) を書き出す$/.exec(label))) return `${head}${m[1]} を書き出しています…`;
+  if ((m = /^(.+) を書き出す$/.exec(label))) return `${head}${named(FORMATS[m[1].toLowerCase()] || m[1])}書き出しています…`;
   if ((m = /絵を (\d+) 枚中 (\d+) 枚描いた/.exec(at))) return `${head}絵を描いています（${m[1]} 枚中 ${m[2]} 枚できた）…`;
   if ((m = /絵を (\d+) 枚描いている/.exec(at))) return `${head}絵を描いています（${m[1]} 枚）…`;
   if (label === "元に戻す") return `${head}元に戻しています…`;
@@ -60,7 +60,7 @@ function line() {
   if (!s) text = text || "つないでいる";
   else if (!text && (s.busy || s.waiting)) text = (s.busy ? doing(s) : "作業中: 順番を待っています…") + waiting;
   else if (!text && last) {
-    text = last.said.replace(/。検査の誤りは無い/, "");
+    text = last.said.replace(/。検査の誤りは無い/, "").replace(/^書き出した: [^。]*?\/out\/[^。]*?(\.\w+|\/)(?=。|$)/, "書き出した");      // ファイルの場所は出さない
     bad = !last.ok;
     if (d && (d.errors || d.warnings)) alerts = [d.errors && `検査の誤り ${d.errors} 件`, d.warnings && `注意 ${d.warnings} 件`].filter(Boolean).join("・");
   }
@@ -70,7 +70,9 @@ function line() {
   $("note").classList.toggle("busy", Boolean(s && (s.busy || s.waiting)));
   $("stop").hidden = !(s && s.busy);
   $("show").disabled = !(d && d.url) || Boolean(s.busy) || s.waiting > 0;      // 描き直しの前の資料には、隠したページが残っている
-  $("pdf").disabled = !(d && d.pages.length);
+  $("export-menu").disabled = !(d && d.pages.length);
+  document.querySelector('[data-format="html"]').disabled = !(d && d.url);
+  document.querySelector('[data-format="mp4"]').hidden = !(d && d.video);
 }
 
 const now = () => state.deck && state.deck.pages.find((p) => p.id === state.deck.page);
@@ -264,7 +266,7 @@ function draw() {
   line();
   if (d) peekKey = peek ? peekKey || d.key : d.key;
   $("bar").hidden = empty;
-  if (empty) { peek = null; $("pdf-files").replaceChildren(); delete shown.pdf; place(); return; }
+  if (empty) { peek = null; wanted = null; got(); place(); return; }
   if (!drag?.on) {
     const sel = peek || d.page, moved = shown.at !== sel;   // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
     part("pages", { order: d.order, page: sel }, pagesList);
@@ -285,10 +287,32 @@ function draw() {
   });
   part("undo", d.undo, (x) => { $("undo").disabled = !x; $("undo").replaceChildren("元に戻す", el("small", {}, x ? `戻るもの: ${x}` : "戻せる直しは無い")); });
   part("fill", d.empty, (x) => { $("fill").hidden = !x.length; $("fill").textContent = `描いていない絵を描く（${x.join("・")} ページ目）`; });
-  part("pdf", { title: d.title, file: d.files.find((f) => f.name === "deck.pdf") }, ({ title, file }) => $("pdf-files").replaceChildren(...(file
-    ? [el("a", { href: file.url, target: "_blank", rel: "noopener" }, "PDF を開く"), el("a", { href: file.url, download: `${title}.pdf` }, "PDF を保存する")] : [])));
-  part("files", d.files, (x) => $("files").replaceChildren(...x.filter((f) => f.name !== "deck.pdf").map((f) => el("a", { href: f.url, target: "_blank", rel: "noopener", role: "menuitem", tabindex: "-1" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`))));
+  got();
   place();
+}
+
+const FORMATS = { pdf: "PDF", pptx: "PPTX", html: "HTML", mp4: "動画" };
+const named = (label) => `${label}${/[A-Z]$/.test(label) ? " " : ""}を`;       // 「PDF を」「動画を」
+
+/** 選んだ形式が出来ていれば、開く・保存の入口を出す。 */
+function got() {
+  const s = state, d = s.deck;
+  if (wanted && (!d || d.key !== wanted.key)) wanted = null;
+  const file = wanted && s.done >= wanted.n && d.files.find((f) => f.name === `deck.${wanted.format}`);
+  const label = file && FORMATS[wanted.format];
+  part("got", file ? [file.url, label, d.title, d.stamp] : null, (x) => $("got").replaceChildren(...(x
+    ? [el("a", { href: `${x[0]}?v=${x[3]}`, target: "_blank", rel: "noopener" }, `${named(x[1])}開く`), el("a", { href: `${x[0]}?v=${x[3]}`, download: `${x[2]}.${x[0].split(".").pop()}` }, `${named(x[1])}保存する`)] : [])));
+}
+
+/** 出来ていて古くなければそのまま渡し、無ければ書き出してから渡す。 */
+async function give(format) {
+  const d = state.deck, key = d.key;
+  if (!state.busy && !state.waiting && d.files.some((f) => f.name === `deck.${format}`)) { wanted = { key, format, n: 0 }; got(); return tell(`${FORMATS[format]} はできている`); }
+  const mine = wanted = { key, format, n: Infinity };
+  got();
+  if (format === "html") { mine.n = 0; return got(); }
+  const r = await send("export", { format });
+  if (r) mine.n = r.n;
 }
 
 async function watch() {
@@ -329,7 +353,7 @@ $("still").addEventListener("wheel", (e) => {                           // 隠�
 // このページの操作（⋮）
 /** 開くボタンと項目の並び。矢印で選び、Esc で閉じる。閉じる・開く の関数を返す。 */
 function dropdown(button, list) {
-  const box = button.parentElement, items = () => [...list.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  const box = button.parentElement, items = () => [...list.querySelectorAll('[role="menuitem"]:not(:disabled)')].filter((x) => !x.closest("[hidden]"));
   const set = (open) => {
     list.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
@@ -348,29 +372,53 @@ function dropdown(button, list) {
   return set;
 }
 const menu = dropdown($("menu"), $("menu-list")), appMenu = dropdown($("app-menu"), $("app-list"));
-$("app-list").addEventListener("click", (e) => { if (e.target.closest('[role="menuitem"]')) { appMenu(false); $("app-menu").focus(); } });
+// 「エクスポート」は、その場で下に開く（狭い幅でもはみ出さない）
+function exports(open) {
+  $("exports").hidden = !open;
+  $("export-menu").setAttribute("aria-expanded", String(open));
+}
+$("export-menu").onclick = () => { exports($("exports").hidden); if (!$("exports").hidden) $("exports").querySelector("button").focus(); };
+$("app-list").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" && e.target === $("export-menu")) { e.preventDefault(); if ($("exports").hidden) $("export-menu").click(); }
+  else if ((e.key === "ArrowLeft" || e.key === "Escape") && !$("exports").hidden) { e.preventDefault(); e.stopPropagation(); exports(false); $("export-menu").focus(); }
+});
+$("app-menu").addEventListener("click", () => exports(false));
+$("app-list").addEventListener("click", (e) => { const x = e.target.closest('[role="menuitem"]'); if (x && x !== $("export-menu")) { appMenu(false); $("app-menu").focus(); } });
 
 function tell(text) { note = text; line(); }
-/** いまのページの画像（書き出しと同じ絵）をクリップボードへ。許されない場では、画像を保存する。 */
-async function copyPage() {
+/** メニューを閉じて、見ているページの画像（書き出しと同じ絵）を返す。まだ無ければ、そう言って null。 */
+function picture() {
   const d = state.deck, p = peek ? selected() : now();
   menu(false);
   $("menu").focus();
-  if (!p || !p.image || (!peek && !p.checked)) return tell(peek ? "このページの画像はまだ無い" : "描き直しの途中なので、終わってからもう一度選ぶ");
-  const name = peek ? "隠したページ" : `${p.no} ページ目`;
-  const png = fetch(p.image).then((r) => { if (!r.ok) throw new Error("画像が無い"); return r.blob(); });
+  if (!p || !p.image || (!peek && !p.checked)) { tell(peek ? "このページの画像はまだ無い" : "描き直しの途中なので、終わってからもう一度選ぶ"); return null; }
+  return { url: p.image, label: peek ? "隠したページ" : `${p.no} ページ目`, file: `${d.title}-${p.no || p.id}.png` };
+}
+const download = (href, name) => el("a", { href, download: name }).click();
+function savePage() {
+  const x = picture();
+  if (!x) return;
+  download(x.url, x.file);
+  tell(`${x.label}の画像を保存した`);
+}
+/** クリップボードへ。許されない場では、画像を保存する。 */
+async function copyPage() {
+  const x = picture();
+  if (!x) return;
+  const png = fetch(x.url).then((r) => { if (!r.ok) throw new Error("画像が無い"); return r.blob(); });
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);        // 押した直後に呼ぶ（待ってからだと、断るブラウザがある）
-    tell(`${name}の画像をコピーした`);
+    tell(`${x.label}の画像をコピーした`);
   } catch {
     try {
       const url = URL.createObjectURL(await png);
-      el("a", { href: url, download: `${d.title}-${p.no || p.id}.png` }).click();
+      download(url, x.file);
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      tell(`このブラウザではコピーできないので、${name}の画像を保存した`);
-    } catch { tell(`${name}の画像をコピーも保存もできなかった。少し待ってもう一度選ぶ`); }
+      tell(`このブラウザではコピーできないので、${x.label}の画像を保存した`);
+    } catch { tell(`${x.label}の画像をコピーも保存もできなかった。少し待ってもう一度選ぶ`); }
   }
 }
+$("save").onclick = savePage;
 $("copy").onclick = copyPage;
 $("hide-this").onclick = () => { const x = selected(); menu(false); $("menu").focus(); if (x) hide(x, !x.hidden); };
 $("prev").onclick = () => move(-1);
@@ -378,7 +426,6 @@ $("next").onclick = () => move(1);
 $("step").onclick = () => { const d = state.deck; send("page", { page: d.page, stop: d.stop < d.stops - 1 ? d.stop + 1 : 0, stops: d.stops }); };
 $("overlay").onclick = () => { overlay = !overlay; $("overlay").setAttribute("aria-pressed", String(overlay)); $("overlay").textContent = overlay ? "検査を消す" : "検査を重ねて見る"; place(); };
 $("stop").onclick = () => send("stop");
-$("pdf").onclick = () => send("export", { format: "pdf" });
 
 /** 書き出した 1 枚の HTML を、いまのページから全画面で開く。再生の仕組みは、資料の中の物をそのまま使う。 */
 function startShow() {
@@ -410,7 +457,7 @@ addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) en
 addEventListener("keydown", (e) => { if (e.key === "Escape") endShow(); });
 $("undo").onclick = () => send("undo");
 $("fill").onclick = () => send("fill");
-$("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) send("export", { format: f.dataset.format }); };
+$("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) give(f.dataset.format); };
 $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { text: $("ask-text").value })) $("ask-text").value = ""; };
 $("new-form").onsubmit = async (e) => { e.preventDefault(); if (await send("new", { text: $("new-text").value, material: $("new-material").value })) { $("new-text").value = ""; $("new-material").value = ""; } };
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる

@@ -21,7 +21,7 @@ from .writer import WriterFailed
 
 WEB = REPO / "web" / "studio"
 PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
-FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
+FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx|mp4)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
 HIDDEN = re.compile(r"hidden/([a-z0-9][a-z0-9_-]*\.png)")
 WAIT = 20                          # 変わるのを待つ長さ（秒）
 BODY = 2_000_000

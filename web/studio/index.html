@@ -14,20 +14,20 @@
     <button id="app-menu" type="button" aria-label="資料のメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="app-list">≡</button>
     <div id="app-list" class="menu" role="menu" aria-label="資料のメニュー" hidden>
       <button id="show" type="button" role="menuitem" tabindex="-1" disabled>スライドショー（全画面）</button>
-      <button id="pdf" type="button" role="menuitem" tabindex="-1" disabled>PDF を書き出す</button>
-      <div id="exports" role="none">
-        <button type="button" role="menuitem" tabindex="-1" data-format="png">画像を書き出す</button>
-        <button type="button" role="menuitem" tabindex="-1" data-format="pptx">PPTX を書き出す</button>
-        <button type="button" role="menuitem" tabindex="-1" data-format="mp4">動画を書き出す</button>
+      <button id="export-menu" type="button" role="menuitem" tabindex="-1" aria-expanded="false" aria-controls="exports">エクスポート</button>
+      <div id="exports" role="group" aria-label="エクスポート" hidden>
+        <button type="button" role="menuitem" tabindex="-1" data-format="pdf">PDF</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="pptx">PPTX</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="html">HTML</button>
+        <button type="button" role="menuitem" tabindex="-1" data-format="mp4" hidden>動画</button>
       </div>
-      <div id="files" role="none"></div>
     </div>
   </div>
 </header>
 <div id="note">
   <p id="say" role="status" aria-live="polite" aria-label="いまの進み"></p>
-  <button id="stop" type="button" hidden>止める</button>
-  <span id="pdf-files"></span>
+  <span id="got"></span>
+  <button id="stop" type="button" aria-label="止める" title="止める" hidden><span aria-hidden="true">■</span></button>
 </div>
 </div>
 <div id="showing" hidden><button id="leave" type="button">スライドショーを終える</button></div>
@@ -42,6 +42,7 @@
         <button id="menu" type="button" aria-label="このページの操作" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list">⋮</button>
         <div id="menu-list" class="menu" role="menu" aria-label="このページの操作" hidden>
           <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
+          <button id="save" type="button" role="menuitem" tabindex="-1">画像を保存</button>
           <button id="hide-this" type="button" role="menuitem" tabindex="-1">このページを隠す</button>
         </div>
       </div>

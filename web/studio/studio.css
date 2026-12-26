@@ -10,16 +10,16 @@ h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-
 #app-menu { min-height: 36px; min-width: 44px; padding: 0 12px; font-size: 22px; line-height: 1; }
 #note { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--sub); }
 #note:has(#say:empty):not(:has(a)) { border: 0; }
-#say { flex: 1 1 14em; margin: 0; padding: 4px 0; overflow-wrap: anywhere; }
+#say { flex: 1 1 0; min-width: 10em; margin: 0; padding: 4px 0; overflow-wrap: anywhere; }
 #say:empty { padding: 0; }
 #say strong { color: var(--bad); }
 #say.ng { color: var(--bad); font-weight: 700; }
 #note.busy #say::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--key); border-right-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { #note.busy #say::before { animation: none; } }
-#stop { min-height: 36px; padding: 2px 14px; }
-#pdf-files { display: flex; gap: 12px; }
-#pdf-files a { font-weight: 600; color: var(--key); }
+#got { display: flex; gap: 12px; }
+#got a { font-weight: 600; color: var(--key); }
+#stop { margin-left: auto; width: 32px; height: 32px; min-height: 32px; padding: 0; margin-block: 2px; border-radius: 50%; border-color: var(--bad); color: var(--bad); font-size: 13px; line-height: 1; }
 #showing { position: fixed; inset: 0; z-index: 10; background: #000; }
 #showing iframe { display: block; width: 100%; height: 100%; border: 0; }
 #showing button { position: absolute; top: 12px; right: 12px; opacity: .8; }
@@ -62,8 +62,10 @@ main > section > * + *, aside > section > * + *, form > * + * { margin-top: 12px
 .menu { position: absolute; top: 100%; right: 0; z-index: 3; display: grid; width: max-content; min-width: 14em; max-height: 80vh; overflow-y: auto; padding: 4px; background: var(--paper); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .2); }
 .menu button, .menu a { min-height: 40px; padding: 8px 14px; border: 0; text-align: left; font-weight: 600; color: var(--ink); text-decoration: none; }
 .menu button:hover, .menu button:focus, .menu a:hover, .menu a:focus { background: var(--bg); }
-#exports, #files { display: grid; }
-#exports { border-top: 1px solid var(--line); }
+#exports { display: grid; }
+#exports button { padding-left: 32px; font-weight: 400; }
+#export-menu::after { content: " ▸" / ""; }
+#export-menu[aria-expanded="true"]::after { content: " ▾" / ""; }
 #frame.away { display: none; }
 #still { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--paper); }
 #frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--paper); }

@@ -142,7 +142,8 @@ class Desk:
         return {**base, "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
                 "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "undo": edit.last(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
-                "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx") if (out_of(root) / n).is_file()],
+                "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
+                "video": any(p["mode"] == "motion" for p in pages),          # 動画は、動きのページがある資料だけ
                 "ideas": {"asked": ideas["asked"], "chosen": ideas["chosen"], "options": [{"no": i, "title": o["title"]} for i, o in enumerate(ideas["options"], 1)]} if ideas else None}
 
     # --- 案 ---
