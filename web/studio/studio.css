@@ -43,6 +43,7 @@ main > section > * + *, aside > section > * + *, form > * + * { margin-top: 12px
 #pages img, #pages .blank { width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); background: var(--bg); }
 #pages .blank { display: grid; place-items: center; font-size: 12px; color: var(--sub); }
 #pages li.off img, #pages li.off .blank { opacity: .3; }
+#pages li.off .thumb[aria-current] { background: var(--paper); border-width: 4px; }
 
 #view > #corner { display: flex; justify-content: flex-end; position: relative; margin: 0; }
 #view > #corner + * { margin-top: 6px; }
