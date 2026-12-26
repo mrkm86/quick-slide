@@ -379,6 +379,16 @@ class EditByWordsTests(StudioCase):
         self.assertEqual((s["page"], [(x["id"], x["hidden"]) for x in s["order"]]), ("cover", [("end", False), ("cover", False), ("plan", True)]))
         self.assertTrue(s["order"][2]["image"], "隠したページの絵が無い")
 
+    def test_hide_by_words(self) -> None:
+        """言葉で「隠して」と頼んでも、成功と出て描き直し、見ていたページの隣を見せる。"""
+        make(self.work)
+        d = self.desk([one({"do": "page-set", "page": 3, "key": "hidden", "value": True})])
+        d.look("end")
+        told = self.say(d, "3 ページ目を隠して")
+        self.assertTrue(told["ok"], told)
+        s = self.idle(d)["deck"]
+        self.assertEqual((s["page"], [p["checked"] for p in s["pages"]], [x["hidden"] for x in s["order"]]), ("plan", [True, True], [False, False, True]))
+
     def test_hand_painter_says_where_the_order_is(self) -> None:
         root = make(self.work)
         d = self.desk([one({"do": "mode", "page": 1, "value": "image", "draw": {"words": ["窓口をひとつに"], "scene": "朝の受付"}})])

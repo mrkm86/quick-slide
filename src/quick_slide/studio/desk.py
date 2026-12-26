@@ -39,6 +39,7 @@ class Desk:
         self.root: Path | None = None
         self.page = ""
         self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
+        self.taken = self.done = 0                         # 順番待ちに入れた数と、終えた数。画面が、自分の頼みがもう映ったかを知る
         self.stops = (0, 1)
         self.jobs: queue.Queue = queue.Queue(WAITING)
         self.seen: tuple = ()
@@ -98,14 +99,14 @@ class Desk:
         return self.state()
 
     def state(self) -> dict:
-        v, rows = self.v, []
+        v, done, rows = self.v, self.done, []          # done は、中身を読む前に控える
         for n, d in enumerate(self.decks(), 1):
             try:
                 title = json.loads((d / "deck.json").read_text(encoding="utf-8")).get("title")
             except (OSError, ValueError, AttributeError):
                 title = None
             rows.append({"no": n, "key": self.key(d), "title": str(title or d.name), "open": d == self.root})
-        return {"v": v, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
+        return {"v": v, "done": done, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
                 "deck": self._deck(), "writer": self.writer.name(), "painter": HANDS.get(self.hand, Path(self.hand).name),
                 "tastes": [{"name": n, "title": _taste_title(n)} for n in M.TASTES], "modes": [{"name": k, "title": t} for k, t in MODE_NAMES.items()]}
 
@@ -172,12 +173,16 @@ class Desk:
             with contextlib.suppress(deckio.DeckError):
                 more["view"] = (deckio.load(root), self.page)
         try:
-            self.jobs.put_nowait((name, more, root))
+            with self.cond:
+                self.jobs.put_nowait((name, more, root))
+                self.taken += 1
+                n = self.taken
         except queue.Full:
             with self.cond:
                 self.todo -= 1
             raise Busy(f"順番待ちがいっぱい（{WAITING} つ）。前の頼みごとが終わるのを待つ") from None
         self.bump()
+        return n
 
     def open(self, key: str) -> None:
         root = self.find(key)
@@ -220,6 +225,7 @@ class Desk:
                 self.busy, self.plan = "", []
                 with self.cond:
                     self.todo -= 1
+                    self.done += 1
                 self.bump()
 
     def _need(self) -> Path:
@@ -265,15 +271,10 @@ class Desk:
 
     def do_op(self, op: dict) -> str:
         root = self._need()
-        hiding = op.get("do") == "page-set" and op.get("key") == "hidden"
-        ids = [p.id for p in deckio.load(root).pages]
         with edit.alone(root):
             got, mine = edit.apply_all(root, [op]), edit.last_id(root)
-        if hiding and op.get("value") and op.get("page") == self.page and self.page in ids:      # 見ていたページを隠したら、隣を見せる
-            at = ids.index(self.page)
-            self.look([*ids[at + 1:], *reversed(ids[:at])][0])
-        # 並べ替えと表示の切り替えは、見ているページを動かさない
-        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=not (hiding or op.get("do") == "move"))
+        # 並べ替えは、見ているページを動かさない
+        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=op.get("do") != "move")
 
     def do_undo(self, force: bool = False) -> str:
         root = self._need()
@@ -387,7 +388,13 @@ class Desk:
         """当てた直しを描いて、結果を 1 文にする。絵にしたページは、絵も描く。直しで新しく誤りが出たら、1 度だけ書き手に戻す。"""
         root = self.root
         deck = deckio.load(root)
-        if jump and len(hit) == 1:
+        shown = [p.id for p in deck.pages]
+        if self.page and self.page not in shown:          # 見ていたページが隠れたら、隣を見せる（ボタンでも、言葉でも、案でも）
+            every = [p.id for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]
+            if self.page in every:
+                at = every.index(self.page)
+                self.look(next(x for x in [*every[at + 1:], *reversed(every[:at])] if x in shown))
+        elif jump and len(hit) == 1 and hit <= set(shown):
             self.look(next(iter(hit)))
         said = "。".join(g["say"] for g in got) if len(got) <= 3 else f"{len(hit)} ページを直した"
         try:

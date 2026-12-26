@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   if (window.parent === window) return;
-  var root = document.documentElement, last = 0, sum = 0, sent = false;
+  var root = document.documentElement, last = 0, sum = 0, sent = 0, size = 0;
   if (new URLSearchParams(location.search).has("show")) {
     addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !e.defaultPrevented && !root.classList.contains("qs-listing")) window.parent.postMessage({ qs: "leave" }, "*");
@@ -19,11 +19,13 @@
   addEventListener("wheel", function (e) {
     if (e.ctrlKey || !onPage(e.target)) return;
     e.preventDefault();
-    var now = performance.now();
-    if (now - last > 200) { sum = 0; sent = false; }      // ひと続きの動き（指の惰性も）で、1 ページだけ
+    var now = performance.now(), by = e.deltaMode ? e.deltaY * 40 : e.deltaY, was = size;
+    size = Math.abs(by);
+    // 動きが途切れたか向きが変わったら、次の 1 回。回し続けているときも、間を空けて次を受ける（惰性は小さくなっていくので、数えない）
+    if (now - last > 200 || by * sum < 0 || (sent && now - sent > 300 && size >= was && size >= 20)) { sum = 0; sent = 0; }
     last = now;
-    sum += e.deltaMode ? e.deltaY * 40 : e.deltaY;
-    if (!sent && Math.abs(sum) >= 40) { sent = true; window.parent.postMessage({ qs: "wheel", by: sum > 0 ? 1 : -1 }, "*"); }
+    sum += by;
+    if (!sent && Math.abs(sum) >= 40) { sent = now; window.parent.postMessage({ qs: "wheel", by: sum > 0 ? 1 : -1 }, "*"); }
   }, { capture: true, passive: false });
   var css = document.createElement("style");
   css.textContent = ".qs-dock{display:none!important}";   // 発表の部品は、下の端に重なるので出さない（キーは効く）

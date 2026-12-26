@@ -16,6 +16,7 @@ if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
 from studio_helpers import StudioCase, make, one  # noqa: E402
+from quick_slide.studio.engine import edit  # noqa: E402
 from test_studio import bookish  # noqa: E402
 
 from . import browser  # noqa: E402
@@ -123,6 +124,50 @@ class StudioScreenTest(StudioCase):
     def middle(self, page, selector: str) -> list[float]:
         return page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
 
+    def wheel(self, page, by: int, to: str) -> None:
+        """枠の上でホイールを回して、ページが替わるまで。描いた直後の枠には届かないことがあるので、替わらないときだけ回し直す。"""
+        for _ in range(5):
+            time.sleep(1)
+            self.mouse(page, "mouseWheel", *self.middle(page, "#frame"), deltaX=0, deltaY=by)
+            for _ in range(20):
+                if page.eval(f"state.deck.page === '{to}'"):
+                    return
+                time.sleep(0.1)
+        self.fail(f"ホイールで {to} へ移らない")
+
+    def test_wheel_keeps_going_and_keys_do_not_bounce(self) -> None:
+        """回し続ければ続けて移り、惰性だけでは 1 ページ。一覧で ↓ を続けて押しても、前のページに戻されない。"""
+        root = make(self.work)
+        for n in range(4):                                            # 段のあるページを足して、7 ページにする
+            edit.apply(root, {"do": "add", "id": f"more{n}", "title": f"足した {n}", "html": f'<section><h2>足した {n}</h2><p data-step="1">一</p><p data-step="2">二</p></section>'})
+            edit.apply(root, {"do": "mode", "page": f"more{n}", "value": "motion"})
+        page, by = self.screen(self.desk([]))
+        page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
+        no = "state.deck.pages.findIndex((p) => p.id === state.deck.page) + 1"
+        self.wheel(page, 120, "plan")
+        time.sleep(1)
+        x, y = self.middle(page, "#frame")
+        for delta in (100, 80, 60, 45, 30, 20, 12, 8, 5, 3):          # 指で払ったあとの惰性
+            self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=delta)
+            time.sleep(0.08)
+        time.sleep(1)
+        self.assertEqual(page.eval(no), 3, "惰性で 2 ページ以上進んだ")
+        for _ in range(12):                                           # 回し続ける
+            self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=120)
+            time.sleep(0.1)
+        time.sleep(1)
+        self.assertGreaterEqual(page.eval(no), 5, "回し続けても進まない")
+
+        by.press("1 ページ目を開く: 窓口を、ひとつにする")
+        page.until("state.deck.page === 'cover'")
+        time.sleep(1)
+        by.focus("1 ページ目を開く: 窓口を、ひとつにする")
+        for _ in range(6):
+            self.key(page, "ArrowDown")
+        time.sleep(3)
+        self.assertEqual(page.eval(f"[{no}, shownUrl.split('#')[1]]"), [7, "7"])
+        page.raise_if_broken()
+
     def test_order_hide_scroll_show_and_pdf(self) -> None:
         """一覧はキーとつまむ操作で並べ替えられ、隠せる。中央は押しても送らずホイールで送る。スライドショーと PDF は、隠したページを出さず、並び順のとおり。"""
         root = make(self.work)
@@ -180,24 +225,42 @@ class StudioScreenTest(StudioCase):
         on("cover")
         time.sleep(2)
         x, y = self.middle(page, "#frame")
+        self.wheel(page, 120, "end")                                  # ホイールで次へ。枠に届くことを先に確かめる
+        self.wheel(page, -120, "cover")
+        time.sleep(1)
         self.mouse(page, "mousePressed", x, y)                        # 押しても送らない
         self.mouse(page, "mouseReleased", x, y)
         time.sleep(1)
         self.assertEqual(page.eval("state.deck.page"), "cover")
-        self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=120)    # ホイールで次へ
-        on("end")
-        time.sleep(1)
-        self.mouse(page, "mouseWheel", x, y, deltaX=0, deltaY=-120)
-        on("cover")
-        time.sleep(1)
 
+        page.eval("window.blank = 0; new MutationObserver(() => { if (document.getElementById('frame').hidden) window.blank++; }).observe(document.getElementById('frame'), { attributes: true })")
+        done = page.eval("state.done")
+        by.press("PDF を書き出す")
+        page.until(f"state.done > {done}", seconds=90, what="PDF ができる")
+        self.assertEqual(page.eval("window.blank"), 0, "書き出しの間に、中央のスライドが消えた")
         by.press("スライドショー（全画面）")
         page.until("showing !== null && showing.frame.src.endsWith('#1')", what="いまのページから始まる")
         time.sleep(1.5)
         self.key(page, "ArrowRight")
         page.until("showing.at === 2", what="キーで進む")
-        self.key(page, "Escape")
+        frame = page.frame("#showing iframe")                          # Esc で枠が消えるので、押したキーの返事を待つと止まることがある。枠の中で起こす
+        frame.eval("setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), 0)")
+        frame.close()
         page.until("showing === null && !document.querySelector('#showing iframe')", what="Esc で戻る")
+        on("end")
+        page.eval("go('cover')")
+        on("cover")
+        page.until("!document.fullscreenElement", what="全画面を抜けた")
+        where = self.middle(page, "#show")                              # 本物の押し方なら全画面になる。そこでも押して進む
+        self.mouse(page, "mousePressed", *where)
+        self.mouse(page, "mouseReleased", *where)
+        page.until("!!document.fullscreenElement && showing !== null", what="全画面で始まる")
+        time.sleep(1.5)
+        self.mouse(page, "mousePressed", 700, 300)                      # ヘッドレスの画面（800×600）の内側を押す
+        self.mouse(page, "mouseReleased", 700, 300)
+        page.until("showing.at === 2", what="全画面で、押して進む")
+        page.eval("document.exitFullscreen()")                        # 全画面の Esc はブラウザが受けて、全画面を抜ける
+        page.until("showing === null && !document.fullscreenElement", what="全画面から戻る")
         on("end")
         time.sleep(1)
         status = "document.querySelector('[role=status]').textContent"

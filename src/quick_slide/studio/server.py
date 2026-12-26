@@ -127,14 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "JSON が読めない"})
         try:
-            self._do(self.path, a)
+            n = self._do(self.path, a)
         except (deckio.DeckError, WriterFailed) as e:
             return self._json(400, {"error": str(e)})
         except Busy as e:
             return self._json(409, {"error": str(e)})
         except (KeyError, TypeError, ValueError):
             return self._json(400, {"error": "頼みごとの形が違う"})
-        return self._json(200, {"ok": True})
+        return self._json(200, {"ok": True, "n": n})                  # n は順番待ちの何件目か（待たせない頼みは null）
 
     def _do(self, path: str, a: dict) -> None:
         desk = self.server.desk

@@ -2,7 +2,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
-let state = null, shown = {}, overlay = false, shownUrl = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
+let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
+let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
 let pending = null, drag = null, dragged = false, showing = null, note = "";             // note: 次に状態が変わるまで出す 1 行                                             // pending: 送ったがまだ返っていない並び
 const thumbs = new Map();                                                                     // id → 小さな絵。描き直しの間は、前の絵を残す
 
@@ -19,13 +20,14 @@ function el(tag, props, ...kids) {
 }
 
 async function send(path, body) {
+  let got = null;
   try {
     const r = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Slide": "1" }, body: JSON.stringify(body || {}) });
-    const got = await r.json();
+    got = await r.json();
     failed = r.ok ? "" : got.error;
   } catch { failed = "画面のサーバにつながらない。止まっていれば、もう一度起こす"; }
   line();
-  return !failed;
+  return !failed && got;
 }
 
 /** 中身が前と同じなら書き直さない（入力の途中や、押そうとしているボタンを消さない）。 */
@@ -49,7 +51,9 @@ const now = () => state.deck && state.deck.pages.find((p) => p.id === state.deck
 
 function place() {
   const d = state.deck, p = now();
+  if (p && !d.url && shownUrl && shownKey === d.key) return;          // 作り直しの間（書き出し・直し）は、前の表示を残す
   if (!p || !d.url) { frame.hidden = true; shownUrl = ""; return; }
+  shownKey = d.key;
   frame.hidden = false;
   const base = new URL(`${d.url}?v=${d.stamp}&frame=1${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.out}${d.stop ? "." + d.stop : ""}`;
   if (to === shownUrl) return;
@@ -93,7 +97,8 @@ function focusPage(id, act = "open") {
 function go(id) {
   const d = state.deck;
   if (id !== d.page) { d.page = id; d.stop = 0; d.stops = 1; draw(); }
-  send("page", { page: id });
+  const mine = want = { id };
+  send("page", { page: id }).then(() => setTimeout(() => { if (want === mine) want = null; }, 1000));
 }
 
 const hide = (x, value) => send("op", { op: { do: "page-set", page: x.id, key: "hidden", value }, label: `「${x.title}」を${value ? "隠す" : "出す"}` });
@@ -104,9 +109,10 @@ async function reorder(id, at) {
   if (at < 0 || at > rest.length || d.order.indexOf(moving) === at) return;
   const after = at ? rest[at - 1].id : 0;
   rest.splice(at, 0, moving);
-  pending = { key: d.key, ids: rest.map((x) => x.id), v: state.v };
+  const mine = pending = { key: d.key, ids: rest.map((x) => x.id), n: Infinity };
   draw();
-  if (!await send("op", { op: { do: "move", page: id, after }, label: `「${moving.title}」を動かす` })) { pending = null; shown = {}; }
+  const got = await send("op", { op: { do: "move", page: id, after }, label: `「${moving.title}」を動かす` });
+  if (got) mine.n = got.n; else { pending = null; shown = {}; }
 }
 
 const shift = (id, by) => reorder(id, state.deck.order.findIndex((x) => x.id === id) + by);
@@ -114,12 +120,15 @@ const shift = (id, by) => reorder(id, state.deck.order.findIndex((x) => x.id ===
 /** 送った並びが返るまでは、その並びで見せる。 */
 function arrange(s) {
   const d = s.deck;
-  if (!pending || !d || d.key !== pending.key || (s.v > pending.v && !s.busy && !s.waiting)) { pending = null; return; }
+  if (!pending || !d || d.key !== pending.key || s.done >= pending.n) { pending = null; return; }   // その頼みが終わるまで
   const at = (x) => pending.ids.indexOf(x.id);
   d.order.sort((a, b) => at(a) - at(b));
   d.pages.sort((a, b) => at(a) - at(b));
   d.pages.forEach((p, i) => { p.no = i + 1; });
 }
+
+// 上の帯の高さは幅で変わる。一覧は、そのすぐ下に残す
+new ResizeObserver(() => document.documentElement.style.setProperty("--head", `${document.querySelector("header").offsetHeight}px`)).observe(document.querySelector("header"));
 
 // 一覧の中の ↑↓ はページを送り、Alt を押しながらなら並べ替える
 $("pages").addEventListener("keydown", (e) => {
@@ -224,6 +233,11 @@ async function watch() {
       if (failed.startsWith("画面のサーバに")) failed = "";
       const was = state && state.deck && state.deck.key;
       if (!state || got.v !== state.v) note = "";
+      if (want && got.deck) {
+        if (got.deck.page === want.id) want = null;
+        else if (got.deck.pages.some((p) => p.id === want.id)) Object.assign(got.deck, { page: want.id, stop: 0, stops: 1 });
+        else want = null;
+      }
       state = got;
       draw();
       if (got.deck && got.deck.key !== was) scrollTo(0, 0);          // 新しい資料が開いたら、上から見せる
