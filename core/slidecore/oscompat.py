@@ -1,6 +1,6 @@
 """OS の差（mac・Linux と Windows）を吸収する 1 か所。標準ライブラリだけで書く。
 
-正本はこの 1 つ。サーバ（`src/quick_slide/oscompat.py`）・エンジン・挿絵のスキルは、みなこれを読む（ADR 0040）。
+正本はこの 1 つ。画面（`src/quick_slide/oscompat.py`）と 3 つの描き方は、みなこれを読む（ADR 0040）。
 
 | やること | mac・Linux | Windows |
 |---|---|---|

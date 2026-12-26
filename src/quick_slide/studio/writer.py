@@ -53,7 +53,7 @@ class Writer:
             return "command", exe
         have = {n: shutil.which(n, path=path) for n in B.BACKENDS}
         try:
-            kind, _ = B.choose_backend(self.choice, None, have)
+            kind = B.choose_backend(self.choice, have)
         except B.WriterFailed as e:
             raise WriterFailed(e.message) from None
         return kind, str(have[kind])
@@ -71,7 +71,7 @@ class Writer:
                         if not r.ok:
                             raise B.WriterFailed("failed", f"文を書くコマンドが失敗した: {(r.stderr_tail or ['理由なし'])[-1][:200]}")
                         return B.extract_json(r.stdout)
-                    return B.ask(kind, exe, prompt, job_dir=Path(d) / "job", env=self.env(), timeout=TIMEOUT, stop=self.stop, no_tools=True)
+                    return B.ask(kind, exe, prompt, job_dir=Path(d) / "job", env=self.env(), timeout=TIMEOUT, stop=self.stop)
                 except B.WriterFailed as e:
                     if e.kind != "format" or n + 1 == TRIES:
                         raise WriterFailed(e.message, e.kind in ("auth", "rate", "missing", "stopped")) from None

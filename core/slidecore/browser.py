@@ -32,7 +32,7 @@ if not __package__:                       # `python3 browser.py` で直に起こ
 from slidecore import places as PL  # noqa: E402
 
 SKILL = "html-slide"
-SETUP_HINT = ("入れ方: `python3 <プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py --setup`（Windows は python3 を py -3 に。自分で入れるなら <プラグイン>/legacy/html-slide/references/deploy.md）")
+SETUP_HINT = ("入れ方: `python3 <プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py --setup`（Windows は python3 を py -3 に。自分で入れるなら <プラグイン>/docs/INSTALL.md）")
 
 
 def _cfg(cfg: dict | None) -> dict:

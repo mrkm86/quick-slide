@@ -1,4 +1,4 @@
-# html-slide の themes/default.yaml と値が同じ（image-slide の tests が見比べる）。image-slide は描く指示の色に使う（muted・surface があれば添える）
+# 描く指示の色に使う（muted・surface があれば添える）
 # 資料の既定の色。DADS（デジタル庁デザインシステム）のシアンの段。白の地・Gray-800 の文字・シアンの主役の色1つ（差し色は書かない＝主役の色と同じ）
 # （2026-10-05 に青から替え、2026-10-10 に DADS の段へ）
 # キーは background・ink・primary（必須）と accent・muted・surface・font（任意）。ほかの色は scripts/deck.py が DADS の作り方（keycolors）で作る

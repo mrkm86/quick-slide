@@ -1,6 +1,4 @@
-"""会話からの更新（`skills/quick-slide/scripts/quick_slide_update.py`）と、古い版のサーバの入れ替えの断り方
-（`quick_slide_start.replace_outdated_server`）。GitHub もアプリの CLI も呼ばない（差し替える）。
-入れ替えを本物のサーバで確かめるのは tests/test_skill_start.py。"""
+"""会話からの更新（`skills/quick-slide/scripts/quick_slide_update.py`）。GitHub もアプリの CLI も呼ばない（差し替える）。"""
 
 from __future__ import annotations
 
@@ -12,6 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import REPO, temp_dir
+
+from quick_slide.updates import is_newer
 
 SCRIPTS = REPO / "skills" / "quick-slide" / "scripts"
 
@@ -26,7 +26,6 @@ def load(name: str):
 
 
 update = load("quick_slide_update")
-start = load("quick_slide_start")
 
 
 def plugin_at(root: Path, version: str) -> Path:
@@ -36,7 +35,7 @@ def plugin_at(root: Path, version: str) -> Path:
 
 
 def latest(version: str, current: str = "2.0.0") -> dict:
-    return {"current_version": current, "latest_version": version, "update_available": start.is_newer(version, current),
+    return {"current_version": current, "latest_version": version, "update_available": is_newer(version, current),
             "release_url": f"https://github.com/x/y/releases/tag/v{version}", "notes": "- 新しいこと", "error": None}
 
 
@@ -134,44 +133,6 @@ class UpdateRunTests(unittest.TestCase):
             ok, done = update.run_commands([["claude", "plugin", "update", "quick-slide@quick-slide"]])
         self.assertFalse(ok)
         self.assertEqual(done[0]["reason"], "not_found")
-
-
-class OutdatedServerTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = temp_dir(self)
-        self.repo = plugin_at(self.tmp / "plugin", "2.1.0")
-
-    def swap(self, running: dict | None, *, codex: bool = False):
-        calls: list = []
-        with mock.patch.object(start.common, "_running_server", return_value=running), \
-                mock.patch.object(start.common, "inside_codex", return_value=codex), \
-                mock.patch.object(start.subprocess, "run", side_effect=lambda *a, **k: calls.append(a) or mock.Mock(
-                    returncode=0, stdout=json.dumps({"ok": True, "stopped": True}))):
-            got = start.replace_outdated_server(self.repo, self.tmp / "home", 5.0)
-        return got, calls
-
-    def test_versions(self) -> None:
-        self.assertTrue(start.is_newer("2.1.0", "2.0.0"))
-        self.assertTrue(start.is_newer("2.1.0", "2.1.0-rc.1"))
-        self.assertFalse(start.is_newer("2.0.0", "2.0.0"))
-        self.assertFalse(start.is_newer("2.0.0", "2.0.0a2"))   # 版の形でないものとは比べない
-
-    def test_older_idle_server_is_stopped(self) -> None:
-        got, calls = self.swap({"version": "2.0.0", "busy": 0})
-        self.assertEqual(got, {"from": "2.0.0", "to": "2.1.0", "replaced": True})
-        self.assertEqual(calls[0][0][-1], "stop")
-
-    def test_busy_server_is_kept(self) -> None:
-        got, calls = self.swap({"version": "2.0.0", "busy": 2})
-        self.assertEqual(got, {"from": "2.0.0", "to": "2.1.0", "replaced": False, "busy": 2})
-        self.assertEqual(calls, [])
-
-    def test_same_or_newer_server_and_codex_are_left_alone(self) -> None:
-        for running, codex in (({"version": "2.1.0", "busy": 0}, False), ({"version": "3.0.0", "busy": 0}, False),
-                               (None, False), ({"version": "2.0.0", "busy": 0}, True)):
-            got, calls = self.swap(running, codex=codex)
-            self.assertIsNone(got, (running, codex))
-            self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

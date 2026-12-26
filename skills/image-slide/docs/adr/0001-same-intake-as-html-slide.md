@@ -31,3 +31,7 @@
 ## 今後
 
 html-slide の入力を quick-slide の形（ブランド・フォーマット・企画）に合わせるときは、テーマ・フッタ・ロゴの受け方を html-slide と一緒に変える。受け口は2つのエンジンで同じであり続ける。
+
+## 変わったこと（2026-12-26）
+
+前の版の html-slide を外したので、台本を共有する相手はいなくなった（`docs/adr/0047-drop-old-engines-and-screen.md`）。口と読み方は変えない。書き方の正本は [`script-format.md`](../../references/script-format.md)、使える型・キーは `scripts/script_io.py` が決める。

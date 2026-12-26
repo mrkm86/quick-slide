@@ -55,3 +55,7 @@ macOS と Windows の両方を今から回す: 非公開のあいだは無料枠
 Linux で回す: 利用者の機械は macOS と Windows で、Windows で壊れたことに気づくのが目的。
 `--setup` そのものを CI で走らせて依存ソフトを入れる: CLI の在りかやログインの確かめまで巻き込み、落ちたときに試験の失敗と見分けにくい
 （`--setup` は `tests/test_p5_setup.py` と `QUICK_SLIDE_FRESH_E2E=1` の通しが見る）。
+
+## 変わったこと（2026-12-26）
+
+前の画面の試験が無くなったので（[ADR 0047](0047-drop-old-engines-and-screen.md)）、`tests/run.sh` は 2 つに分けず、2 並列で 1 回流す。

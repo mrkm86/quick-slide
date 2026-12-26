@@ -1,9 +1,9 @@
 """Windows で壊れる書き方を、mac の試験で先に見つける（静的な検査）。
 
 - `os.open` は `O_BINARY` を付ける。付けないと Windows ではテキストモードで開き、`os.write` が `\\n` を `\\r\\n` に
-  変える（32 バイトの `hmac.key` が 0x0A を含むたびに長くなり、壊れた鍵が残ってサーバが起動しなくなる）
+  変える
 - 試験の偽物（`.py`）は `runnable()` で包んで渡す。Windows は `.py` を直接起こせない
-- OS を見分ける呼び出し（ロック・PID・子を孫ごと止める）は `oscompat.py` に寄せ、4 つの写しを同じに保つ（ADR 0006）
+- OS を見分ける呼び出し（ロック・PID・子を孫ごと止める）は `oscompat.py` に寄せる（ADR 0006）
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# エンジンのプログラムと試験の置き場（スキル・前の版・共通の芯）
-SCRIPT_DIRS = [*sorted((ROOT / "skills").glob("*/scripts")), *sorted((ROOT / "legacy").glob("*/scripts")), ROOT / "core" / "slidecore"]
-TEST_DIRS = [*sorted((ROOT / "skills").glob("*/tests")), *sorted((ROOT / "legacy").glob("*/tests")), ROOT / "core" / "tests"]
+# エンジンのプログラムと試験の置き場（スキル・共通の芯）
+SCRIPT_DIRS = [*sorted((ROOT / "skills").glob("*/scripts")), ROOT / "core" / "slidecore"]
+TEST_DIRS = [*sorted((ROOT / "skills").glob("*/tests")), ROOT / "core" / "tests"]
 SOURCES = [ROOT / "src", *SCRIPT_DIRS]
 
 
@@ -95,7 +95,7 @@ POSIX_ONLY = re.compile(r"^\s*import fcntl|os\.killpg\(|os\.kill\([^)]*,\s*0\)|s
 
 
 class OsCompatTests(unittest.TestCase):
-    def test_the_server_reads_the_core(self) -> None:
+    def test_the_screen_reads_the_core(self) -> None:
         from quick_slide import oscompat as OS
 
         self.assertEqual(Path(OS.__file__).resolve(), ROOT / "core" / "slidecore" / "oscompat.py", "正本は芯の 1 つ（ADR 0040）")
@@ -177,7 +177,7 @@ class FakeEncodingAndShellTests(unittest.TestCase):
 
 class ChildStdinTests(unittest.TestCase):
     def test_the_prompt_reaches_the_child_byte_for_byte(self) -> None:
-        """台本係に渡すプロンプトは、改行も含めて UTF-8 のバイトのまま届く（Windows のテキストの包みは \\n を \\r\\n に
+        """書き手に渡すプロンプトは、改行も含めて UTF-8 のバイトのまま届く（Windows のテキストの包みは \\n を \\r\\n に
         変える。N16）。"""
         from quick_slide.worker.proc import run_process
 
@@ -188,22 +188,6 @@ class ChildStdinTests(unittest.TestCase):
                                  stdin_text=prompt)
         self.assertTrue(result.ok, result)
         self.assertEqual(bytes.fromhex(result.stdout.strip()), prompt.encode("utf-8"))
-
-
-class AssetPathTests(unittest.TestCase):
-    def test_asset_paths_are_slash_separated(self) -> None:
-        """DB の relative_path はいつも "/" 区切り。"\\" が入ると配信が通らない（Windows の str(Path)。N2）。"""
-        from helpers import open_store
-
-        from quick_slide.errors import ValidationError
-
-        store = open_store(self)
-        with store.transaction():
-            with self.assertRaises(ValidationError):
-                store.register_asset(relative_path="assets\\brand\\original.png", media_type="image/png",
-                                     sha256="0" * 64, bytes_=1)
-            store.register_asset(relative_path="assets/brand/original.png", media_type="image/png",
-                                 sha256="0" * 64, bytes_=1)
 
 
 class FontTests(unittest.TestCase):
@@ -238,7 +222,7 @@ class LineEndingTests(unittest.TestCase):
         self.assertIn("* text=auto eol=lf", text.splitlines())
 
     def test_tracked_text_files_have_no_crlf(self) -> None:
-        """取り出した文字のファイルに CRLF が無い（Windows で clone しても見本の目録のハッシュが合う。N20）。"""
+        """取り出した文字のファイルに CRLF が無い。"""
         if not (ROOT / ".git").exists():
             self.skipTest("git の作業フォルダでない（配った写し）")
         listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout
@@ -291,7 +275,7 @@ class EncodingTests(unittest.TestCase):
     def test_text_io_names_its_encoding(self) -> None:
         """文字の読み書き・text=True の子プロセスは encoding を書く。書かないと Windows では cp932 で読み書きする。"""
         found = [f"{p.relative_to(ROOT).as_posix()}:{n}" for base in CODE_AND_TESTS for p in sorted(base.rglob("*.py"))
-                 if "__pycache__" not in p.parts and "vendor" not in p.parts
+                 if "__pycache__" not in p.parts
                  for n in text_io_without_encoding(ast.parse(p.read_text(encoding="utf-8")))]
         self.assertEqual(found, [], "encoding=\"utf-8\" を書く")
 
@@ -301,13 +285,12 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(text_io_without_encoding(ast.parse(source)), [1, 2, 3, 5, 7])
 
     def test_entry_scripts_write_utf8(self) -> None:
-        """スクリプトの入口は stdout・stderr を UTF-8・改行 \\n にする（読むのはエージェントとサーバ。Windows の既定は cp932・\\r\\n）。"""
+        """スクリプトの入口は stdout・stderr を UTF-8・改行 \\n にする（読むのはエージェント。Windows の既定は cp932・\\r\\n）。"""
         entries = [p for base in SCRIPT_DIRS for p in sorted(base.glob("*.py"))
-                   if "dads" not in p.parts and 'if __name__ == "__main__":' in p.read_text(encoding="utf-8")]
-        entries.append(ROOT / "src" / "quick_slide" / "server" / "__main__.py")
+                   if 'if __name__ == "__main__":' in p.read_text(encoding="utf-8")]
         missing = [p.relative_to(ROOT).as_posix() for p in entries
                    if not any(w in p.read_text(encoding="utf-8") for w in ('.reconfigure(encoding="utf-8", newline="\\n")', "cli.run("))]   # cli.run は芯の入口（中で同じことをする）
-        self.assertGreater(len(entries), 10)
+        self.assertGreater(len(entries), 5)
         self.assertEqual(missing, [])
 
 
@@ -364,10 +347,10 @@ class WindowsHomeAccessTests(unittest.TestCase):
 
 class ReplaceTests(unittest.TestCase):
     def test_replace_goes_through_oscompat(self) -> None:
-        """サーバとスキルは os.replace・os.rename でなく oscompat.replace を使う（Windows で一瞬つかまれて断られたら、
-        待って試し直す。C2・Issue #28）。motion-slide は html-slide の oscompat を使う。"""
+        """画面とスキルは os.replace・os.rename でなく oscompat.replace を使う（Windows で一瞬つかまれて断られたら、
+        待って試し直す。C2・Issue #28）。"""
         found = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in python_files()
-                 if p.name != "oscompat.py" and "vendor" not in p.parts
+                 if p.name != "oscompat.py"
                  for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
                  if "os.replace(" in line or "os.rename(" in line]
         self.assertEqual(found, [])
@@ -392,13 +375,3 @@ class ReplaceTests(unittest.TestCase):
                     mock.patch.object(OS.os, "replace", flaky):
                 OS.replace(src, dst)
             self.assertEqual((len(calls), dst.read_text(encoding="utf-8")), (3, "new"))
-
-
-class FontUrlTests(unittest.TestCase):
-    def test_font_paths_come_back_from_windows_file_urls(self) -> None:
-        """`file:///C:/…` の字体の URL から、Windows でも開けるパスを取り出す（`/C:/…` にしない。N29）。"""
-        from quick_slide.render.workspace import font_path_of_url
-
-        self.assertEqual(font_path_of_url("/C:/Windows/Fonts/YuGothR.ttc"), "C:/Windows/Fonts/YuGothR.ttc")
-        self.assertEqual(font_path_of_url("/Applications/A%20B/YuGothR.ttc"), "/Applications/A B/YuGothR.ttc")
-        self.assertEqual(font_path_of_url("/c:/x/%E3%83%92.ttc"), "c:/x/ヒ.ttc")
