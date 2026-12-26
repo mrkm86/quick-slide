@@ -48,11 +48,6 @@ def page_block(p) -> str:
     return f"## {p.no} ページ目（{p.mode}）: {p.title}\n文字の番号:\n{items}\n\nHTML の全文:\n```html\n{p.html}\n```"
 
 
-NOTHING = """（素材は無い）
-- 数字・実在の名前・起きた事実・実績は書かない
-- 提案の中身は、頼みごとから考えた**具体の案**を書く（役割の名前と受け持ち・手順・決める項目など、読んだ人がすぐ賛否を言える細かさ）。「案」か「例」と分かる言葉を、そのページに 1 か所添える"""
-
-
 def edit(deck, pages: list, text: str, many: int, ask_only: bool, back: str = "") -> str:
     motion = any(w in text for w in ("動", "順", "段")) or any(p.mode == "motion" for p in pages)
     return f"""スライドの直しを、下の「使える直し」だけで組み立てる。返すのは JSON 1 つだけ。
@@ -79,67 +74,6 @@ def edit(deck, pages: list, text: str, many: int, ask_only: bool, back: str = ""
 {{"options":[{{"title":"この案を 20 字くらいで","ops":[直し, …]}}]}}
 - 案は{f"、違いのはっきりしたものを {many} つ。1 つ目に一番よいものを置く" if ask_only else f" 1 つ。言い換えのように答えが 1 つに決まらない頼みなら、違いのはっきりしたものを {many} つまで" if many > 1 else " 1 つ"}
 - できない・何を直すか決められないときは {{"cannot":"理由と、どう言えばよいかを 1 文で"}}
-{f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
-
-
-def outline(text: str, material: str, tastes: list[tuple[str, str]], back: str = "") -> str:
-    return f"""1 冊のスライドの筋を決める。返すのは JSON 1 つだけ。
-
-# 頼みごと
-{text}
-
-# 素材
-{material or NOTHING}
-
-# 決まり
-{RULES}
-- 枚数は、言われていなければ 5〜7。表紙から始め、最後は、相手に決めてほしいこと・次にすることで終える
-- facts には、そのページの図や表に入る**中身の言葉**を全部書く（役割の名前と受け持ち、手順の 1 つずつ、比べる点など）。「班」「持ち場」のような入れ物の名前だけにしない
-- 1 ページに 1 つの主張。題（title）は主張の文で書き、題だけを順に読んで話が通るようにする（表紙は短い題でよい）
-- 描き方（mode）は html が既定。**image と motion は、頼みごとで求められたときだけ**使う
-- 見せ方（show）は、同じ組みを続けない
-
-# テイスト
-{chr(10).join(f"- {n}: {s}" for n, s in tastes)}
-
-# 返す形
-{{"title":"資料の題","slug":"英小文字とハイフンの短い名前","taste":"quiet か pitch か paper","brand":"#rrggbb（色を言われたときだけ。無ければ null）",
- "pages":[{{"id":"英小文字の名前","mode":"html","title":"主張の文","show":"主役と図の中身を 1〜2 文で","facts":["このページに書く事実と数字（素材にあるものだけ）"],"talk":"話す台本を 1〜3 文"}}]}}
-- image のページには "draw":{{"words":["絵の中の文字。2 つまで・1 つ 15 字まで"],"scene":"場面。固有の名前は書かない"}} を足す
-- motion のページの talk は、段ごとの配列（最初の画面 → 1 段目 → …）にする
-{f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
-
-
-def page(plan: dict, no: int, text: str, material: str, taste_doc: str, back: str = "") -> str:
-    p = plan["pages"][no - 1]
-    return f"""スライドを 1 ページ書く。返すのは JSON 1 つだけ: {{"html":"<section>…</section>"}}
-
-# 資料「{plan['title']}」の {no} ページ目
-- 題（見出しにそのまま使う）: {p['title']}
-- 見せ方: {p.get('show', '')}
-- 書く事実: {_json(p.get('facts') or [])}
-- 描き方: {p['mode']}{"（順に出す。段は talk の数 − 1 に合わせる: " + _json(p.get('talk')) + "）" if p['mode'] == 'motion' else ""}
-
-# 全体の並び
-{chr(10).join(f"{i}. {x['title']} … {x.get('show', '')}" for i, x in enumerate(plan['pages'], 1))}
-
-# 頼みごと
-{text}
-
-# 素材
-{material or NOTHING}
-
-# 決まり
-{RULES}
-- **中身の無い枠・同じ言葉だけが並ぶ箱を作らない。** 書くことが少なければ、枠を減らして字を大きくする
-- 舞台は 1920×1080。見出しの下を使い切る。主役の図か言葉に、画面の 6〜8 割を使わせる
-- 色・字・余白は変数（var(--…)）だけで書く。最後に、はみ出し・重なり・線が字を横切る所が無いかを、座標を計算して確かめる
-
-# テイスト
-{taste_doc}
-
-# ページの書き方
-{guide(p['mode'] == 'motion')}
 {f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
 
 

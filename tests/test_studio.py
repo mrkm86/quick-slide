@@ -25,7 +25,6 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from helpers import runnable
 from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 
-from quick_slide.studio import make as M
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import EngineFailed, deckio, edit
@@ -260,16 +259,23 @@ class EditByWordsTests(StudioCase):
         self.assertEqual(S.read("それでも戻して", deck, "end"), {"kind": "undo", "force": True})
 
     def test_waiting_edit_stays_with_its_deck(self) -> None:
-        """新しい資料を作っている間に頼んだ直しを、できあがった別の資料に当てない。"""
+        """待っている間に開いている資料が変わった直しは、別の資料に当てない。"""
         make(self.work)
-        d = self.desk(bookish())
+        other = make(self.work, "other")
+        d = self.desk()
+        d.open("desk")
+        self.idle(d)
+        go = threading.Event()
+        d.do_slow = lambda: go.wait(60) and "待った"
         n = len(d.told)
-        d.ask("new", text="読書会を続けるための資料")
+        d.ask("slow", label="待つ")
         d.ask("op", op={"do": "set", "key": "taste", "value": "pitch"}, label="調子")
+        d._open(other)
+        go.set()
         s = self.idle(d, n + 2)
-        self.assertEqual([t["ok"] for t in s["told"][-2:]], [True, False], s["told"])
+        self.assertEqual([t["ok"] for t in s["told"][-2:]], [False, False], s["told"])
         self.assertIn("いまの資料が違う", s["told"][-1]["said"])
-        self.assertEqual(s["deck"]["taste"], "paper")
+        self.assertNotEqual(s["deck"]["taste"], "pitch")
 
     def test_lost_output_is_said(self) -> None:
         make(self.work)
@@ -400,67 +406,18 @@ class EditByWordsTests(StudioCase):
         self.assertIn("`assets/gen/cover-page.png`", order)
 
 
-PLAN = {"title": "読書会の進め方", "slug": "reading", "taste": "paper", "brand": None, "pages": [
-    {"id": "cover", "title": "読書会を続ける", "show": "", "facts": ["1 冊を分けて読む案"], "talk": "はじめに"},
-    {"id": "way", "title": "分担を決めると続く", "show": "左右に 99% の帯", "facts": ["進行役", "記録役"], "talk": "役を分ける"},
-    {"id": "ask", "title": "次の日取りを決める", "show": "", "facts": ["場所", "当番"], "talk": "決めてほしい"}]}
-
-
-def bookish(page: dict | None = None, fix: dict | None = None):
-    """1 冊を書く偽の書き手。page・fix は {ページ番号: 答え}。"""
-    def ask(prompt: str) -> dict:
-        if "1 冊のスライドの筋を決める" in prompt:
-            return PLAN
-        no = page_no(prompt)
-        if "検査で誤りが出た" in prompt:
-            return (fix or {}).get(no) or {"html": ""}
-        p = PLAN["pages"][no - 1]
-        tag = "h1" if no == 1 else "h2"
-        return (page or {}).get(no) or {"html": f"<section{' data-role=\"cover\"' if no == 1 else ''}><{tag}>{p['title']}</{tag}><ul>{''.join(f'<li>{x}</li>' for x in p['facts'])}</ul></section>"}
-    return ask
-
-
-class NewDeckTests(StudioCase):
-    def test_one_sentence_makes_a_deck(self) -> None:
-        d = self.desk(bookish())
+class NoNewDeckTests(StudioCase):
+    def test_new_deck_is_asked_in_conversation(self) -> None:
+        """画面では新しい資料を作らない。言葉で頼まれても、書き手を呼ばずに、そう言う。"""
+        make(self.work)
+        d = self.desk()
         told = self.say(d, "読書会を続けるための資料を作って")
-        self.assertTrue(told["ok"], told)
-        self.assertIn("3 ページの資料「読書会の進め方」を作った。検査の誤りは無い", told["said"])
-        s = d.state()["deck"]
-        self.assertEqual((s["key"], s["taste"], [p["no"] for p in s["pages"]]), ("reading", "paper", [1, 2, 3]))
-        self.assertTrue(all(p["checked"] and p["image"] for p in s["pages"]))
-
-    def test_one_page_fails(self) -> None:
-        """1 ページだけ書けなくても、ほかのページは捨てない。書けなかったページと頼み方を言う。"""
-        d = self.desk(bookish(page={2: WriterFailed("時間内に終わらなかった", stops=False)}))
-        told = self.say(d, "読書会を続けるための資料を作って")
-        self.assertTrue(told["ok"], told)
-        self.assertIn("2 ページ目は書けなかった（時間内に終わらなかった）。「2 ページ目を作り直して」と頼める", told["said"])
-        self.assertEqual(len(d.state()["deck"]["pages"]), 3)
-
-    def test_quota_stops_everything(self) -> None:
-        d = self.desk(bookish(page={2: WriterFailed("利用枠が尽きた")}))
-        told = self.say(d, "読書会を続けるための資料を作って")
-        self.assertEqual((told["ok"], told["said"]), (False, "利用枠が尽きた"))
-        self.assertEqual(d.decks(), [])
-
-    def test_numbers_of_the_layout_note_are_not_facts(self) -> None:
-        """見せ方のメモに出てきた数字を、ページに書いたら断る。"""
-        html = {"html": "<section><h2>分担を決めると続く</h2><p>99% が続いた</p></section>"}
-        d = self.desk(bookish(page={2: html}))
-        self.assertIn("もとに無い数字がある: 99", self.say(d, "読書会を続けるための資料を作って")["said"])
-
-    def test_errors_go_back(self) -> None:
-        d = self.desk(bookish(page={3: {"html": WIDE}}, fix={3: {"html": "<section><h2>次の日取りを決める</h2><p>場所と当番を決める</p></section>"}}))
-        told = self.say(d, "読書会を続けるための資料を作って")
-        self.assertIn("検査の誤りは無い", told["said"])
-        self.assertEqual(sum("検査で誤りが出た" in p for p in self.pen.asked), 1)
-
-    def test_long_material_is_refused(self) -> None:
-        d = self.desk(bookish())
-        d.ask("new", text="資料を作って", material="あ" * (M.MAX_MATERIAL + 1))
-        self.assertIn("素材が長すぎる", self.idle(d, 1)["told"][-1]["said"])
-        self.assertEqual(self.pen.asked, [])
+        self.assertFalse(told["ok"], told)
+        self.assertIn("会話で「資料を作って」と頼む", told["said"])
+        self.assertEqual((self.pen.asked, len(d.decks())), ([], 1))
+        url = self.serve(d)
+        self.assertEqual(self.hit(url, "POST", "/api/new", {"text": "資料を作って"})[0], 400)
+        self.assertEqual(self.hit(url, "GET", "/slides")[0], 200)
 
 
 class ReadingTests(StudioCase):

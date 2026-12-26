@@ -17,7 +17,6 @@ if str(HERE.parent) not in sys.path:
 
 from studio_helpers import StudioCase, make, one  # noqa: E402
 from quick_slide.studio.engine import edit  # noqa: E402
-from test_studio import bookish  # noqa: E402
 
 from . import browser  # noqa: E402
 
@@ -381,11 +380,25 @@ class StudioScreenTest(StudioCase):
         page.until("location.pathname === '/slides/nothing' && !document.getElementById('missing').hidden && document.getElementById('missing').textContent.includes('一覧へ戻る')", what="無い名前")
         page.raise_if_broken()
 
-    def test_new_deck_from_one_sentence(self) -> None:
-        page, by = self.screen(self.desk(bookish()), "")                # 一覧の画面で頼み、出来たらその資料へ移る
-        by.write("どんな資料か（1 文で。作業フォルダの .md・.txt・.csv の名前を書けば、素材に読む）", "読書会を続けるための資料")
-        by.press("この資料を作る")
-        page.until("location.pathname.startsWith('/slides/') && typeof state === 'object' && !!state && !!state.deck && !state.busy", seconds=90, what="作った資料へ移る")
-        by.press("3 ページ目を開く: 次の日取りを決める")
-        page.until("state.deck.page === 'ask'")
+    def test_top_and_all_decks(self) -> None:
+        for i in range(30):
+            make(self.work, f"deck-{i:02d}", title=f"資料 {i:02d}")
+        page, by = self.screen(self.desk(), "")
+        count = "document.querySelectorAll('#decks li').length"
+        page.until(f"{count} === 10", what="トップは 10 件")
+        self.assertEqual([n for r, n, _ in by.nodes() if r in ("textbox", "searchbox", "button")], [], "トップには一覧とリンクだけ")
+        self.assertTrue(page.eval("document.querySelector('header').hidden"))
+        by._on("link", "すべての資料", "function () { this.click(); }")
+        page.until(f"location.pathname === '/slides' && typeof state === 'object' && !!state && {count} === 24", what="全件の 1 ページ目")
+        by.press("次へ →")
+        page.until(f"{count} === 6 && location.search === '?offset=24'", what="2 ページ目")
+        by._on("searchbox", "検索", "function () { this.value = '資料 07'; this.dispatchEvent(new Event('input')); }")
+        page.until(f"{count} === 1 && new URLSearchParams(location.search).get('q') === '資料 07'", what="題名で絞る")
+        by._on("searchbox", "検索", "function () { this.value = 'deck-1'; this.dispatchEvent(new Event('input')); }")
+        page.until(f"{count} === 10", what="名前で絞る")
+        page.raise_if_broken()
+
+    def test_empty_top_says_how(self) -> None:
+        page, _ = self.screen(self.desk(), "")
+        page.until("document.getElementById('none').textContent === '会話で「資料を作って」と頼む。' && !document.getElementById('none').hidden", what="案内")
         page.raise_if_broken()

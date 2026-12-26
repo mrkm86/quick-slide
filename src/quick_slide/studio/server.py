@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ours():
             return self._json(403, {"error": "この画面は localhost でだけ開ける"})
         u = urlsplit(self.path)
-        page = "/" if u.path.startswith("/slides/") else u.path          # どの資料かは、画面の側が URL から読む
+        page = "/" if u.path == "/slides" or u.path.startswith("/slides/") else u.path          # どの資料かは、画面の側が URL から読む
         if page in PAGES:
             f = WEB / PAGES[page]
             return self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or "text/plain") + "; charset=utf-8", Content_Security_Policy=CSP)
@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def _deck(self, path: str, frame: bool) -> None:
-        for root in self.server.desk.decks(None):
+        for root in self.server.desk.decks():
             key = self.server.desk.key(root) + "/"
             if path.startswith(key) and (m := HIDDEN.fullmatch(path[len(key):])):      # 隠したページの前の絵（出力の外にある）
                 f = places.work(root) / "hidden" / m[1]
@@ -169,10 +169,6 @@ class Handler(BaseHTTPRequestHandler):
             if text.rstrip("。") in ("止めて", "止める", "中止"):
                 return desk.ask("stop")
             return desk.ask("say", text=text)
-        if path == "/api/new":
-            if not text:
-                raise deckio.DeckError("どんな資料かを 1 文で書く")
-            return desk.ask("new", text=text, material=str(a.get("material") or ""))
         if path == "/api/open":
             return desk.open(str(a["deck"]))
         if path == "/api/page":

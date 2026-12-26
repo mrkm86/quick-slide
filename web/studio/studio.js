@@ -2,10 +2,14 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
-// どの資料かは URL で決まる。/ は一覧、/slides/<名前> はその資料（末尾の #4 で 4 ページ目）
+// どの画面かは URL で決まる。/ はトップ、/slides はすべての資料、/slides/<名前> はその資料（末尾の #4 で 4 ページ目）
 const KEY = location.pathname.startsWith("/slides/") ? decodeURIComponent(location.pathname.slice(8).replace(/\/$/, "")) : "";
+const ALL = !KEY && location.pathname.startsWith("/slides");
+const RECENT = 10, PER = 24;                                       // トップに並べる数と、すべての資料の 1 ページの数
 const address = (key) => `/slides/${key.split("/").map(encodeURIComponent).join("/")}`;
-let asked = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0), made = null;      // made: 一覧の画面で頼んだ新しい資料
+let asked = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0);
+const query = new URLSearchParams(location.search);
+let find = query.get("q") || "", skip = Number(query.get("offset")) || 0, typing = 0;
 let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
 let peek = null, peekKey = "";                                                                // 隠したページを見ている間の id（サーバの「いまのページ」は、出るページのまま）
@@ -53,7 +57,7 @@ function doing(s) {
   if (label === "元に戻す") return `${head}元に戻しています…`;
   if ((m = /(\d+ ページ中 \d+ ページ目)を確かめている/.exec(at))) return `${head}描き直しています（${m[1]}）…`;
   if (label === "資料のファイルが変わった" || /一覧を作っている|絵の枠を見ている|できた。/.test(at)) return `${head}描き直しています…`;
-  if (/(考えている|決めている|読んでいる|書いている|書いた|直している)/.test(at)) return `${head}${at}…`;        // 新しい資料を作る途中
+  if (/(考えている|読んでいる|直している)/.test(at)) return `${head}${at}…`;
   return `${head}資料を修正しています…`;
 }
 
@@ -258,26 +262,46 @@ function cards(rows) {
     el("b", {}, k.title), el("span", {}, `${day(k.updated)}・${k.pages} ページ`)))));
 }
 
+/** 一覧。トップは新しい順の 10 件、すべての資料は題名・名前で絞って 24 件ずつ。 */
+function list() {
+  const all = state.decks, word = find.trim().toLowerCase();
+  const hit = ALL && word ? all.filter((k) => `${k.title}\n${k.key}`.toLowerCase().includes(word)) : all;
+  skip = Math.max(0, Math.min(skip, Math.floor((hit.length - 1) / PER) * PER));
+  const rows = hit.slice(ALL ? skip : 0, ALL ? skip + PER : RECENT);
+  part("decks", rows, cards);
+  $("none").hidden = rows.length > 0;
+  $("none").textContent = all.length ? "条件に合う資料は無い。" : "会話で「資料を作って」と頼む。";
+  $("all").hidden = ALL || !all.length;
+  $("tools-all").hidden = !ALL;
+  $("total").textContent = `${hit.length} 件${hit.length ? `（${skip + 1}–${skip + rows.length} 件目）` : ""}`;
+  $("paging").hidden = !ALL || hit.length <= PER;
+  $("before").disabled = !skip;
+  $("after").disabled = skip + PER >= hit.length;
+  $("page-of").textContent = `${skip / PER + 1} / ${Math.ceil(hit.length / PER)} ページ`;
+}
+
+/** 絞り込みと位置は URL に残す（開き直しても同じ一覧になる）。 */
+function relist() {
+  const p = new URLSearchParams({ ...(find && { q: find }), ...(skip && { offset: skip }) }).toString();
+  history.replaceState(null, "", `/slides${p ? `?${p}` : ""}`);
+  if (state) list();
+}
+
 function draw() {
   arrange(state);
   const s = state, d = s.deck, p = now(), empty = !d || !d.pages.length;
   line();
-  $("title").textContent = d ? d.title : KEY || "資料の一覧";
-  document.title = `${$("title").textContent} — スライドの画面`;
+  $("title").textContent = d ? d.title : KEY || (ALL ? "すべての資料" : "");
+  document.title = `${$("title").textContent || "Quick Slide"} — スライドの画面`;
+  document.querySelector("header").hidden = !KEY && !ALL;                      // トップは、挿絵の欄が顔
   $("room").classList.toggle("empty", empty);
   $("view").hidden = empty;
   $("tools").hidden = empty;
-  $("new").hidden = Boolean(KEY);
-  part("plan", s.plan, (x) => { $("plan").hidden = !x.length; $("plan").replaceChildren(...x.map((t, i) => el("li", {}, `${i + 1}. ${t}`))); });
   $("room").classList.toggle("home", !KEY);
-  $("home").hidden = $("hero").hidden = Boolean(KEY);
-  $("back").hidden = !KEY;
-  if (!KEY) {
-    part("decks", s.decks, cards);
-    $("none").hidden = s.decks.length > 0;
-    if (shown.opened === undefined) { shown.opened = true; $("new").open = !s.decks.length; }
-    if (s.plan.length) $("new").open = true;
-  }
+  $("home").hidden = Boolean(KEY);
+  $("hero").hidden = Boolean(KEY) || ALL;
+  $("back").hidden = !KEY && !ALL;
+  if (!KEY) list();
   part("told", s.told, (x) => $("told").replaceChildren(...[...x].reverse().map((t) => el("li", { class: t.ok ? "" : "ng" }, el("b", {}, t.asked), t.said))));
   $("hands").textContent = `文を考える手: ${s.writer || "無し"}。絵を描く手: ${s.painter}。書き込みは作業フォルダの中だけ。`;
   if (d && d.wrong) failed = failed || `資料が読めない: ${d.wrong}`;
@@ -340,7 +364,7 @@ function missing(text) {
   $("missing").hidden = false;
   $("missing").firstChild.textContent = `${text}。`;
   $("room").className = "empty home";
-  for (const id of ["view", "new", "home", "hero"]) $(id).hidden = true;
+  for (const id of ["view", "home", "hero"]) $(id).hidden = true;
   $("back").hidden = false;
   $("title").textContent = "資料が無い";
   $("say").replaceChildren();
@@ -354,13 +378,7 @@ async function watch() {
       if (r.status === 404 && KEY) return missing(got.error);
       if (!r.ok) throw new Error(got.error);
       if (KEY && got.deck?.key !== KEY) return missing(`資料「${KEY}」が無い`);
-      if (!KEY) {
-        if (made && got.done >= made.n && !got.busy && !got.waiting) {       // 作り終えた資料へ移る
-          if (got.deck && got.told[got.told.length - 1]?.ok) return location.assign(address(got.deck.key));
-          made = null;
-        }
-        got.deck = null;
-      }
+      if (!KEY) got.deck = null;
       if (!state) failed = "";
       if (failed.startsWith("画面のサーバに")) failed = "";
       const was = state && state.deck && state.deck.key;
@@ -500,7 +518,10 @@ $("undo").onclick = () => send("undo");
 $("fill").onclick = () => send("fill");
 $("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) give(f.dataset.format); };
 $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { text: $("ask-text").value })) $("ask-text").value = ""; };
-$("new-form").onsubmit = async (e) => { e.preventDefault(); const r = await send("new", { text: $("new-text").value, material: $("new-material").value }); if (r) { made = r; $("new-text").value = ""; $("new-material").value = ""; } };
+$("search").value = find;
+$("search").oninput = () => { clearTimeout(typing); typing = setTimeout(() => { find = $("search").value; skip = 0; relist(); }, 250); };
+$("before").onclick = () => { skip -= PER; relist(); };
+$("after").onclick = () => { skip += PER; relist(); };
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる
   const d = state && state.deck, m = e.data;
   if (!d || !m) return;

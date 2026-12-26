@@ -36,7 +36,7 @@ class Desk:
         self.engine = Engine(self.tell, self.stop, self.hand)
         self.writer = Writer(writer, self.stop)
         self.cond = threading.Condition()
-        self.v, self.line, self.busy, self.plan, self.told = 1, "", "", [], []
+        self.v, self.line, self.busy, self.told = 1, "", "", []
         self.root: Path | None = None
         self.page = ""
         self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
@@ -61,11 +61,9 @@ class Desk:
             self.v += 1
             self.cond.notify_all()
 
-    def tell(self, line: str, plan: list[str] | None = None) -> None:
+    def tell(self, line: str) -> None:
         """進みの 1 行。端末にも同じ文を出す。"""
         self.line = line
-        if plan is not None:
-            self.plan = plan
         print(line, flush=True)
         self.bump()
 
@@ -79,7 +77,7 @@ class Desk:
         d.writer.__dict__.update({k: v for k, v in self.writer.__dict__.items() if k != "stop"})
         return d
 
-    def decks(self, limit: int | None = 50) -> list[Path]:
+    def decks(self) -> list[Path]:
         """作業フォルダの中の資料（3 段まで）。"""
         out = []
         for base, dirs, files in os.walk(self.work):
@@ -90,14 +88,14 @@ class Desk:
                 dirs[:] = []
                 continue
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "out")) if depth < 3 else []
-        return sorted(out, key=lambda p: -(p / "deck.json").stat().st_mtime)[:limit]
+        return sorted(out, key=lambda p: -(p / "deck.json").stat().st_mtime)
 
     def key(self, root: Path) -> str:
         """画面と URL での名前（作業フォルダから見た場所）。作業フォルダそのものが資料なら「_」。"""
         return root.relative_to(self.work).as_posix() if root != self.work else "_"
 
     def find(self, key: str) -> Path:
-        root = next((d for d in self.decks(None) if self.key(d) == key), None)
+        root = next((d for d in self.decks() if self.key(d) == key), None)
         if root is None:
             raise deckio.DeckError(f"資料「{key}」が無い")
         return root
@@ -110,9 +108,7 @@ class Desk:
     def state(self) -> dict:
         v, done = self.v, self.done                   # done は、中身を読む前に控える
         rows = [] if self.pin else sorted((self._card(d) for d in self.decks()), key=lambda r: -r["updated"])      # 一覧は、トップの画面の分
-        for n, r in enumerate(rows, 1):
-            r["no"] = n
-        return {"v": v, "done": done, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
+        return {"v": v, "done": done, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "told": self.told, "decks": rows,
                 "deck": self._deck(), "writer": self.writer.name(), "painter": HANDS.get(self.hand, Path(self.hand).name),
                 "tastes": [{"name": n, "title": _taste_title(n)} for n in M.TASTES], "modes": [{"name": k, "title": t} for k, t in MODE_NAMES.items()]}
 
@@ -213,7 +209,7 @@ class Desk:
         self.bump()
 
     def _open(self, root: Path) -> None:
-        self.root, self.page, self.seen, self.plan, self.stops = root, "", (), [], (0, 1)
+        self.root, self.page, self.seen, self.stops = root, "", (), (0, 1)
 
     def look(self, page: str, stop: int = 0, stops: int = 1) -> None:
         if self.root is None:
@@ -233,7 +229,7 @@ class Desk:
             self.stop.clear()
             self.busy = asked[:80]
             try:
-                if name != "new" and root != self.root:       # 待っている間に、新しい資料が開いた
+                if root != self.root:                         # 待っている間に、別の資料が開いた
                     raise deckio.DeckError(f"頼まれたときに開いていた資料（{self.key(root) if root else '無し'}）と、いまの資料が違うので、当てなかった。資料を開き直して、もう一度頼む")
                 said = getattr(self, "do_" + name)(**more)
                 self.answer(asked, said or "できた")
@@ -242,7 +238,7 @@ class Desk:
             except Exception as e:  # noqa: BLE001 - 1 つの失敗で係を止めない
                 self.answer(asked, f"思わぬ失敗: {type(e).__name__}: {str(e)[:160]}", ok=False)
             finally:
-                self.busy, self.plan = "", []
+                self.busy = ""
                 with self.cond:
                     self.todo -= 1
                     self.done += 1
@@ -250,7 +246,7 @@ class Desk:
 
     def _need(self) -> Path:
         if self.root is None:
-            raise deckio.DeckError("資料を開いていない。左の一覧から開くか、「〇〇の資料を作って」と頼む")
+            raise deckio.DeckError("資料を開いていない。資料の一覧から開く")
         return self.root
 
     def do_say(self, text: str, view: tuple | None = None) -> str:
@@ -261,7 +257,7 @@ class Desk:
         if kind == "stop":
             return "止めるものが無い"
         if kind == "new":
-            return self.do_new(text)
+            raise deckio.DeckError("新しい資料は、この画面では作らない。会話で「資料を作って」と頼む")
         if kind == "go":
             self.look(how["page"])
             return f"{deckio.pick(deck, how['page']).no} ページ目を開いた"
@@ -274,22 +270,6 @@ class Desk:
         if kind == "pick":
             return self.do_pick(how["no"])
         return self._write(deck, how, text)
-
-    def do_new(self, text: str, material: str = "") -> str:
-        if self.pin:
-            raise deckio.DeckError("新しい資料は、資料の一覧の画面で作る")
-        if (self.work / "deck.json").is_file():
-            raise deckio.DeckError("この画面は 1 冊の資料のフォルダを開いている。新しい資料は、その上のフォルダを開いた画面で頼む")
-        self.tell("頼みごとを読んでいる")
-        root, rep, notes = M.make(self.work, self.writer.ask, self.engine.build, self.tell, text, material)
-        self._open(root)
-        self.seen = self.engine.drew[2]
-        n = len(rep["pages"])
-        pics = [p["no"] for p in rep["pages"] if any(f["rule"] == "empty-slot" for f in p["findings"])]
-        said = [f"{n} ページの資料「{deckio.load(root).title}」を作った。{self._checked(rep)}", *notes]
-        if pics:
-            said.append(self.do_fill())
-        return "。".join(s.rstrip("。") for s in said)
 
     def do_op(self, op: dict) -> str:
         root = self._need()
