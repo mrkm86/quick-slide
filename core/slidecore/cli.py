@@ -11,7 +11,6 @@
     layers   ページごとの、名前と番号で呼べるもの（文字・図・絵・地・動き）
     edit     1 か所だけ直す（文字の言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
     undo     いちばん新しい直しを 1 つ戻す（edit・revise）
-    phrases  言い方の辞書（「見出しを短く」→ どの層をどうするか）を引く・足す
     catalog  組み見本の一覧（合う中身・合わない中身・替える所）
 
 終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
@@ -40,7 +39,6 @@ from . import imagegen as I  # noqa: E402
 from . import layers as L  # noqa: E402
 from . import outputs as OUT  # noqa: E402
 from . import partial as PA  # noqa: E402
-from . import phrases as PH  # noqa: E402
 from . import places as PL  # noqa: E402
 from . import pptx_pages as PP  # noqa: E402
 from . import progress as PR  # noqa: E402
@@ -386,24 +384,6 @@ def cmd_undo(a) -> int:
     return 0
 
 
-def cmd_phrases(a) -> int:
-    deck = D.load(a.deck) if a.deck else None
-    if a.add:
-        item = {"title": a.add, "say": a.when or [a.add], "do": a.do or ("redraw" if a.layer == "picture" and not a.how else "rewrite"), "layer": a.layer, "how": a.how, "key": a.key, "value": a.value}
-        print(PH.add(item, deck.root if deck else None))
-        return 0
-    if a.say:
-        got = PH.match(a.say, deck, a.now)
-        print(json.dumps({"pages": got["pages"], "item": got["item"] and {k: v for k, v in got["item"].items() if k not in ("say", "file")}, "others": got["others"], "op": PH.as_op(a.say, deck, a.now) if deck else None}, ensure_ascii=False))
-        return 0
-    items, notes = PH.load(deck.root if deck else None)
-    for it in items:
-        print(PH.describe(it))
-    for n in notes:
-        err(f"警告: {n}")
-    return 0
-
-
 STARTER = {"cover": """<section>
   <style>
     :scope { justify-content: center; }
@@ -551,18 +531,6 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("deck")
     p.add_argument("--force", action="store_true", help="直したあとに別の手で書き換えた分ごと戻す")
     p.set_defaults(func=cmd_undo)
-    p = sub.add_parser("phrases", help="言い方の辞書")
-    p.add_argument("deck", nargs="?", help="資料のフォルダ（ページの指し方も読む。--add なら、この資料だけに足す）")
-    p.add_argument("--say", help="この言い方を引く（JSON で返す）")
-    p.add_argument("--now", help="いま見ているページ（「このページ」の指すもの）")
-    p.add_argument("--add", help="言い方を足す（例の文）")
-    p.add_argument("--when", action="append", help="--add: 当たる言葉（何度でも。* は間に何か挟まってよい。省けば例の文）")
-    p.add_argument("--do", choices=PH.DO)
-    p.add_argument("--layer", choices=PH.LAYERS)
-    p.add_argument("--how", help="--add: どう直すか")
-    p.add_argument("--key")
-    p.add_argument("--value")
-    p.set_defaults(func=cmd_phrases)
     sub.add_parser("catalog", help="組み見本の一覧").set_defaults(func=cmd_catalog)
     return ap
 

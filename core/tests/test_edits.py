@@ -13,7 +13,6 @@ from slidecore import deckio as D
 from slidecore import edit as E
 from slidecore import layers as L
 from slidecore import oscompat as OS
-from slidecore import phrases as P
 
 THREE = {"cover": '<section data-role="cover"><h1>窓口を、<br>ひとつにする</h1><p>来年度の案</p></section>',
          "fig": '<section><style>.b{color:var(--key-text)}</style><h2>待ち時間は 3 分の 1 になる</h2><p class="b">いまは <em>30</em> 分</p><svg width="400" height="80" viewBox="0 0 400 80"><text x="0" y="50" style="font-size:var(--t-body)">10 分</text></svg></section>',
@@ -308,35 +307,6 @@ def t_here():
     finally:
         os.chmod(lock, 0o700)
         os.chmod(lock / "home", 0o700)
-
-
-def t_phrases():
-    """言い方の辞書は 30 件以上で、書き方が正しい。ページの指し方と、辞書だけで決まる直しを読む。使った言い方を足すと、先に当たる"""
-    items, notes = P.load()
-    check(len(items) >= 30 and not notes and len({i["id"] for i in items}) == len(items), str(notes))
-    root = deck({**THREE, "x4": THREE["end"], "x5": THREE["end"]})
-    d = D.load(root)
-    for text, pages, ident in (("3 ページ目の見出しを短く", ["end"], "shorter"), ("表紙だけ絵に", ["cover"], "to-picture"), ("三枚目だけ順に出るように", ["end"], "to-motion"), ("2と4枚目の数字を目立たせて", ["fig", "x4"], "number-first"),
-                               ("2ページ目から4ページ目まで、文字を減らして", None, "less-text"), ("二から四ページは字が多い", ["fig", "end", "x4"], "less-text"), ("最後のページの図を大きく", ["x5"], "figure-bigger"),
-                               ("人を右に寄せて", None, "move-right"), ("この1枚だけ絵にして", ["fig"], "to-picture"), ("2ページ目を1枚の絵にして", ["fig"], "to-picture"), ("ここの言い方が変", ["fig"], None)):
-        got = P.match(text, d, now="fig")
-        if text.startswith("2ページ目から"):
-            pages = ["fig", "end", "x4"]
-        check(got["pages"] == pages and (got["item"] or {}).get("id") == ident, f"{text}: {got}")
-    for text, op in (("全体をピッチ向けに", {"do": "set", "key": "taste", "value": "pitch"}), ("2 番で", {"do": "pick", "no": 2}), ("二番がいい", {"do": "pick", "no": 2}), ("やっぱり元に戻して", {"do": "undo"}),
-                     ("4ページ目を消して", {"do": "remove", "page": "x4"}), ("2枚目をピッチ向けに", None), ("4ページ目はいらない", {"do": "remove", "page": "x4"}), ("4枚目を丸ごと消して", {"do": "remove", "page": "x4"}), ("全体をもう少し落ち着いた感じにして", {"do": "set", "key": "taste", "value": "quiet"}),
-                     ("3 ページ目の図を消して", None), ("このページの文字を消して", None), ("3ページ目の見出しを消して", None), ("このページの「次」を消して", None), ("インパクトという言葉を消して", None), ("見出しの色を元に戻して", None), ("このページの変更を元に戻して", None), ("2ページ目を元に戻して", None), ("最後を元に戻して", None), ("最後の直しを元に戻して", {"do": "undo"}), ("表紙だけ絵に", None), ("3ページ目を図解に戻して", {"do": "mode", "page": "end", "value": "html"})):
-        check(P.as_op(text, d) == op, f"{text}: {P.as_op(text, d)}")
-    try:
-        P.where("9ページ目を直して", d)
-        check(False, "無いページを通した")
-    except D.DeckError:
-        pass
-    cli("phrases", root, "--add", "見出しをシュッと", "--when", "シュッと", "--layer", "look", "--how", "線を細くする", ok=0)
-    got = json.loads(cli("phrases", root, "--say", "2ページ目をシュッとさせて", ok=0)[1])
-    check(got["item"]["how"] == "線を細くする" and got["pages"] == ["fig"] and (root / ".slide" / "phrases.json").is_file(), str(got))
-    check("シュッと" not in cli("phrases", ok=0)[1], "ほかの資料にも足した")
-    cli("phrases", root, "--add", "何か", "--layer", "look", ok=2)
 
 
 def t_undo_picture():
