@@ -26,7 +26,7 @@ def main(argv: list[str]) -> int:
         return 2
     from .desk import Desk
     from .server import serve
-    desk = Desk(work, a.writer, a.painter)
+    desk = Desk(work, a.writer, a.painter, auto=False)          # / は一覧。資料は /slides/<名前> で開く
     try:
         srv = serve(desk, a.port)
     except OSError as e:

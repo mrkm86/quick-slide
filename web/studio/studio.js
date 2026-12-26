@@ -2,6 +2,10 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
+// どの資料かは URL で決まる。/ は一覧、/slides/<名前> はその資料（末尾の #4 で 4 ページ目）
+const KEY = location.pathname.startsWith("/slides/") ? decodeURIComponent(location.pathname.slice(8).replace(/\/$/, "")) : "";
+const address = (key) => `/slides/${key.split("/").map(encodeURIComponent).join("/")}`;
+let asked = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0), made = null;      // made: 一覧の画面で頼んだ新しい資料
 let state = null, shown = {}, overlay = false, shownUrl = "", shownKey = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
 let want = null;                                                                              // 画面で最後に開いたページ。サーバが追いつくまで、届いた古い状態で戻さない
 let peek = null, peekKey = "";                                                                // 隠したページを見ている間の id（サーバの「いまのページ」は、出るページのまま）
@@ -23,7 +27,7 @@ function el(tag, props, ...kids) {
 async function send(path, body) {
   let got = null;
   try {
-    const r = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Slide": "1" }, body: JSON.stringify(body || {}) });
+    const r = await fetch("/api/" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Slide": "1", ...(KEY && { "X-Deck": encodeURIComponent(KEY) }) }, body: JSON.stringify(body || {}) });
     got = await r.json();
     failed = r.ok ? "" : got.error;
   } catch { failed = "画面のサーバにつながらない。止まっていれば、もう一度起こす"; }
@@ -247,25 +251,39 @@ function peeking() {
   return x;
 }
 
+const day = (sec) => new Date(sec * 1000).toLocaleDateString("sv-SE");           // 2026-01-31 の形
+function cards(rows) {
+  $("decks").replaceChildren(...rows.map((k) => el("li", {}, el("a", { href: address(k.key) },
+    k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : el("span", { class: "blank" }, "絵はまだ無い"),
+    el("b", {}, k.title), el("span", {}, `${day(k.updated)}・${k.pages} ページ`)))));
+}
+
 function draw() {
   arrange(state);
   const s = state, d = s.deck, p = now(), empty = !d || !d.pages.length;
   line();
-  $("title").textContent = d ? d.title : `作業フォルダ「${s.work}」`;
-  document.title = d ? `${d.title} — スライドの画面` : "スライドの画面";
+  $("title").textContent = d ? d.title : KEY || "資料の一覧";
+  document.title = `${$("title").textContent} — スライドの画面`;
   $("room").classList.toggle("empty", empty);
   $("view").hidden = empty;
   $("tools").hidden = empty;
-  $("new").hidden = !empty && !s.plan.length;
+  $("new").hidden = Boolean(KEY);
   part("plan", s.plan, (x) => { $("plan").hidden = !x.length; $("plan").replaceChildren(...x.map((t, i) => el("li", {}, `${i + 1}. ${t}`))); });
-  part("decks", s.decks, (x) => $("decks").replaceChildren(...(x.length ? x.map((k) => el("li", {}, el("button", { type: "button", "aria-current": k.open ? "true" : null, onclick: () => send("open", { deck: k.key }) }, `資料 ${k.no} を開く: ${k.title}`))) : [el("li", {}, "まだ資料が無い")])));
+  $("room").classList.toggle("home", !KEY);
+  $("home").hidden = Boolean(KEY);
+  if (!KEY) {
+    part("decks", s.decks, cards);
+    $("none").hidden = s.decks.length > 0;
+    if (shown.opened === undefined) { shown.opened = true; $("new").open = !s.decks.length; }
+    if (s.plan.length) $("new").open = true;
+  }
   part("told", s.told, (x) => $("told").replaceChildren(...[...x].reverse().map((t) => el("li", { class: t.ok ? "" : "ng" }, el("b", {}, t.asked), t.said))));
   $("hands").textContent = `文を考える手: ${s.writer || "無し"}。絵を描く手: ${s.painter}。書き込みは作業フォルダの中だけ。`;
   if (d && d.wrong) failed = failed || `資料が読めない: ${d.wrong}`;
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
   if (d) peekKey = peek ? peekKey || d.key : d.key;
-  $("bar").hidden = empty;
+  $("bar").hidden = !KEY;
   if (empty) { peek = null; wanted = null; got(); place(); return; }
   if (!drag?.on) {
     const sel = peek || d.page, moved = shown.at !== sel;   // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
@@ -273,6 +291,7 @@ function draw() {
     shown.at = sel;
     if (moved) $("pages").querySelector("[aria-current]")?.closest("li").scrollIntoView({ block: "nearest" });
   }
+  if (KEY && !peek && !asked && location.hash !== `#${p.no}`) history.replaceState(null, "", `#${p.no}`);
   part("ideas", d.ideas, ideas);
   const x = peeking();
   part("findings", x ? { findings: [], checked: false } : { no: p.no, findings: p.findings, checked: p.checked }, findings);
@@ -315,12 +334,31 @@ async function give(format) {
   if (r) mine.n = r.n;
 }
 
+/** 無い名前の URL。一覧へ戻る道を出して、待つのをやめる。 */
+function missing(text) {
+  $("missing").hidden = false;
+  $("missing").firstChild.textContent = `${text}。`;
+  $("room").className = "empty home";
+  for (const id of ["view", "new", "home"]) $(id).hidden = true;
+  $("title").textContent = "資料が無い";
+  $("say").replaceChildren();
+}
+
 async function watch() {
   for (;;) {
     try {
-      const r = await fetch(`/api/state?since=${state ? state.v : 0}`);
+      const r = await fetch(`/api/state?since=${state ? state.v : 0}${KEY && `&deck=${encodeURIComponent(KEY)}`}`);
       const got = await r.json();
+      if (r.status === 404 && KEY) return missing(got.error);
       if (!r.ok) throw new Error(got.error);
+      if (KEY && got.deck?.key !== KEY) return missing(`資料「${KEY}」が無い`);
+      if (!KEY) {
+        if (made && got.done >= made.n && !got.busy && !got.waiting) {       // 作り終えた資料へ移る
+          if (got.deck && got.told[got.told.length - 1]?.ok) return location.assign(address(got.deck.key));
+          made = null;
+        }
+        got.deck = null;
+      }
       if (!state) failed = "";
       if (failed.startsWith("画面のサーバに")) failed = "";
       const was = state && state.deck && state.deck.key;
@@ -332,6 +370,7 @@ async function watch() {
       }
       state = got;
       draw();
+      if (asked && got.deck?.pages.length) { const p = got.deck.pages[Math.min(asked, got.deck.pages.length) - 1]; asked = 0; go(p.id); }
       if (got.deck && got.deck.key !== was) scrollTo(0, 0);          // 新しい資料が開いたら、上から見せる
     } catch {
       failed = "画面のサーバにつながらない。止まっていれば、もう一度起こす";
@@ -459,7 +498,7 @@ $("undo").onclick = () => send("undo");
 $("fill").onclick = () => send("fill");
 $("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) give(f.dataset.format); };
 $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { text: $("ask-text").value })) $("ask-text").value = ""; };
-$("new-form").onsubmit = async (e) => { e.preventDefault(); if (await send("new", { text: $("new-text").value, material: $("new-material").value })) { $("new-text").value = ""; $("new-material").value = ""; } };
+$("new-form").onsubmit = async (e) => { e.preventDefault(); const r = await send("new", { text: $("new-text").value, material: $("new-material").value }); if (r) { made = r; $("new-text").value = ""; $("new-material").value = ""; } };
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる
   const d = state && state.deck, m = e.data;
   if (!d || !m) return;
@@ -475,5 +514,9 @@ addEventListener("message", (e) => {                                   // 資料
   going = 0;
   const p = d.pages.find((x) => x.out === m.page);
   if (p && (p.id !== d.page || m.stop !== d.stop || m.stops !== d.stops)) { shownUrl = shownUrl.split("#")[0] + `#${m.page}${m.stop ? "." + m.stop : ""}`; send("page", { page: p.id, stop: m.stop, stops: m.stops }); }
+});
+addEventListener("hashchange", () => {
+  const n = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0), p = n && state?.deck?.pages[n - 1];
+  if (p) go(p.id);
 });
 watch();

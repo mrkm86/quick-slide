@@ -27,8 +27,9 @@ class Busy(Exception):
 
 
 class Desk:
-    def __init__(self, work: Path, writer: str = "auto", hand: str = "") -> None:
-        self.work = work.resolve()
+    def __init__(self, work: Path, writer: str = "auto", hand: str = "", *, pin: str = "", auto: bool = True) -> None:
+        """pin は、この資料だけを受け持つ（URL で資料を分ける）。auto は、資料が 1 冊だけなら開いておく。"""
+        self.work, self.pin = work.resolve(), pin
         self.halt = threading.Event()                      # サーバを終える
         self.stop = threading.Event()                      # いまの仕事を止める
         self.hand = hand or painter.chosen(places.load_config("slide"))
@@ -45,7 +46,9 @@ class Desk:
         self.seen: tuple = ()
         self._cache: tuple = ()
         found = self.decks()
-        if len(found) == 1:
+        if pin:
+            self._open(self.find(pin))
+        elif auto and len(found) == 1:
             self._open(found[0])
         self.threads = [threading.Thread(target=t, daemon=True) for t in (self._work, self._watch)]
         for t in self.threads:
@@ -70,7 +73,13 @@ class Desk:
         self.told = [*self.told[-7:], {"asked": asked, "said": line, "ok": ok}]
         self.tell(line)
 
-    def decks(self) -> list[Path]:
+    def sibling(self, key: str) -> "Desk":
+        """同じ作業フォルダの 1 冊を受け持つ、もう 1 つの机。2 つのタブで別々の資料を開ける。"""
+        d = Desk(self.work, self.writer.choice, self.hand, pin=key)
+        d.writer.__dict__.update({k: v for k, v in self.writer.__dict__.items() if k != "stop"})
+        return d
+
+    def decks(self, limit: int | None = 50) -> list[Path]:
         """作業フォルダの中の資料（3 段まで）。"""
         out = []
         for base, dirs, files in os.walk(self.work):
@@ -81,14 +90,14 @@ class Desk:
                 dirs[:] = []
                 continue
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "out")) if depth < 3 else []
-        return sorted(out, key=lambda p: -(p / "deck.json").stat().st_mtime)[:50]
+        return sorted(out, key=lambda p: -(p / "deck.json").stat().st_mtime)[:limit]
 
     def key(self, root: Path) -> str:
         """画面と URL での名前（作業フォルダから見た場所）。作業フォルダそのものが資料なら「_」。"""
         return root.relative_to(self.work).as_posix() if root != self.work else "_"
 
     def find(self, key: str) -> Path:
-        root = next((d for d in self.decks() if self.key(d) == key), None)
+        root = next((d for d in self.decks(None) if self.key(d) == key), None)
         if root is None:
             raise deckio.DeckError(f"資料「{key}」が無い")
         return root
@@ -99,16 +108,24 @@ class Desk:
         return self.state()
 
     def state(self) -> dict:
-        v, done, rows = self.v, self.done, []          # done は、中身を読む前に控える
-        for n, d in enumerate(self.decks(), 1):
-            try:
-                title = json.loads((d / "deck.json").read_text(encoding="utf-8")).get("title")
-            except (OSError, ValueError, AttributeError):
-                title = None
-            rows.append({"no": n, "key": self.key(d), "title": str(title or d.name), "open": d == self.root})
+        v, done = self.v, self.done                   # done は、中身を読む前に控える
+        rows = [] if self.pin else sorted((self._card(d) for d in self.decks()), key=lambda r: -r["updated"])      # 一覧は、トップの画面の分
+        for n, r in enumerate(rows, 1):
+            r["no"] = n
         return {"v": v, "done": done, "work": self.work.name, "say": self.line, "busy": self.busy, "waiting": self.jobs.qsize(), "plan": self.plan, "told": self.told, "decks": rows,
                 "deck": self._deck(), "writer": self.writer.name(), "painter": HANDS.get(self.hand, Path(self.hand).name),
                 "tastes": [{"name": n, "title": _taste_title(n)} for n in M.TASTES], "modes": [{"name": k, "title": t} for k, t in MODE_NAMES.items()]}
+
+    def _card(self, root: Path) -> dict:
+        """一覧に出す 1 冊。表紙は書き出し済みの 1 枚目を使い、無ければ出さない（一覧のために描かない）。"""
+        try:
+            raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+            title, pages = raw.get("title"), sum(not p.get("hidden") for p in raw.get("pages", []))
+        except (OSError, ValueError, AttributeError, TypeError):
+            title, pages = None, 0
+        shot = out_of(root) / "slides" / "slide-01.png"
+        return {"key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages,
+                "updated": newest(sources(root)) // 1_000_000_000, "image": _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")}
 
     def _deck(self) -> dict | None:
         root = self.root
@@ -186,6 +203,8 @@ class Desk:
         return n
 
     def open(self, key: str) -> None:
+        if self.pin:
+            raise deckio.DeckError("この画面は 1 冊を受け持っている。ほかの資料は、資料の一覧から開く")
         root = self.find(key)
         with self.cond:
             if self.todo:                                     # 待っている頼みごとは、いま開いている資料へのもの
@@ -257,6 +276,8 @@ class Desk:
         return self._write(deck, how, text)
 
     def do_new(self, text: str, material: str = "") -> str:
+        if self.pin:
+            raise deckio.DeckError("新しい資料は、資料の一覧の画面で作る")
         if (self.work / "deck.json").is_file():
             raise deckio.DeckError("この画面は 1 冊の資料のフォルダを開いている。新しい資料は、その上のフォルダを開いた画面で頼む")
         self.tell("頼みごとを読んでいる")
@@ -432,7 +453,7 @@ class Desk:
         while not self.halt.wait(POLL):
             try:
                 root = self.root
-                now = tuple(self.key(d) for d in self.decks())
+                now = tuple((self.key(d), (d / "deck.json").stat().st_mtime_ns) for d in self.decks())
                 if now != names:
                     names = now
                     self.bump()

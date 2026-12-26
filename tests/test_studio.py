@@ -17,6 +17,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,7 +27,7 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 
 from quick_slide.studio import make as M
 from quick_slide.studio import say as S
-from quick_slide.studio.desk import Busy
+from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import EngineFailed, deckio, edit
 from quick_slide.studio.server import serve
 from quick_slide.studio.writer import Writer, WriterFailed
@@ -528,6 +529,32 @@ class DoorTests(StudioCase):
         other = serve(d, port)
         self.addCleanup(other.server_close)
         self.assertNotEqual(other.server_address[1], port)
+
+    def test_deck_urls(self) -> None:
+        """資料は URL で決まる。2 冊を同時に受け持ち、無い名前は 404。一覧は新しく直した順で、表紙とページ数を出す。"""
+        first = make(self.work, "2026-01-01_first")
+        second = make(self.work, "組/2026-02-02_二冊目 #2")                  # 入れ子・日本語・空白・記号
+        os.utime(first / "deck.json", (time.time() - 3600,) * 2)
+        for f in (first / "pages").iterdir():
+            os.utime(f, (time.time() - 3600,) * 2)
+        hub = Desk(self.work, "none", "hand", auto=False)
+        url = self.serve(hub)
+        a, b = "2026-01-01_first", "組/2026-02-02_二冊目 #2"
+        for path in ("/", "/slides/" + quote(a), "/slides/" + quote(b), "/slides/nothing"):
+            self.assertIn(b"studio.js", self.hit(url, "GET", path)[2], path)
+        rows = json.loads(self.hit(url, "GET", "/api/state")[2])["decks"]
+        self.assertEqual([(r["key"], r["pages"], r["image"]) for r in rows], [(b, 3, ""), (a, 3, "")])
+
+        def state(key: str) -> dict:
+            code, _, body = self.hit(url, "GET", "/api/state?deck=" + quote(key, safe=""))
+            self.assertEqual(code, 200, body)
+            return json.loads(body)
+        self.assertEqual((state(a)["deck"]["key"], state(b)["deck"]["key"]), (a, b))
+        self.assertEqual(self.hit(url, "POST", "/api/page", {"page": "end"}, X_Deck=quote(a, safe=""))[0], 200)
+        self.assertEqual((state(a)["deck"]["page"], state(b)["deck"]["page"]), ("end", "cover"), "片方で送ったら、もう片方も動いた")
+        self.assertEqual(self.hit(url, "GET", "/api/state?deck=nothing")[0], 404)
+        self.assertEqual(self.hit(url, "GET", "/api/state?deck=..%2F..")[0], 404)
+        self.assertEqual(self.hit(url, "POST", "/api/undo", {}, X_Deck="nothing")[0], 400)
 
     def test_waiting_line(self) -> None:
         """変わったら、待っている口がすぐ返る。"""

@@ -87,8 +87,15 @@ details > * + * { margin-top: 12px; }
 #ideas .no { font-size: 30px; font-weight: 800; line-height: 1; }
 #undo, #fill { width: 100%; }
 #undo small { display: block; font-weight: 400; }
-#decks button { width: 100%; text-align: left; }
-#decks li + li { margin-top: 8px; }
+#room.home { grid-template-columns: minmax(0, 1fr); max-width: 1100px; margin: 0 auto; }
+#room.home #pages, #room.home aside { display: none; }
+#missing { margin: 0; }
+#decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+#decks a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+#decks a:hover { border-color: var(--ink); }
+#decks img, #decks .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: var(--bg); }
+#decks .blank { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
+#decks a > span:last-child { font-size: 13px; color: var(--sub); }
 #told li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #told .ng { color: var(--bad); }
 #told b { display: block; font-size: 13px; color: var(--sub); }

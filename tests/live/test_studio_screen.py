@@ -68,10 +68,10 @@ class StudioScreenTest(StudioCase):
             self.skipTest("Chrome が無い環境")
         super().setUp()
 
-    def screen(self, desk):
+    def screen(self, desk, path: str = "slides/desk"):
         br = browser.Browser(width=1600, height=1000)
         self.addCleanup(br.close)
-        page = br.open(self.serve(desk))
+        page = br.open(self.serve(desk).rstrip("/") + "/" + path)
         page.until("state !== null", what="状態が届くこと")
         return page, ByName(page)
 
@@ -358,11 +358,29 @@ class StudioScreenTest(StudioCase):
         self.assertEqual(sorted(n for n in set(names) if names.count(n) > 1), [], "同じ名前が 2 つある")
         page.raise_if_broken()
 
+    def test_list_and_deck_urls(self) -> None:
+        """/ は一覧。押すと /slides/<名前> に移り、戻るで一覧へ。末尾の #2 で 2 ページ目が開く。無い名前は一覧への道を出す。"""
+        make(self.work)
+        make(self.work, "other")
+        page, by = self.screen(self.desk([]), "")
+        page.until("state.decks.length === 2 && document.querySelectorAll('#decks a').length === 2", what="2 冊が並ぶ")
+        ready = "typeof state === 'object' && !!state && !!state.deck && !!state.deck.url && !state.busy"
+        page.eval("document.querySelector('#decks a[href=\"/slides/other\"]').click()")
+        page.until(f"location.pathname === '/slides/other' && {ready}", seconds=90, what="資料へ移る")
+        self.assertEqual(page.eval("document.querySelector('#app-list a').getAttribute('href')"), "/")
+        page.eval("history.back()")
+        page.until("location.pathname === '/' && document.querySelectorAll('#decks a').length === 2", what="戻るで一覧")
+        page.eval("location.assign('/slides/other#2')")
+        page.until(f"location.pathname === '/slides/other' && {ready} && state.deck.page === 'plan' && location.hash === '#2'", seconds=90, what="#2 で 2 ページ目")
+        page.eval("location.assign('/slides/nothing')")
+        page.until("location.pathname === '/slides/nothing' && !document.getElementById('missing').hidden && document.getElementById('missing').textContent.includes('一覧へ戻る')", what="無い名前")
+        page.raise_if_broken()
+
     def test_new_deck_from_one_sentence(self) -> None:
-        page, by = self.screen(self.desk(bookish()))
+        page, by = self.screen(self.desk(bookish()), "")                # 一覧の画面で頼み、出来たらその資料へ移る
         by.write("どんな資料か（1 文で。作業フォルダの .md・.txt・.csv の名前を書けば、素材に読む）", "読書会を続けるための資料")
         by.press("この資料を作る")
-        self.said(page, "3 ページの資料「読書会の進め方」を作った")
+        page.until("location.pathname.startsWith('/slides/') && typeof state === 'object' && !!state && !!state.deck && !state.busy", seconds=90, what="作った資料へ移る")
         by.press("3 ページ目を開く: 次の日取りを決める")
         page.until("state.deck.page === 'ask'")
         page.raise_if_broken()
