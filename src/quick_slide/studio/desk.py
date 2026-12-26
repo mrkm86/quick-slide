@@ -121,20 +121,24 @@ class Desk:
         rep = report(root)
         found = {p["id"]: p for p in rep["pages"]}
         url = "/d/" + quote(self.key(root)) + "/"
-        drawn = {s["id"] for s in rep["scenes"]}
+        built = {s["id"]: i for i, s in enumerate(rep["scenes"], 1)}      # いまの出力での番号。並べ替えてから描き直すまでは、資料の番号と違う
         fresh = self.engine.fresh(root)                       # 直したあと、まだ描いていない間の検査は、前の形のもの
         pages = []
         for row in edit.listing(deck):
             f = found.get(row["id"], {}).get("findings", [])
-            looked = row["id"] in drawn and fresh
-            shot = out_of(root) / "slides" / f"slide-{row['no']:02d}.png"
+            out = built.get(row["id"], 0)
+            looked = bool(out) and fresh
+            shot = out_of(root) / "slides" / f"slide-{out:02d}.png"
             pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
                           "findings": [{"level": x["level"], "text": S.sentence(row["no"], x)} for x in f if x["level"] in ("error", "warn")],
-                          "image": f"{url}slides/slide-{row['no']:02d}.png?v={shot.stat().st_mtime_ns}" if row["id"] in drawn and shot.is_file() else ""})
+                          "out": out or row["no"], "image": _picture(shot, f"{url}slides/{shot.name}") if out else ""})
         if self.page not in {p["id"] for p in pages}:
             self.page = pages[0]["id"]
         ideas = self._ideas()
-        return {**base, "title": deck.title, "page": self.page, "pages": pages, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
+        seen = {p["id"]: p for p in pages}
+        order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
+                 for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
+        return {**base, "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
                 "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "undo": edit.last(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
                 "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx") if (out_of(root) / n).is_file()],
@@ -261,10 +265,15 @@ class Desk:
 
     def do_op(self, op: dict) -> str:
         root = self._need()
+        hiding = op.get("do") == "page-set" and op.get("key") == "hidden"
+        ids = [p.id for p in deckio.load(root).pages]
         with edit.alone(root):
             got, mine = edit.apply_all(root, [op]), edit.last_id(root)
-        # 文字の直しは、見ているページの上でする。直したあとに、ページや段を動かさない
-        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=op.get("do") != "words")
+        if hiding and op.get("value") and op.get("page") == self.page and self.page in ids:      # 見ていたページを隠したら、隣を見せる
+            at = ids.index(self.page)
+            self.look([*ids[at + 1:], *reversed(ids[:at])][0])
+        # 並べ替えと表示の切り替えは、見ているページを動かさない
+        return self._after(got, {p for g in got for p in g["pages"]}, mine, jump=not (hiding or op.get("do") == "move"))
 
     def do_undo(self, force: bool = False) -> str:
         root = self._need()
@@ -445,6 +454,10 @@ class Desk:
         self.halt.set()
         self.stop.set()
         self.bump()
+
+
+def _picture(f: Path, url: str) -> str:
+    return f"{url}?v={f.stat().st_mtime_ns}" if f.is_file() else ""
 
 
 def _layer(ops: list[dict]) -> str:

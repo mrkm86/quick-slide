@@ -160,6 +160,20 @@ def alone(out: Path):
         os.close(fd)
 
 
+def keep_hidden(deck: D.Deck, out: Path) -> None:
+    """隠したページの、前の回の絵を控える（一覧で薄く見せる）。出力のフォルダには置かない（渡すフォルダに、隠した中身が残らないように）。"""
+    try:
+        before = [s["id"] for s in json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["scenes"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    for p in deck.hidden:
+        shot = out / "slides" / f"slide-{before.index(p.id) + 1:02d}.png" if p.id in before else None
+        if shot and shot.is_file():
+            to = PL.work(deck.root) / "hidden"
+            to.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shot, to / f"{p.id}.png")
+
+
 def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None) -> int:
     with alone(out):
         return _make(deck, taste, out, fmts, slots, fill_rc, review, wanted)
@@ -169,6 +183,7 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
     """検査して、頼まれた形で書き出す。wanted があれば、そこと変わったページだけを描き、残りは前の回のものを使う。"""
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
+    keep_hidden(deck, out)
     images = review or wanted is not None or any(f in fmts for f in ("png", "thumbs", "pptx"))
     shots = out / "slides"
     want = {"html": str(out / "deck.html")}
@@ -307,9 +322,10 @@ def cmd_revise(a) -> int:
 
 def cmd_layers(a) -> int:
     deck = D.load(a.deck)
-    rows = [r for r in E.listing(deck) if not a.page or r["id"] == D.pick(deck, a.page).id]
+    rows = [r for r in E.listing(deck) if not a.page or r["id"] == D.pick_any(deck, a.page).id]
+    off = [p for p in deck.hidden if not a.page or p.id == D.pick_any(deck, a.page).id]
     if a.json:
-        print(json.dumps(rows, ensure_ascii=False))
+        print(json.dumps(rows + [{"no": 0, "id": p.id, "title": p.title, "hidden": True} for p in off], ensure_ascii=False))
         return 0
     name = M.NAMES
     for r in rows:
@@ -318,6 +334,8 @@ def cmd_layers(a) -> int:
             print(f"  {'絵の中の文字' if r['mode'] == 'image' else L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
         for w in [] if r["items"] else r["words"]:
             print(f"  絵の中の文字（型で書いてあるので、draw の中を直す）: {w}")
+    for p in off:
+        print(f"隠したページ {p.id}: {p.title}（出すには edit --page {p.id} --show）")
     return 0
 
 
@@ -340,7 +358,7 @@ def ops_of(a) -> list[dict]:
                 root = D.deck_file(a.deck).parent
                 v = f.resolve().relative_to(root).as_posix() if f.resolve().is_relative_to(root) else str(f.resolve())
             ops.append({"do": "set", "key": k, "value": v})
-    if page is None and (a.item or a.to or a.html or a.mode or a.move_to or a.remove or a.scene):
+    if page is None and (a.item or a.to or a.html or a.mode or a.move_to or a.remove or a.scene or a.hide or a.show):
         raise D.DeckError("どのページかを --page で渡す")
     if a.item or a.to:
         ops.append({"do": "words", "page": page, "item": a.item or 1, "to": a.to, "layer": a.layer or "text"})
@@ -358,10 +376,12 @@ def ops_of(a) -> list[dict]:
         ops.append({"do": "page-set", "page": page, "key": "draw", "value": {k: v for k, v in (("scene", a.scene), ("words", a.word)) if v}})
     if a.move_to:
         ops.append({"do": "move", "page": page, "to": a.move_to})
+    if a.hide or a.show:
+        ops.append({"do": "page-set", "page": page, "key": "hidden", "value": a.hide})
     if a.remove:
         ops.append({"do": "remove", "page": page})
     if not ops:
-        raise D.DeckError("何を直すかが無い（--item と --to・--layer と --html・--taste・--brand・--mode・--move-to・--remove・--op のどれか）")
+        raise D.DeckError("何を直すかが無い（--item と --to・--layer と --html・--taste・--brand・--mode・--move-to・--remove・--hide・--show・--op のどれか）")
     return ops
 
 
@@ -518,6 +538,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--word", action="append", help="1 枚の絵に描く文字（何度でも。1 つ目が主役。省けば見出し）")
     p.add_argument("--move-to", type=int, help="この番号へ動かす")
     p.add_argument("--remove", action="store_true", help="並びから外す（ファイルは残す）")
+    off = p.add_mutually_exclusive_group()
+    off.add_argument("--hide", action="store_true", help="ページを隠す（消さない。出力とページ番号から外れる）")
+    off.add_argument("--show", action="store_true", help="隠したページを出す（id で指す）")
     p.add_argument("--op", help="直しの JSON（1 つか並び。- なら stdin。core/slidecore/edit.py の先頭に一覧）")
     p.set_defaults(func=cmd_edit)
     p = sub.add_parser("undo", help="いちばん新しい直しを 1 つ戻す")

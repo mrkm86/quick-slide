@@ -3,10 +3,10 @@
     words    {page, item, to, layer?}            文字の 1 つを言い換える（layer は text か figure。省けば text）
     page     {page, layer, html, look?}          ページの HTML を替える。layer のほかが変わっていれば断る（whole なら何でもよい）
     set      {key, value}                        資料の設定を 1 つ替える（taste・brand・title・footer など。value が null なら外す）
-    page-set {page, key, value}                  ページの設定を 1 つ替える（title・talk・draw）
+    page-set {page, key, value}                  ページの設定を 1 つ替える（title・talk・draw・hidden。hidden は true で隠し、false か null で出す）
     mode     {page, value, draw?}                描き方を替える（html・image・motion。page が "all" なら全部）
     add      {id, title, html か draw, after?}   ページを足す
-    move     {page, to}                          並べ替える
+    move     {page, to か after}                 並べ替える。to は見える番号、after はそのページ（id か番号。0 なら先頭）のすぐ後ろ
     remove   {page}                              並びから外す（ページのファイルは残す）
 
 - 控えは資料の `.slide/history/<番号>/`。`undo` で 1 つずつ戻る。直したあとに別の手で書き換わっていれば、消さずに断る
@@ -37,7 +37,7 @@ from . import tastes as T
 
 KEEP = 50                       # 控えの数。超えたら古いものから消す
 SETTINGS = D.DECK_KEYS - {"pages", "mode"}
-PAGE_SETTINGS = {"title", "talk", "draw"}
+PAGE_SETTINGS = {"title", "talk", "draw", "hidden"}
 WAIT = 60                       # ほかの直しが終わるのを待つ秒
 _LOCK, _HELD = threading.RLock(), {}
 
@@ -259,7 +259,7 @@ def _apply(path, op: dict) -> dict:
     hit, touched, settings = [], [], True
 
     def spec(p: D.Page) -> dict:
-        s = specs[p.no - 1]
+        s = specs[p.at]
         if not isinstance(s, dict):
             raise D.DeckError(f"{p.no} ページ目の deck.json の書き方を先に直す")
         return s
@@ -350,8 +350,14 @@ def _apply(path, op: dict) -> dict:
         _need(op, "page", "key")
         if op["key"] not in PAGE_SETTINGS:
             raise D.DeckError(f"ページで替えられる設定は {'・'.join(sorted(PAGE_SETTINGS))}")
-        p = D.pick(deck, op["page"])
+        p = (D.pick_any if op["key"] == "hidden" else D.pick)(deck, op["page"])
         s, v = spec(p), op.get("value")
+        if op["key"] == "hidden":
+            if v not in (True, False, None):
+                raise D.DeckError("hidden は true（隠す）か false（出す）")
+            if v and p.no and len(deck.pages) == 1:
+                raise D.DeckError("最後の 1 ページは隠せない")
+            v = v or None
         if op["key"] == "draw":
             moved = _placed(root, p.id)
         if op["key"] == "draw" and isinstance(v, dict) and isinstance(s.get("draw"), dict):
@@ -360,7 +366,11 @@ def _apply(path, op: dict) -> dict:
             s.pop(op["key"], None)
         else:
             s[op["key"]] = v
-        hit, say = [p.id], f"{p.no} ページ目の{ {'title': '題', 'talk': '話す台本', 'draw': '絵の注文'}[op['key']] }を替えた"
+        hit = [p.id]
+        if op["key"] == "hidden":
+            say = f"{p.no} ページ目「{p.title[:30]}」を隠した" if v else f"隠していたページ「{p.title[:30]}」を出した"
+        else:
+            say = f"{p.no} ページ目の{ {'title': '題', 'talk': '話す台本', 'draw': '絵の注文'}[op['key']] }を替えた"
         touched = ["picture"] if op["key"] == "draw" else []
     elif do == "mode":
         _need(op, "page", "value")
@@ -383,8 +393,8 @@ def _apply(path, op: dict) -> dict:
         touched = ["mode"]
     elif do == "add":
         _need(op, "id", "title")
-        pid, after = str(op["id"]), len(specs) if op.get("after") is None else 0 if str(op["after"]) == "0" else D.pick(deck, op["after"]).no
-        if not D.ID.fullmatch(pid) or pid in {p.id for p in deck.pages}:
+        pid, after = str(op["id"]), len(specs) if op.get("after") is None else 0 if str(op["after"]) == "0" else D.pick_any(deck, op["after"]).at + 1
+        if not D.ID.fullmatch(pid) or pid in {p.id for p in (*deck.pages, *deck.hidden)}:
             raise D.DeckError(f"新しいページの id が使えない: {pid}（英小文字・数字・ハイフンで、ほかと違う名前にする）")
         new = {"id": pid, "title": str(op["title"]).strip()}
         if op.get("html"):
@@ -405,23 +415,37 @@ def _apply(path, op: dict) -> dict:
         specs.insert(after, new)
         hit, say = [pid], f"{after + 1} ページ目に「{new['title'][:30]}」を足した"
     elif do == "move":
-        _need(op, "page", "to")
-        p = D.pick(deck, op["page"])
-        try:
-            to = int(op["to"])
-        except (TypeError, ValueError):
-            raise D.DeckError("行き先は番号で書く")
-        if not 1 <= to <= len(specs) or to == p.no:
-            raise D.DeckError(f"行き先は 1〜{len(specs)} の、今と違う番号")
-        specs.insert(to - 1, specs.pop(p.no - 1))
-        hit, say = [p.id], f"{p.no} ページ目を {to} ページ目に動かした"
+        _need(op, "page")
+        p = D.pick_any(deck, op["page"])
+        moving = specs.pop(p.at)
+        if op.get("after") is not None:
+            if str(op["after"]) == "0":
+                specs.insert(0, moving)
+            else:
+                q = D.pick_any(deck, op["after"])
+                if q.at == p.at:
+                    raise D.DeckError("自分の後ろへは動かせない")
+                specs.insert(q.at + (q.at < p.at), moving)
+        else:
+            _need(op, "to")
+            try:
+                to = int(op["to"])
+            except (TypeError, ValueError):
+                raise D.DeckError("行き先は番号で書く")
+            if not 1 <= to <= len(deck.pages) or to == p.no:
+                raise D.DeckError(f"行き先は 1〜{len(deck.pages)} の、今と違う番号")
+            others = [q.at - (q.at > p.at) for q in deck.pages if q.at != p.at]      # 抜いたあとの、見えるページの位置
+            specs.insert(others[to - 1] if to <= len(others) else others[-1] + 1, moving)
+        no = sum(not (isinstance(s, dict) and s.get("hidden") is True) for s in specs[:specs.index(moving) + 1])
+        hit = [p.id]
+        say = f"{p.no} ページ目を {no} ページ目に動かした" if p.no else f"隠したページ「{p.title[:30]}」を動かした"
     elif do == "remove":
         _need(op, "page")
-        p = D.pick(deck, op["page"])
-        if len(specs) == 1:
+        p = D.pick_any(deck, op["page"])
+        if p.no and len(deck.pages) == 1:
             raise D.DeckError("最後の 1 ページは外せない")
-        specs.pop(p.no - 1)
-        say = f"{p.no} ページ目「{p.title[:30]}」を外した"
+        specs.pop(p.at)
+        say = f"{p.no} ページ目「{p.title[:30]}」を外した" if p.no else f"隠したページ「{p.title[:30]}」を外した"
     else:
         raise D.DeckError(f"知らない直し: {do!r}（使えるのは words・page・set・page-set・mode・add・move・remove）")
 
@@ -438,8 +462,8 @@ def _apply(path, op: dict) -> dict:
         for f, text in writes.items():
             _write(f, text)
         now = D.load(file)
-        for p in now.pages:                                       # 直したページが読めなくなったら戻す（前からの誤りは、そのまま）
-            if p.id in hit and p.broken and not any(q.id == p.id and q.broken for q in deck.pages):
+        for p in (*now.pages, *now.hidden):                       # 直したページが読めなくなったら戻す（前からの誤りは、そのまま）
+            if p.id in hit and p.broken and not any(q.id == p.id and q.broken for q in (*deck.pages, *deck.hidden)):
                 raise D.DeckError(p.findings[-1]["detail"])
         _seal(root, kept)
     except BaseException:

@@ -3,7 +3,8 @@
 const $ = (id) => document.getElementById(id);
 const frame = $("frame");
 let state = null, shown = {}, overlay = false, shownUrl = "", failed = "", going = 0;      // going: 枠に開かせた、まだ着いていないページ
-let note = "", editing = null;                                                                // note: 次に状態が変わるまで出す案内。editing: スライドの上で開いている欄
+let pending = null, drag = null, dragged = false, showing = null, note = "";             // note: 次に状態が変わるまで出す 1 行                                             // pending: 送ったがまだ返っていない並び
+const thumbs = new Map();                                                                     // id → 小さな絵。描き直しの間は、前の絵を残す
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -39,143 +40,136 @@ function line() {
   const s = state;
   $("say").textContent = failed || note || (s ? (s.busy && s.say ? s.say : s.say || (s.deck ? "資料を開いている" : "どんな資料を作るかを書く")) + (s.waiting ? `（順番待ち ${s.waiting} つ）` : "") : "つないでいる");
   $("stop").hidden = !(s && s.busy);
+  const d = s && s.deck;
+  $("show").disabled = !(d && d.url) || Boolean(s.busy) || s.waiting > 0;      // 描き直しの前の資料には、隠したページが残っている
+  $("pdf").disabled = !(d && d.pages.length);
 }
 
 const now = () => state.deck && state.deck.pages.find((p) => p.id === state.deck.page);
 
 function place() {
   const d = state.deck, p = now();
-  if (editing && !editing.sent) return;                                  // 書いている途中は、読み直さない（閉じたら映す）
-  if (!p || !d.url) { frame.hidden = true; shownUrl = ""; close(); return; }
+  if (!p || !d.url) { frame.hidden = true; shownUrl = ""; return; }
   frame.hidden = false;
-  const base = new URL(`${d.url}?v=${d.stamp}&edit=1${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.no}${d.stop ? "." + d.stop : ""}`;
+  const base = new URL(`${d.url}?v=${d.stamp}&frame=1${overlay ? "&check=marks" : ""}`, location.href).href, to = `${base}#${p.out}${d.stop ? "." + d.stop : ""}`;
   if (to === shownUrl) return;
-  going = p.no;
+  going = p.out;
   if (shownUrl.split("#")[0] === base) frame.contentWindow.location.replace(to);      // 同じ資料の中の移動は、読み直さない
   else frame.src = to;
   shownUrl = to;
 }
 
-function pagesList(d) {
-  $("pages").replaceChildren(...d.pages.map((p) => el("button", { type: "button", "aria-label": `${p.no} ページ目を開く: ${p.title}`, "aria-current": p.id === d.page ? "page" : null, onclick: () => send("page", { page: p.id }) },
-    el("span", { class: "no" }, String(p.no)),
-    p.image ? el("img", { src: p.image, alt: "" }) : el("span", { class: "m" }, "まだ描いていない"),
-    el("span", { class: "t" }, p.title),
-    el("span", { class: "m" }, p.mode_name, p.errors ? el("span", { class: "bad" }, `・誤り ${p.errors} 件`) : null))));
+function thumb(x) {
+  if (!x.image && !thumbs.has(x.id)) return el("span", { class: "blank" }, x.hidden ? "隠したページ" : "まだ描いていない");
+  if (!thumbs.has(x.id)) thumbs.set(x.id, el("img", { alt: "", draggable: "false" }));
+  const img = thumbs.get(x.id);
+  if (x.image && img.getAttribute("src") !== x.image) img.src = x.image;
+  return img;
 }
+
+function pagesList() {
+  const d = state.deck, was = document.activeElement, held = $("pages").contains(was) && { id: was.closest("li").dataset.id, act: was.dataset.act };
+  let no = 0;
+  $("pages").replaceChildren(el("ol", {}, ...d.order.map((x) => {
+    const n = x.hidden ? 0 : ++no, current = x.id === d.page;
+    const act = (name, text, more) => el("button", { type: "button", "data-act": name, ...more }, text);
+    return el("li", { "data-id": x.id, class: x.hidden ? "off" : "" },
+      el("button", { type: "button", class: "thumb", "data-act": "open", "aria-label": x.hidden ? `隠したページ: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": current ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown", onclick: () => { if (!x.hidden) go(x.id); } },
+        el("span", { class: "no" }, n ? String(n) : ""), thumb(x)),
+      x.hidden ? el("div", { class: "acts" }, act("show", "出す", { "aria-label": `隠したページ「${x.title}」を出す`, onclick: () => hide(x, false) }))
+        : current ? el("div", { class: "acts" }, act("up", "前へ", { onclick: () => shift(x.id, -1) }), act("down", "後ろへ", { onclick: () => shift(x.id, 1) }), act("hide", "隠す", { onclick: () => hide(x, true) })) : null);
+  })));
+  if (held) focusPage(held.id, held.act);
+}
+
+function focusPage(id, act = "open") {
+  const li = [...$("pages").querySelectorAll("li")].find((x) => x.dataset.id === id);
+  if (!li) return;
+  (li.querySelector(`[data-act="${act}"]`) || li.querySelector("button")).focus({ preventScroll: true });
+  li.scrollIntoView({ block: "nearest" });
+}
+
+/** 返事を待たずに、見ているページを移す（続けて押しても、進む）。 */
+function go(id) {
+  const d = state.deck;
+  if (id !== d.page) { d.page = id; d.stop = 0; d.stops = 1; draw(); }
+  send("page", { page: id });
+}
+
+const hide = (x, value) => send("op", { op: { do: "page-set", page: x.id, key: "hidden", value }, label: `「${x.title}」を${value ? "隠す" : "出す"}` });
+
+/** 並びの at 番目（動かすページを抜いた並びで数える）へ動かす。書き込みは並べ替え（move）の 1 本。 */
+async function reorder(id, at) {
+  const d = state.deck, rest = d.order.filter((x) => x.id !== id), moving = d.order.find((x) => x.id === id);
+  if (at < 0 || at > rest.length || d.order.indexOf(moving) === at) return;
+  const after = at ? rest[at - 1].id : 0;
+  rest.splice(at, 0, moving);
+  pending = { key: d.key, ids: rest.map((x) => x.id), v: state.v };
+  draw();
+  if (!await send("op", { op: { do: "move", page: id, after }, label: `「${moving.title}」を動かす` })) { pending = null; shown = {}; }
+}
+
+const shift = (id, by) => reorder(id, state.deck.order.findIndex((x) => x.id === id) + by);
+
+/** 送った並びが返るまでは、その並びで見せる。 */
+function arrange(s) {
+  const d = s.deck;
+  if (!pending || !d || d.key !== pending.key || (s.v > pending.v && !s.busy && !s.waiting)) { pending = null; return; }
+  const at = (x) => pending.ids.indexOf(x.id);
+  d.order.sort((a, b) => at(a) - at(b));
+  d.pages.sort((a, b) => at(a) - at(b));
+  d.pages.forEach((p, i) => { p.no = i + 1; });
+}
+
+// 一覧の中の ↑↓ はページを送り、Alt を押しながらなら並べ替える
+$("pages").addEventListener("keydown", (e) => {
+  const by = { ArrowUp: -1, ArrowDown: 1 }[e.key], li = e.target.closest("li");
+  if (!by || !li || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  const id = li.dataset.id;
+  if (e.altKey) { shift(id, by); focusPage(id); return; }
+  const order = state.deck.order;
+  for (let i = order.findIndex((x) => x.id === id) + by; order[i]; i += by) if (!order[i].hidden) { go(order[i].id); focusPage(order[i].id); return; }
+});
+
+// つまんで動かす
+$("pages").addEventListener("pointerdown", (e) => {
+  const t = e.target.closest(".thumb");
+  if (t && e.button === 0) drag = { id: t.closest("li").dataset.id, y: e.clientY, on: false, at: null };
+});
+addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.on && Math.abs(e.clientY - drag.y) < 8) return;
+  drag.on = true;
+  e.preventDefault();
+  const box = $("pages").getBoundingClientRect(), rows = [...$("pages").querySelectorAll("li")];
+  if (e.clientY < box.top + 40) $("pages").scrollTop -= 20; else if (e.clientY > box.bottom - 40) $("pages").scrollTop += 20;
+  const rest = rows.filter((x) => x.dataset.id !== drag.id);
+  const at = rest.findIndex((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+  drag.at = at < 0 ? rest.length : at;
+  rows.forEach((x) => x.classList.remove("before", "after"));
+  if (at < 0) rest[rest.length - 1]?.classList.add("after"); else rest[at].classList.add("before");
+});
+function drop(keep) {
+  const g = drag;
+  drag = null;
+  if (!g || !g.on) return;
+  $("pages").querySelectorAll("li").forEach((x) => x.classList.remove("before", "after"));
+  dragged = true;                                       // 離した直後の click は、押したことにしない
+  setTimeout(() => { dragged = false; });
+  if (keep) reorder(g.id, g.at);
+  delete shown.pages;
+  draw();
+}
+addEventListener("pointerup", () => drop(true));
+addEventListener("pointercancel", () => drop(false));
+addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 function findings(p) {
-  if (!p.checked) return $("findings").replaceChildren(el("li", {}, `${p.no} ページ目は、まだ検査していない`));
-  $("findings").replaceChildren(...(p.findings.length ? p.findings.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text)) : [el("li", { class: "ok" }, `${p.no} ページ目に、検査の誤りと注意は無い`)]));
-}
-
-const NAMES = { text: "文字", figure: "図の文字", picture: "絵の中の文字" };
-const label = (i) => `${NAMES[i.layer]} ${i.no} 番${i.head ? "（見出し）" : ""}`;
-/** 文字の直しの道は、これ 1 本。 */
-const asked = (p, i) => `${p.no} ページ目の${label(i)}を書き換える`;
-const rewrite = (p, i, to) => send("op", { op: { do: "words", page: p.id, layer: i.layer, item: i.no, was: i.lines, to }, label: asked(p, i) });
-
-function tip(text) { note = text; line(); }
-
-function close() {
-  editing = null;
-  $("editor").hidden = true;
-  $("editor").replaceChildren();
-}
-
-async function commit() {
-  const e = editing;
-  if (!e || e.sent) return;
-  if (e.box.value.trim() === e.item.lines) { close(); place(); return; }
-  e.sent = state.v;                                                      // 描き直るまで、書いた文字を見せておく
-  e.told = JSON.stringify(state.told);
-  e.box.readOnly = true;
-  if (!await rewrite(e.page, e.item, e.box.value) && editing === e) unlock();
-}
-
-function unlock() {
-  editing.sent = 0;
-  editing.box.readOnly = false;
-}
-
-/** 送った直しが片付いたかを、返ってきた答えで見る。当たらなかったら（会話の側が同じ文字を先に直した、など）、書いた文字を残す。 */
-function settle() {
-  const e = editing, s = state;
-  if (!e) return;
-  if (!s.deck || s.deck.key !== e.deck) { close(); return; }
-  if (!e.sent) return;
-  if (s.deck.page !== e.page.id) { close(); return; }                    // ほかのページへ移った。欄を次のページに重ねたままにしない
-  if (s.busy || s.waiting || JSON.stringify(s.told) === e.told) return;
-  const mine = [...s.told].reverse().find((t) => t.asked === e.asked);
-  if (!mine) return;
-  const p = s.deck.pages.find((x) => x.id === e.page.id), i = p && p.items.find((x) => x.layer === e.item.layer && x.no === e.item.no);
-  if (mine.ok || (i && i.lines === e.box.value.trim())) close();           // 描くのに失敗しても、直しが入っていれば閉じる
-  else unlock();
-}
-
-/** 押された場所の文字が、何番の文字か。枠の中の文字の並びと、状態の文字の並びが同じときだけ答える。 */
-function pressed(m) {
-  const d = state.deck, p = d.pages.find((x) => x.id === m.id);
-  if (!p) return tip("この資料は描き直しの途中。少し待ってもう一度押す");
-  if (p.id !== d.page) {                                                  // 枠に見えているページが正しい。画面の番号を合わせる
-    send("page", { page: p.id });
-    if (p.mode === "image") return tip("もう一度押す");
-    d.page = p.id;
-  }
-  if (p.mode === "image") {
-    const first = $("items").querySelector("textarea");
-    tip(first ? "絵の中の文字は、下の「このページの文字」の欄で書き換える（絵を描き直す）" : "型で書いた絵の文字は、ここでは書き換えられない。言葉で頼む");
-    if (first) first.focus();
-    return;
-  }
-  const flat = (t) => t.replace(/\s+/g, "");
-  if (m.hit < 0) return tip(m.art ? "絵や図の形の中にある文字は、押して書き換えられない。言葉で頼む" : "そこに、押して書き換えられる文字は無い（飾りの文字・フッタ・ページ番号は、言葉で頼む）");
-  if (m.nodes.map((n) => flat(n.t)).join("") !== p.items.map((i) => flat(i.text)).join("")) return tip("この文字は、いまは書き換えられない（描き直しか動きの途中なら、少し待ってもう一度押す。だめなら言葉で頼む）");
-  const at = flat(m.nodes.slice(0, m.hit).map((n) => n.t).join("")).length;
-  let from = 0, item = null, to = 0;
-  for (const i of p.items) { to = from + flat(i.text).length; if (at < to) { item = i; break; } from = to; }
-  if (!item) return;
-  let pos = 0;
-  const mine = m.nodes.filter((n) => { const a = pos; pos += flat(n.t).length; return a >= from && a < to; });
-  open(p, item, m.nodes[m.hit], mine.flatMap((n) => n.rects));
-}
-
-function open(page, item, font, rects) {
-  close();
-  if (!rects.length) return;
-  const x = Math.min(...rects.map((r) => r[0])), y = Math.min(...rects.map((r) => r[1])), right = Math.max(...rects.map((r) => r[0] + r[2]));
-  const form = $("editor"), wide = frame.clientWidth, width = Math.min(wide, Math.max(right - x + 48, 320));
-  const box = el("textarea", { "aria-label": label(item), rows: item.lines.split("\n").length, spellcheck: "false" });
-  box.value = item.lines;
-  Object.assign(box.style, { fontSize: `${Math.max(16, Math.min(font.px, 56))}px`, fontFamily: font.family, fontWeight: font.weight });
-  box.onkeydown = (e) => {
-    if (e.isComposing || e.keyCode === 229) return;                       // かな漢字変換を決める Enter は、確定にしない
-    if (e.key === "Escape") { e.preventDefault(); close(); place(); }
-    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
-  };
-  form.replaceChildren(box, el("div", { class: "row" }, el("button", { type: "submit" }, `${NAMES[item.layer]} ${item.no} 番を書き換える`), el("button", { type: "button", onclick: () => { close(); place(); } }, "やめる")));
-  form.setAttribute("aria-label", label(item));
-  Object.assign(form.style, { width: `${width}px`, left: `${frame.clientLeft + Math.max(0, Math.min(x - 11, wide - width))}px`, top: `${frame.clientTop + Math.max(0, y - 9)}px` });
-  form.hidden = false;
-  editing = { deck: state.deck.key, page, item, box, sent: 0, asked: asked(page, item) };
-  window.focus();
-  box.focus({ preventScroll: true });
-  box.select();
-}
-
-function items(p) {
-  const drawn = p.mode === "image";                                      // 絵の中の文字は、場所が分からないので、欄で書き換える
-  $("pictured").hidden = !drawn;
-  $("how").hidden = drawn;
-  $("items-title").textContent = `${p.no} ページ目の文字`;
-  const rows = (drawn ? p.items : []).map((i) => {
-    const id = `item-${i.layer}-${i.no}`;
-    const box = el("textarea", { id, rows: i.lines.split("\n").length });
-    box.value = i.lines;
-    return el("form", { "aria-label": label(i), onsubmit: (e) => { e.preventDefault(); if (box.value.trim() !== i.lines) rewrite(p, i, box.value); } },
-      el("label", { for: id }, label(i)), box, el("button", { type: "submit" }, `${NAMES[i.layer]} ${i.no} 番を書き換える（絵を描き直す）`));
-  });
-  $("items").replaceChildren(...(rows.length ? rows : [el("p", {}, p.words.length ? `型で書いた絵なので、ここでは書き換えられない。言葉で頼む。いまの文字: ${p.words.join(" / ")}` : "書き換えられる文字は無い")]));
+  const rows = p.checked ? p.findings : [];
+  $("checks").hidden = !rows.length;
+  $("findings").replaceChildren(...rows.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text)));
+  if (!rows.length && overlay) $("overlay").onclick();
 }
 
 function ideas(x) {
@@ -186,6 +180,7 @@ function ideas(x) {
 }
 
 function draw() {
+  arrange(state);
   const s = state, d = s.deck, p = now(), empty = !d || !d.pages.length;
   line();
   $("title").textContent = d ? d.title : `作業フォルダ「${s.work}」`;
@@ -193,6 +188,7 @@ function draw() {
   $("room").classList.toggle("empty", empty);
   $("view").hidden = empty;
   $("tools").hidden = empty;
+  $("new").hidden = !empty && !s.plan.length;
   part("plan", s.plan, (x) => { $("plan").hidden = !x.length; $("plan").replaceChildren(...x.map((t, i) => el("li", {}, `${i + 1}. ${t}`))); });
   part("decks", s.decks, (x) => $("decks").replaceChildren(...(x.length ? x.map((k) => el("li", {}, el("button", { type: "button", "aria-current": k.open ? "true" : null, onclick: () => send("open", { deck: k.key }) }, `資料 ${k.no} を開く: ${k.title}`))) : [el("li", {}, "まだ資料が無い")])));
   part("told", s.told, (x) => $("told").replaceChildren(...[...x].reverse().map((t) => el("li", { class: t.ok ? "" : "ng" }, el("b", {}, t.asked), t.said))));
@@ -200,20 +196,21 @@ function draw() {
   if (d && d.wrong) failed = failed || `資料が読めない: ${d.wrong}`;
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
-  if (empty) { close(); place(); return; }
-  part("pages", { pages: d.pages.map(({ id, no, title, image, mode_name, errors }) => ({ id, no, title, image, mode_name, errors })), page: d.page }, pagesList);
+  if (empty) { $("pdf-files").replaceChildren(); delete shown.pdf; place(); return; }
+  if (!drag?.on) {
+    const moved = shown.at !== d.page;                  // 選んだページが、一覧の見えない所にあれば、そこだけ追いかける
+    part("pages", { order: d.order, page: d.page }, pagesList);
+    shown.at = d.page;
+    if (moved) $("pages").querySelector("[aria-current]")?.closest("li").scrollIntoView({ block: "nearest" });
+  }
   part("ideas", d.ideas, ideas);
   part("findings", { no: p.no, findings: p.findings, checked: p.checked }, findings);
-  part("items", { id: p.id, no: p.no, mode: p.mode, items: p.items, words: p.words }, items);
   part("where", [p.no, d.pages.length, d.stop, d.stops], ([no, n, stop, stops]) => { $("where").textContent = `${n} ページ中 ${no} ページ目${stops > 1 ? `（${stops} 段中 ${stop + 1}）` : ""}`; $("prev").disabled = no === 1; $("next").disabled = no === n; $("step").hidden = stops < 2; $("step").textContent = stop < stops - 1 ? "次の段を出す" : "最初の段に戻す"; });
   part("undo", d.undo, (x) => { $("undo").disabled = !x; $("undo").replaceChildren("元に戻す", el("small", {}, x ? `戻るもの: ${x}` : "戻せる直しは無い")); });
   part("fill", d.empty, (x) => { $("fill").hidden = !x.length; $("fill").textContent = `描いていない絵を描く（${x.join("・")} ページ目）`; });
-  part("modes", [p.id, p.no, p.mode, p.title], () => $("modes").replaceChildren(...s.modes.map((m) => el("button", { type: "button", "aria-pressed": String(m.name === p.mode),
-    onclick: () => { if (m.name !== p.mode) m.name === "html" ? send("op", { op: { do: "mode", page: p.id, value: "html" }, label: `${p.no} ページ目を図解にする` }) : send("say", { text: m.name === "image" ? `${p.no} ページ目を絵にして` : `${p.no} ページ目を順に出るようにして` }); } }, `${m.title}にする`))));
-  part("tastes", d.taste, (x) => $("tastes").replaceChildren(...s.tastes.map((t) => el("button", { type: "button", "aria-pressed": String(t.name === x), onclick: () => t.name !== x && send("op", { op: { do: "set", key: "taste", value: t.name }, label: `テイストを ${t.name} にする` }) }, `${t.name}（${t.title}）にする`))));
-  part("brand", d.brand, (x) => { $("brand").value = x; });
-  part("files", d.files, (x) => $("files").replaceChildren(...x.map((f) => el("li", {}, el("a", { href: f.url, target: "_blank", rel: "noopener" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`)))));
-  settle();
+  part("pdf", { title: d.title, file: d.files.find((f) => f.name === "deck.pdf") }, ({ title, file }) => $("pdf-files").replaceChildren(...(file
+    ? [el("a", { href: file.url, target: "_blank", rel: "noopener" }, "PDF を開く"), el("a", { href: file.url, download: `${title}.pdf` }, "PDF を保存する")] : [])));
+  part("files", d.files, (x) => $("files").replaceChildren(...x.filter((f) => f.name !== "deck.pdf").map((f) => el("li", {}, el("a", { href: f.url, target: "_blank", rel: "noopener" }, f.name === "deck.html" ? "1 枚の HTML を開く（deck.html）" : `${f.name} を開く`)))));
   place();
 }
 
@@ -239,34 +236,99 @@ async function watch() {
   }
 }
 
-const move = (by) => { const d = state.deck, i = d.pages.findIndex((p) => p.id === d.page) + by; if (d.pages[i]) send("page", { page: d.pages[i].id }); };
-$("editor").onsubmit = (e) => { e.preventDefault(); commit(); };
-// 画面のほかのボタンを押したら、書いていた分を決めてから、そのボタンを動かす。窓を行き来しただけでは決めない
-addEventListener("click", (e) => { if (editing && !editing.sent && e.target.closest("button") && !$("editor").contains(e.target)) commit(); }, true);
-frame.addEventListener("load", () => { if (editing && editing.sent) close(); });
+const move = (by) => { const d = state.deck, i = d.pages.findIndex((p) => p.id === d.page) + by; if (d.pages[i]) go(d.pages[i].id); };
+// このページの操作（⋮）
+function menu(open) {
+  $("menu-list").hidden = !open;
+  $("menu").setAttribute("aria-expanded", String(open));
+  if (open) $("copy").focus();
+}
+$("menu").onclick = () => menu($("menu-list").hidden);
+$("corner").addEventListener("keydown", (e) => {
+  if ($("menu-list").hidden) return;
+  const items = [...$("menu-list").children], at = items.indexOf(document.activeElement), by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (by) { e.preventDefault(); items[(at + by + items.length) % items.length].focus(); }
+  else if (e.key === "Escape") { e.preventDefault(); menu(false); $("menu").focus(); }
+});
+$("corner").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("corner").contains(e.relatedTarget)) menu(false); });
+addEventListener("click", (e) => { if (!$("corner").contains(e.target)) menu(false); });
+addEventListener("blur", () => menu(false));                                                   // 枠（スライド）を押したときも閉じる
+
+function tell(text) { note = text; line(); }
+/** いまのページの画像（書き出しと同じ絵）をクリップボードへ。許されない場では、画像を保存する。 */
+async function copyPage() {
+  const d = state.deck, p = now();
+  menu(false);
+  $("menu").focus();
+  if (!p || !p.image || !p.checked) return tell("描き直しの途中なので、終わってからもう一度選ぶ");
+  const png = fetch(p.image).then((r) => { if (!r.ok) throw new Error("画像が無い"); return r.blob(); });
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);        // 押した直後に呼ぶ（待ってからだと、断るブラウザがある）
+    tell(`${p.no} ページ目の画像をコピーした`);
+  } catch {
+    try {
+      const url = URL.createObjectURL(await png);
+      el("a", { href: url, download: `${d.title}-${p.no}.png` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      tell(`このブラウザではコピーできないので、${p.no} ページ目の画像を保存した`);
+    } catch { tell(`${p.no} ページ目の画像をコピーも保存もできなかった。少し待ってもう一度選ぶ`); }
+  }
+}
+$("copy").onclick = copyPage;
+$("hide-this").onclick = () => { const x = state.deck.order.find((y) => y.id === state.deck.page); menu(false); $("menu").focus(); if (x) hide(x, true); };
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
 $("step").onclick = () => { const d = state.deck; send("page", { page: d.page, stop: d.stop < d.stops - 1 ? d.stop + 1 : 0, stops: d.stops }); };
 $("overlay").onclick = () => { overlay = !overlay; $("overlay").setAttribute("aria-pressed", String(overlay)); $("overlay").textContent = overlay ? "検査を消す" : "検査を重ねて見る"; place(); };
 $("stop").onclick = () => send("stop");
+$("pdf").onclick = () => send("export", { format: "pdf" });
+
+/** 書き出した 1 枚の HTML を、いまのページから全画面で開く。再生の仕組みは、資料の中の物をそのまま使う。 */
+function startShow() {
+  const d = state.deck, p = now();
+  if (showing || !p || !d.url) return;
+  const f = el("iframe", { title: "スライドショー", sandbox: "allow-scripts", allow: "fullscreen" });
+  f.src = `${d.url}?v=${d.stamp}&show=1#${p.out}`;
+  showing = { frame: f, at: p.out };
+  $("showing").prepend(f);
+  $("showing").hidden = false;
+  $("showing").requestFullscreen?.().catch(() => { /* 全画面にできない場では、窓いっぱいに出す */ });
+  f.onload = () => { f.blur(); f.focus(); };             // 読み込みのあとに当て直さないと、キーが枠に届かない
+}
+function endShow() {
+  if (!showing) return;
+  const { frame: f, at } = showing;
+  showing = null;
+  if (document.fullscreenElement) document.exitFullscreen();
+  f.remove();
+  $("showing").hidden = true;
+  const p = state.deck?.pages.find((x) => x.out === at);
+  if (p) go(p.id);                                        // 終えたページを開いておく
+  $("show").focus();
+}
+$("show").onclick = startShow;
+$("leave").onclick = endShow;
+addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) endShow(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") endShow(); });
 $("undo").onclick = () => send("undo");
 $("fill").onclick = () => send("fill");
 $("exports").onclick = (e) => { const f = e.target.closest("[data-format]"); if (f) send("export", { format: f.dataset.format }); };
-$("brand-form").onsubmit = (e) => { e.preventDefault(); const v = $("brand").value.trim(); send("op", { op: { do: "set", key: "brand", value: v || null }, label: v ? `ブランドの色を ${v} にする` : "ブランドの色を外す" }); };
 $("ask").onsubmit = async (e) => { e.preventDefault(); if (await send("say", { text: $("ask-text").value })) $("ask-text").value = ""; };
 $("new-form").onsubmit = async (e) => { e.preventDefault(); if (await send("new", { text: $("new-text").value, material: $("new-material").value })) { $("new-text").value = ""; $("new-material").value = ""; } };
 addEventListener("message", (e) => {                                   // 資料の中で送ったページ（押す・矢印）を、画面とサーバに知らせる
   const d = state && state.deck, m = e.data;
-  if (!d || e.source !== frame.contentWindow || !m) return;
-  if (m.qs === "press") {                                              // ほかを押したら、書いていた分は決める
-    if (editing && !editing.sent) commit(); else close();
-    if (!editing || editing.sent) pressed(m);
+  if (!d || !m) return;
+  if (showing && e.source === showing.frame.contentWindow) {
+    if (m.qs === "move") showing.at = m.page;
+    if (m.qs === "leave") endShow();
     return;
   }
+  if (e.source !== frame.contentWindow) return;
+  if (m.qs === "wheel") return move(m.by > 0 ? 1 : -1);
   if (m.qs !== "move") return;
   if (going && m.page !== going) return;                                // 開かせる前の場所の知らせ（読み込みの直後など）。利用者が送ったのではない
   going = 0;
-  const p = d.pages[m.page - 1];
+  const p = d.pages.find((x) => x.out === m.page);
   if (p && (p.id !== d.page || m.stop !== d.stop || m.stops !== d.stops)) { shownUrl = shownUrl.split("#")[0] + `#${m.page}${m.stop ? "." + m.stop : ""}`; send("page", { page: p.id, stop: m.stop, stops: m.stops }); }
 });
 watch();
