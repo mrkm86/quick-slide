@@ -30,6 +30,7 @@ Quick Slide のバージョンごとの変更です。バージョンの付け�
 ### 変更
 
 - **互換性に注意** 前の画面（ホーム・台本係・デザインテンプレート・PowerPoint の取り込み・文字を直せる PPTX）が無くなった。**手元の資料と設定は消さない。`~/.quick-slide/` にそのまま残っている**が、新しい版では開けない。前の画面が動いたままなら、使い終えたところで止める（機械の再起動でも止まる）。更新のあとに出る案内の `--start-server` は、もう要らない
+- **互換性に注意** 前の画面へ送る入口（`quick_slide_start.py` と `quick_slide_template.py`）が無くなった。会話で頼むか、`slide.py` を使う
 - **互換性に注意** `html-slide` は、型を持たなくなった。表・棒グラフ・数字のカードなどの型を選んで JSON の台本に書く形と、型を組み合わせる見本は無くなり、1 ページ 1 ファイルの自由な HTML で組む。**前の版の `html-slide` の台本（JSON）と `motion-slide` の台本（HTML・JSON）は、新しい版では組めない。** 書き出し済みのファイルは、そのまま開ける
 - **互換性に注意** `html-slide` と `motion-slide` の前のコマンドが無くなった。`html_slide.py` の `deck`・`render`・`import`・`from-video`・`assemble`・`verify`・`catalog`、`motion_slide.py` の `deck`、`motion-slide` の `build.py`・`check.py`・`split.py`・`record.py`・`timeline.py`。同じ名前で残る `check`・`review`・`images`・`fill`・`revise` も、受けるのは台本（`--script`）ではなく資料のフォルダ。いまは `new` で始めて `build` で書き出し、動画は `motion_slide.py video`
 - **互換性に注意** PPTX は、ページの画像を貼った形になった（文字は PowerPoint で直せない）。`html-slide` の渡し方は PDF・画像・1 枚の HTML が中心
