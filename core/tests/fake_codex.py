@@ -3,6 +3,7 @@
 
     FAKE_CODEX_LOG   呼ばれるたびに 1 行（JSON）を書くフォルダ（必須）
     FAKE_CODEX_MODE  ok（既定）/ opaque_first（透過を頼まれても、1 回目は塗った絵）/ opaque（いつも塗った絵）/ none（絵を返さない）/ auth（失効）
+                     / band_first（1 回目だけ下端の帯に描く）/ band（いつも帯に描く）
 """
 import json
 import os
@@ -38,6 +39,8 @@ def main():
     w, h = 1000, 800
     im = Image.new("RGBA" if clear else "RGB", (w, h), (0, 0, 0, 2) if clear else (240, 240, 240))
     ImageDraw.Draw(im).ellipse((300, 200, 700, 600), fill=(30, 80, 200, 253) if clear else (30, 80, 200))
+    if MODE == "band" or (MODE == "band_first" and n == 1):
+        ImageDraw.Draw(im).rectangle((200, h - 40, 800, h), fill=(20, 20, 20))
     out = pathlib.Path(os.environ["CODEX_HOME"]) / "generated_images" / uuid.uuid4().hex
     out.mkdir(parents=True)
     im.save(out / "exec-1.png")

@@ -224,12 +224,6 @@ def prepare_revision(a, pl: dict, rawdir: pathlib.Path) -> dict:
     return pg
 
 
-def band_notice(band: dict) -> str:
-    return (f"【やり直しの理由】前回の絵は、下端の帯（高さ {L.BAND_RATIO:.0%}）に物が描かれていた"
-            f"（帯の {band['share']:.1%} が帯の色と違っていた）。同じ構図をもう一度描かない。"
-            "要素は帯の手前で終え、帯は端から端まで1色の無地にする。帯の上にもはっきり余白を空ける。")
-
-
 # --- 入口 --------------------------------------------------------------------------------
 
 def cmd_check(a) -> int:
@@ -362,7 +356,7 @@ def cmd_deck(a) -> int:
             途中で落ちても、前の絵と前の鍵の組は崩れない（描き直しに失敗した絵を、次の実行で使い回さない）。"""
             text = pg["text"]
             if last is not None and last.kind == "band":
-                text += "\n\n" + band_notice(last.detail)
+                text += "\n\n" + C.band_notice(last.detail)
             if last is not None and last.kind == "chrome":
                 text += "\n\n" + chrome_notice(last.detail)
             cand = pg["raw"].with_name(pg["raw"].stem + ".try.png")
@@ -607,9 +601,15 @@ def cmd_convert(argv: list[str]) -> int:
     ap.add_argument("--script", required=True)
     ap.add_argument("--theme", help="前の形のテーマの名前か YAML（台本の theme より優先）。資料の brand.yaml に写す")
     ap.add_argument("--layout", action="append")
+    ap.add_argument("--style", help="前の口の --style と同じ（visual・standard・YAML）。省けば visual")
+    ap.add_argument("--image-look", choices=list(ST.IMAGE_LOOKS), help="前の口の --image-look と同じ")
+    ap.add_argument("--logo", help="ロゴの画像（資料の assets/ に写す）")
+    ap.add_argument("--logo-white", help="公式の白いロゴ（任意）")
+    ap.add_argument("--logo-position", choices=list(L.LOGO_POSITIONS), help="ロゴを置く角（既定 bottom-right）")
     a = ap.parse_args(argv)
     try:
-        root, notes = convert.convert(a.script, a.dir, theme=a.theme, layouts=a.layout)
+        root, notes = convert.convert(a.script, a.dir, theme=a.theme, layouts=a.layout, style=a.style, look=a.image_look,
+                                      logo=a.logo, logo_white=a.logo_white, logo_position=a.logo_position)
     except S.ScriptError as e:
         log(f"NG: {e}")
         return e.rc

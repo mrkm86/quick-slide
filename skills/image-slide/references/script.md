@@ -2,7 +2,7 @@
 
 `image_slide.py check・auth・deck・revise --script <台本.json>`。**引数・出力のファイル名・終了コードは変えない**（ほかの仕組みから呼ばれている）。
 帯（ロゴ・フッタ・ページ番号）を PowerPoint の部品として後から直せる PPTX は、この口だけが出す。
-新しく作る資料は、[SKILL.md](../SKILL.md) の資料のフォルダ（`deck.json`）で作る。`convert <フォルダ> --script <台本.json>` で読み替えられる。
+新しく作る資料は、[SKILL.md](../SKILL.md) の資料のフォルダ（`deck.json`）で作る。`convert <フォルダ> --script <台本.json>` で読み替えられる。`--theme`・`--style`・`--image-look`・`--logo`・`--logo-white`・`--logo-position` を前の口と同じ値で渡すと、ロゴの位置が同じになる。テーマに 6 色（background・ink・primary・accent・muted・surface）がそろっていて、全面に描かせない画風（standard や持ち込みの YAML）のときは、描く指示も同じになる。
 
 ## 入口
 
