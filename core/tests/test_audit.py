@@ -25,7 +25,7 @@ def t_audit_finds():
         shutil.copytree(ROOT / top, root / top, ignore=skip)
     check(run(root)[0] == 0, "写しただけで食い違う: " + run(root)[1])
     f = root / "core/audit/viewpoints.json"
-    f.write_text(f.read_text(encoding="utf-8").replace("core/slidecore/gallery.py", "core/slidecore/gone.py", 1), encoding="utf-8")
+    f.write_text(f.read_text(encoding="utf-8").replace("core/slidecore/checks.py", "core/slidecore/gone.py", 1), encoding="utf-8")
     rc, said = run(root)
     check(rc == 2 and "根拠が無い: core/slidecore/gone.py" in said and "MATRIX.md が、いまのコード" in said, said)
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file() and p.suffix in (".md", ".json", ".py", ".html")}

@@ -16,9 +16,9 @@ REPO = Path(__file__).resolve().parents[3]
 CLI = REPO / "skills" / "quick-slide" / "scripts" / "slide.py"
 sys.path.insert(0, str(REPO / "core"))
 
-from slidecore import deckio, edit, gallery, layers, modes, oscompat, painter, places, progress  # noqa: E402
+from slidecore import deckio, edit, layers, modes, oscompat, painter, places, progress, tastes  # noqa: E402
 
-__all__ = ["deckio", "edit", "gallery", "layers", "modes", "oscompat", "painter", "places", "Engine", "EngineFailed", "REPO"]
+__all__ = ["deckio", "edit", "layers", "modes", "oscompat", "painter", "places", "tastes", "Engine", "EngineFailed", "REPO"]
 TIMEOUT = 1800
 
 

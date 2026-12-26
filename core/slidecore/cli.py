@@ -11,7 +11,6 @@
     layers   ページごとの、名前と番号で呼べるもの（文字・図・絵・地・動き）
     edit     1 か所だけ直す（文字の言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
     undo     いちばん新しい直しを 1 つ戻す（edit・revise）
-    catalog  組み見本の一覧（合う中身・合わない中身・替える所）
 
 終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
 同時に起きたら 4 → 2 → 1 の順に強いものを返す。
@@ -34,7 +33,6 @@ from . import brands as BR  # noqa: E402
 from . import checks as C  # noqa: E402
 from . import deckio as D  # noqa: E402
 from . import edit as E  # noqa: E402
-from . import gallery as G  # noqa: E402
 from . import imagegen as I  # noqa: E402
 from . import layers as L  # noqa: E402
 from . import outputs as OUT  # noqa: E402
@@ -419,12 +417,7 @@ def cmd_new(a) -> int:
            **({"player": {"notes": True, "sound": True}} if kind == "motion" else {}), "pages": [first]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"雛形を作った: {root}（テイスト {taste.name}）")
-    print(taste.dir / "taste.md")
-    return 0
-
-
-def cmd_catalog(a) -> int:
-    print("\n".join(G.describe(r) for r in G.recipes()))
+    print(f"書く前に読む（テイストの説明）: {taste.dir / 'taste.md'}")
     return 0
 
 
@@ -437,9 +430,9 @@ def c_where(a) -> int:
             ("見本の資料（図解・1 枚絵・動き・混ぜた 1 冊）", core.parent / "samples" / "decks")]
     rows += [(what, core / "references" / name) for what, name in (
         ("検査の規則と直し方", "checks.md"), ("ブランド・テイスト・字体・ロゴ", "tastes.md"), ("挿絵", "images.md"),
-        ("組み見本の読み方と足し方", "dictionary.md"), ("言葉で受けた直し", "edits.md"), ("道具が無い場で使う", "without-tools.md"))]
+        ("言葉で受けた直し", "edits.md"), ("道具が無い場で使う", "without-tools.md"))]
     rows += [("全体の方針（芯と描き方の分け方）", core / "PRINCIPLES.md"), ("検品の基準（共通）", core / "INSPECTION.md"), ("検品の基準（1 枚の絵）", skills / "image-slide" / "INSPECTION.md"), ("検品の基準（動き）", skills / "motion-slide" / "INSPECTION.md"), ("受けた指摘", core / "FEEDBACK.md"), ("テイスト", core / "tastes"),
-             ("組み見本", core / "dictionary"), ("設定の雛形", core / "config.example.yaml")]
+             ("設定の雛形", core / "config.example.yaml")]
     for what, path in rows:
         print(f"{what}: {path}")
     return 0
@@ -531,7 +524,6 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("deck")
     p.add_argument("--force", action="store_true", help="直したあとに別の手で書き換えた分ごと戻す")
     p.set_defaults(func=cmd_undo)
-    sub.add_parser("catalog", help="組み見本の一覧").set_defaults(func=cmd_catalog)
     return ap
 
 

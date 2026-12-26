@@ -1,4 +1,4 @@
-"""テイスト（同梱・持ち込み・ブランドの上書き）・組み見本・警告の規則。"""
+"""テイスト（同梱・持ち込み・ブランドの上書き）・警告の規則。"""
 import json
 import shutil
 import tempfile
@@ -6,7 +6,6 @@ from pathlib import Path
 
 from common import CORE, EXAMPLE, check, cli, deck, inspect, rules, tmp
 
-from slidecore import gallery
 from slidecore import palette as P
 from slidecore import tastes as T
 
@@ -32,34 +31,6 @@ def t_warnings():
         if got:
             out.append(f"{k} の出ない例に出た: {got}")
     check(not out, "\n".join(out))
-
-
-def _recipes(taste):
-    names = [r["name"] for r in gallery.recipes()]
-    check(len(names) >= 12 and all(r[k] for r in gallery.recipes() for k in gallery.KEYS), "見本が足りないか、先頭のコメントが欠けている")
-    with tempfile.TemporaryDirectory() as t:
-        root = Path(t)
-        shutil.copytree(CORE / "dictionary", root / "pages")
-        pages = [{"id": n, "file": f"pages/{n}.html", "title": "見せ方が 1 つずつ違う"} for n in names]
-        (root / "deck.json").write_text(json.dumps({"title": "組み見本", "taste": taste, "pages": pages}, ensure_ascii=False), encoding="utf-8")
-        rep = inspect(Path(t))
-    bad = [f"{p['id']}: {f['rule']} {f['target']} {f['detail']}" for p in rep["pages"] for f in p["findings"] if f["level"] != "info" and f["rule"] != "empty-slot"]
-    check(not bad, "\n".join(bad))
-
-
-def t_recipes_quiet():
-    """組み見本は 12 以上あり、どれも誤りも警告も出ない: quiet"""
-    _recipes("quiet")
-
-
-def t_recipes_pitch():
-    """組み見本はどれも誤りも警告も出ない: pitch"""
-    _recipes("pitch")
-
-
-def t_recipes_paper():
-    """組み見本はどれも誤りも警告も出ない: paper"""
-    _recipes("paper")
 
 
 def t_own_taste():
@@ -216,9 +187,3 @@ def t_talk_steps():
     check({k: "talk-steps" in rules(rep, k, "warn") for k in ("ok", "short", "one", "only", "none")} == {"ok": False, "short": True, "one": False, "only": True, "none": True}, str(rep["pages"]))
     s = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["scenes"]
     check([x["steps"] for x in s] == [[1, 3]] * 5 and s[0]["talk"] == ["始め", "", "終わり"] and s[2]["talk"] == ["まとめて話す"], str(s))
-
-
-def t_catalog():
-    """catalog は、見本ごとの合う中身・合わない中身と在りかを文字で出す"""
-    _, o, _ = cli("catalog", ok=0)
-    check(o.count("  合わない:") == len(gallery.recipes()) and "area-grid（" in o and str(CORE / "dictionary" / "loop.html") in o, o[-400:])
