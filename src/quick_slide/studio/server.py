@@ -1,6 +1,7 @@
 """画面の HTTP（標準ライブラリだけ）。localhost にだけ開く。
 
 - 口は 127.0.0.1 だけ。Host がここ宛てでない要求は断る（ほかのサイトの名前を localhost に向ける手口を防ぐ）
+- 設定で明示した名前（Access）からの要求も受ける。同じ機体の手前の中継が、ここへ流す形を前提にする
 - 書き込む口（POST）は、JSON と専用の見出し（X-Slide）が要る。ほかのサイトのページからは送れない
 - 資料（deck.html）は、砂場の枠の中で開かせる（資料の中身から、この口を呼べない）
 """
@@ -38,12 +39,34 @@ def framed(deck: bytes) -> bytes:
     return head + b"<script>" + js + b"</script>" + end + tail if end else deck
 
 
+class Access:
+    """localhost のほかに受ける名前と、開ける人。設定が無ければ何も足さない。
+
+    user_header は手前の中継が付ける「誰か」の見出し。127.0.0.1 でだけ待ち受けるので、外からは中継を通らずに付けられない。
+    """
+
+    def __init__(self, cfg: object = None) -> None:
+        cfg = {} if cfg is None else cfg
+        if not isinstance(cfg, dict):
+            raise ValueError("screen は項目の並びで書く")
+        for k in cfg:
+            if k not in ("allow_hosts", "user_header", "users"):
+                raise ValueError(f"screen に知らない項目「{k}」がある")
+        hosts, users, header = cfg.get("allow_hosts") or [], cfg.get("users") or [], cfg.get("user_header") or ""
+        if not all(isinstance(x, list) and all(isinstance(v, str) and v.strip() for v in x) for x in (hosts, users)) or not isinstance(header, str):
+            raise ValueError("screen の allow_hosts と users は文字の並び、user_header は文字で書く")
+        if bool(header) != bool(users):                       # 片方だけだと、絞ったつもりで誰でも開ける
+            raise ValueError("screen の user_header と users は、両方書く")
+        self.hosts = frozenset(x.strip().lower() for x in hosts)
+        self.users, self.header = frozenset(x.strip() for x in users), header.strip()
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = oscompat.REUSE_ADDRESS        # 閉じた直後でも、同じ番号で開き直せる（ほかが使っている番号は取らない）
 
-    def __init__(self, desk: Desk, port: int) -> None:
-        self.desk = desk
+    def __init__(self, desk: Desk, port: int, access: Access | None = None) -> None:
+        self.desk, self.access = desk, access or Access()
         self.desks: dict[str, Desk] = {}                 # 資料ごとの机（URL の /slides/<名前>）
         self.making = threading.Lock()
         super().__init__(("127.0.0.1", port), Handler)
@@ -92,8 +115,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(x, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
     def _ours(self) -> bool:
-        port = self.server.server_address[1]
-        return (self.headers.get("Host") or "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+        port, access = self.server.server_address[1], self.server.access
+        host = (self.headers.get("Host") or "").lower()
+        local = host in (f"127.0.0.1:{port}", f"localhost:{port}")
+        if not local and host not in access.hosts:
+            return False
+        if not access.header:
+            return True
+        who = self.headers.get_all(access.header) or []
+        if local and not who:                       # この機体から直に開いた。中継が付ける見出しがあれば、名前が何でも確かめる
+            return True
+        return len(who) == 1 and who[0] in access.users
 
     def do_GET(self) -> None:  # noqa: N802
         if not self._ours():
@@ -140,9 +172,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(413, {"error": "頼みごとが長すぎる"})
         raw = self.rfile.read(int(size))
         port = self.server.server_address[1]
-        origin = self.headers.get("Origin")
+        origin, host = self.headers.get("Origin"), (self.headers.get("Host") or "").lower()
+        # 出どころは、この画面そのもの。許した名前は、同じ名前のページからだけ（手前の中継は https のことが多い）
+        same = (f"http://{host}", f"https://{host}") if host in self.server.access.hosts else (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
         if (not self._ours() or self.headers.get("X-Slide") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json")
-                or origin not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}")):
+                or origin not in (None, *same)):
             return self._json(403, {"error": "この口は、画面からだけ使える"})
         try:
             a = json.loads(raw)
@@ -192,11 +226,11 @@ class Handler(BaseHTTPRequestHandler):
         raise deckio.DeckError("知らない口")
 
 
-def serve(desk: Desk, port: int, tries: int = 20) -> Server:
+def serve(desk: Desk, port: int, tries: int = 20, access: Access | None = None) -> Server:
     """port が埋まっていたら、その次を順に試す（0 なら空いている番号）。"""
     for n in range(tries if port else 1):
         try:
-            return Server(desk, port + n if port else 0)
+            return Server(desk, port + n if port else 0, access)
         except OSError:
             if n + 1 == (tries if port else 1):
                 raise
