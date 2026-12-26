@@ -307,7 +307,7 @@ try {
       save(a, `slide-${no}.png`);
       if (stops.length > 1) save(a, "steps", `slide-${no}-${stops.length - 1}.png`);
       rp.findings.push(...found, ...(await tool.evaluate((f, e) => QSCheck.stages(f, e), found, early)));
-      Object.assign(rp, { cells: m.cells, heads: m.heads, chars: m.chars, role: m.role, title_ok: m.titleOk, drawn: m.drawn, steps: m.steps, said: m.said });
+      Object.assign(rp, { chars: m.chars, steps: m.steps, said: m.said });
       // 実際に描かれた字体
       const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
       for (let r = 0; r < m.runs.length; r++) {
@@ -319,8 +319,7 @@ try {
         if (fonts.length) used.set(want, fonts.sort((x, y) => y.glyphCount - x.glyphCount).map((f) => f.familyName));
       }
     }
-    const all = await tool.evaluate((ps) => QSCheck.whole(ps), result.pages.map((p, i) => ({ ...p, title: job.pages[i].broken ? "" : job.pages[i].title })));
-    all.forEach((p, i) => { result.pages[i].findings = p.findings; });
+    for (const p of result.pages) for (const f of p.findings) delete f.ref;
     result.fonts = Object.fromEntries(used);
     if (job.out.pdf) {
       process.stdout.write("@pdf\n");

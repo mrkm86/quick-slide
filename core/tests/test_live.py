@@ -13,7 +13,7 @@ BAD = {
              '<p style="position:absolute;left:300px;top:700px">隠れた文</p><div style="position:absolute;left:280px;top:680px;width:400px;height:90px;background:var(--surface)"></div></section>',
     "part": '<section><h2>部品が字にかかる</h2><img src="assets/p.png" data-gen-role="object" alt="" style="left:1200px;top:600px;width:500px;height:400px"><p style="position:absolute;left:1300px;top:760px">部品の上の字</p>'
             '</section>',
-    "cards": "<section><h2>同じ箱が並ぶ</h2><div style='display:flex;gap:24px'>" + "<div style='background:var(--surface);padding:24px;width:360px;height:200px'>同じ箱の話</div>" * 3 + "</div></section>",
+    "cards": "<section><h2>字が多い</h2><p style='font-size:var(--t-body);line-height:1.4'>" + "長い文が続くと読み切れない。" * 32 + "</p></section>",
 }
 
 
@@ -37,7 +37,7 @@ def t_live_same():
     cli("build", root, "--out", out, "--format", "png", ok=2)
     want = found(json.loads((out / "inspect.json").read_text(encoding="utf-8")))
     got = probe(out / "deck.html", out / "live.png")
-    check({r[0] for p in want.values() for r in p} >= {"stage-overflow", "small-text", "low-contrast", "figure-overlap", "text-overlap", "hidden-text", "part-overlap", "same-boxes"}, str(want))
+    check({r[0] for p in want.values() for r in p} >= {"stage-overflow", "small-text", "low-contrast", "figure-overlap", "text-overlap", "hidden-text", "part-overlap", "too-much-text"}, str(want))
     got["paper"] = got["print"]["rep"]
     for name in ("rep", "boxed", "paper"):
         have = found(got[name])

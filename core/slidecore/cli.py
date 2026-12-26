@@ -404,7 +404,7 @@ def cmd_phrases(a) -> int:
     return 0
 
 
-STARTER = {"cover": """<section data-role="cover">
+STARTER = {"cover": """<section>
   <style>
     :scope { justify-content: center; }
     .lead { font-size: var(--t-lead); color: var(--sub); margin-top: var(--space-3); }
