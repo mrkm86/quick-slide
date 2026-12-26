@@ -1,4 +1,4 @@
-"""言葉 → 直し。決まった言い方（画面のボタンの名前・辞書）はその場で決め、残りは書き手に「使える直し」の一覧で返させて、当てる前に確かめる。"""
+"""言葉 → 直し。画面の操作（開く・書き出す・戻す・案の番号）とページの指し方だけをここで読み、どの層をどう直すかは、書き手に「使える直し」の一覧で返させて、当てる前に確かめる。"""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from . import prompts as P
-from .engine import deckio, edit, layers, phrases
+from .engine import deckio, edit, layers
 
 MAX_OPTIONS = 3
 FORMATS = {"pdf": "pdf", "ピーディーエフ": "pdf", "pptx": "pptx", "パワポ": "pptx", "パワーポイント": "pptx", "powerpoint": "pptx", "画像": "png", "png": "png", "動画": "mp4", "mp4": "mp4"}
@@ -23,12 +24,62 @@ REMOVE = re.compile(r"(?:ページ|枚|頁)(?:目|と)*(?:を|は|も)?(?:全部
 PICTURES = re.compile(r"書き出|出力|保存して|ダウンロード|(?:画像|png)で(?:欲しい|ほしい|ちょうだい|渡して|出して)")
 
 
+KANJI = "〇一二三四五六七八九"
+UNDO = r"(?:元に戻し?て|元に戻す|戻して|取り消して|取り消す|(?:さっき|前)のに戻して|やっぱりやめて)"
+LEAD = r"(?:やっぱり|やはり|いまの|今の|さっきの|最後の|直し|変更|を|は|も|1つ|一つ|ひとつ)*"           # 「最後の直しを元に戻して」
+A_PAGE = r"(?:\d+(?:ページ|枚|頁)目?|表紙|最後(?:の?(?:ページ|枚))?|(?:この|その|今の|いまの)(?:ページ|枚|頁))"
+
+
+def _plain(t: str) -> str:
+    return re.sub(r"[\s、。，．,.!！?？「」『』]+", "", unicodedata.normalize("NFKC", t)).lower()
+
+
+def _digits(t: str) -> str:
+    """漢数字（九十九まで）を数字に。「一覧」「一番」のような語を壊さないよう、数の単位が続くときだけ。"""
+    def one(m):
+        a, ten, b = re.match(rf"([{KANJI}]?)(十?)([{KANJI}]?)$", m[1]).groups()
+        return str((KANJI.index(a) if a else 1) * 10 + (KANJI.index(b) if b else 0) if ten else KANJI.index(a or b)) + m[2]
+    num = rf"(?:[{KANJI}]?十[{KANJI}]?|[{KANJI}])"
+    t = re.sub(rf"({num})(ページ|枚|番|頁)", one, t)
+    for _ in range(3):                                   # 「二から四ページ」「二と三と四枚目」: 後ろから数字になっていく
+        t = re.sub(rf"({num})((?:から|と|や|・|〜|~)(?=\d+(?:ページ|枚|頁|と|や|・)))", one, t)
+    return t
+
+
 def _flat(t: str) -> str:
-    return phrases._digits(phrases._flat(t))
+    return _digits(_plain(t))
+
+
+def where(text: str, deck, now: str | None = None) -> list[str] | None:
+    """言葉の指すページの id の並び。全体なら全部。言っていなければ None。now は、いま見ているページ（「この」）。"""
+    t = _flat(text)
+    n = len(deck.pages)
+    ids = [p.id for p in deck.pages]
+    unit = r"(?:ページ|枚|頁)"
+    t = re.sub(r"1枚(?=の?絵)", "", re.sub(rf"(この|その)1{unit}", r"\1", t))      # 「この 1 枚」「1 枚絵」は番号ではない
+    got: list[int] = []
+    for m in re.finditer(rf"(\d+)(?:{unit}目?)?(?:から|〜|~|-)(\d+){unit}", t):
+        got += range(int(m[1]), int(m[2]) + 1)
+    for m in re.finditer(rf"((?:\d+(?:{unit}目?)?(?:と|・|や))*\d+){unit}", t):
+        got += [int(x) for x in re.findall(r"\d+", m[1])]
+    if "表紙" in t:
+        got.append(1)
+    if re.search(rf"最後の{unit}?|おしまい|締めのページ", t):
+        got.append(n)
+    bad = [x for x in got if not 1 <= x <= n]
+    if bad:
+        raise deckio.DeckError(f"{bad[0]} ページ目は無い（全部で {n} ページ）")
+    if got:
+        return [ids[i - 1] for i in sorted(set(got))]
+    if re.search(rf"全体|全部|ぜんぶ|すべて|全て|全{unit}|どの{unit}も|資料を", t):
+        return ids
+    if now and re.search("この|ここ|いまの|今の", t):
+        return [deckio.pick(deck, now).id]
+    return None
 
 
 def read(text: str, deck, now: str | None) -> dict:
-    """{kind: new・go・export・fill・stop・undo・pick・op・redraw・write, …}。deck が無ければ new。"""
+    """{kind: new・go・export・fill・stop・undo・pick・write, …}。deck が無ければ new。"""
     t = _flat(text)
     if t in ("止めて", "とめて", "止める", "やめて", "中止"):
         return {"kind": "stop"}
@@ -52,37 +103,14 @@ def read(text: str, deck, now: str | None) -> dict:
         return {"kind": "pick", "no": int(m[1])}
     if re.fullmatch(r"それでも(?:元に)?(?:戻して|戻す)", t):
         return {"kind": "undo", "force": True}
-    if phrases.undo_of_a_page(text):
+    if re.fullmatch(LEAD + UNDO, t):
+        return {"kind": "undo"}
+    if re.fullmatch(rf"{A_PAGE}(?:だけ)?(?:の|を|は|も)?{LEAD}{UNDO}", t):       # 控えは新しい順にしか戻せない。いちばん新しい直しを黙って戻さない
         raise deckio.DeckError("戻せるのは、いちばん新しい直しから 1 つずつ。ページを選んで戻すことはできない。それでよければ「元に戻して」と頼む")
-    op = phrases.as_op(text, deck, now)
-    if op:
-        return {"kind": op["do"]} | ({"no": op["no"]} if op["do"] == "pick" else {}) if op["do"] in ("undo", "pick") else {"kind": "op", "op": op}
-    got = phrases.match(text, deck, now)
-    it, pages = got["item"], got["pages"] or [now or deck.pages[0].id]
-    if it and it["do"] == "redraw" and len(pages) == 1 and "data-gen" in deckio.pick(deck, pages[0]).html:
-        return {"kind": "redraw", "page": pages[0], "note": text}
-    if it and it["do"] in ("set", "undo", "pick", "remove"):         # 辞書では決まりきらなかった（ページを名指ししたテイストなど）
-        it = it if it["do"] == "set" and not re.search(r"という|の文字|の言葉", t) else None
-    layer = "image" if it and it["do"] == "mode" else it.get("layer") if it else None
-    one = len(pages) == 1
-    return {"kind": "write", "pages": pages, "named": bool(got["pages"]) and len(pages) < n, "layer": layer, "hint": phrases.describe(it) if it else "", "ask_only": bool(ASK_ONLY.search(text)) and one,
-            "many": MAX_OPTIONS if one and (ASK_ONLY.search(text) or layer == "text") else 1, "order": bool(ORDER.search(t)), "whole": bool(WHOLE.search(t)), "remove": bool(REMOVE.search(t))}
-
-
-def _allowed(op: dict, how: dict, mode: str) -> bool:
-    """頼まれた層のほかに触る直しは断る（辞書が層を決めたときだけ）。"""
-    do, layer = op.get("do"), how["layer"]
-    if layer is None:
-        return do != "remove" or how["remove"]
-    if do == "mode":
-        return layer == "image" and op.get("value") == "image" or layer == "motion" and op.get("value") == "motion"
-    if mode == "image":                                  # 1 枚の絵は、描く文字と場面だけ
-        return do == "words" and layer in ("text", "picture") or do == "page-set" and op.get("key") == "draw" or layer in ("figure", "motion") and do == "mode"
-    if do == "words":
-        return (op.get("layer") or "text") == layer
-    if do == "page":
-        return op.get("layer") == layer
-    return do == "page-set" and layer == "motion" and op.get("key") == "talk"
+    said = where(text, deck, now)
+    pages = said or [now or deck.pages[0].id]
+    return {"kind": "write", "pages": pages, "named": bool(said) and len(pages) < n, "ask_only": bool(ASK_ONLY.search(text)) and len(pages) == 1,
+            "many": MAX_OPTIONS if len(pages) == 1 else 1, "order": bool(ORDER.search(t)), "whole": bool(WHOLE.search(t)), "remove": bool(REMOVE.search(t))}
 
 
 def in_ask(text: str) -> set[str]:
@@ -150,8 +178,12 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
             op["after"] = deckio.pick(deck, op["after"]).id
         if op.get("do") == "page" and op.get("layer") == "whole" and not how["whole"]:
             raise ValueError("ページ全体の差し替えは、作り直しを頼まれたときだけ。直す層を 1 つ選ぶ")
-        if not _allowed({**op, "layer": "look"} if op.get("look") else op, how, page.mode if page else ""):
-            raise ValueError(f"頼まれたのは「{how['hint'] or text}」だけ。{op.get('do')}（{op.get('layer') or op.get('value') or ''}）はその外の直し")
+        if op.get("do") == "remove" and not how["remove"]:
+            raise ValueError("ページを外すことは頼まれていない")
+        if op.get("do") == "redraw":                         # 絵の描き手に渡す。写しには当てられない
+            if len(ops) > 1 or page is None or "data-gen" not in page.html:
+                raise ValueError("redraw は、描いた絵のあるページに、1 つだけで使う")
+            return [{"do": "redraw", "page": page.id, "note": str(op.get("note") or text)}]
         more = new_numbers(_texts(op), known)
         if more:
             raise ValueError(f"もとに無い数字がある: {'・'.join(more)}")
@@ -184,7 +216,7 @@ def options(ask, deck, how: dict, text: str) -> list[dict]:
     """書き手に案を出させる。[{title, ops}]。通る案が 1 つも無ければ、理由を添えてもう 1 度だけ頼む。"""
     back = ""
     for _ in range(2):
-        got = ask(P.edit(deck, [deckio.pick(deck, x) for x in how["pages"]], text, how["hint"], how["many"], back))
+        got = ask(P.edit(deck, [deckio.pick(deck, x) for x in how["pages"]], text, how["many"], how["ask_only"], back))
         if got.get("cannot"):
             raise deckio.DeckError(str(got["cannot"])[:200])
         good, bad = [], []
@@ -194,7 +226,7 @@ def options(ask, deck, how: dict, text: str) -> list[dict]:
             except (ValueError, TypeError, deckio.DeckError) as e:
                 bad.append(str(e))
         if good:
-            return good
+            return good[:1] if good[0]["ops"][0]["do"] == "redraw" else [g for g in good if g["ops"][0]["do"] != "redraw"]
         back = "\n".join(f"- {b}" for b in bad) or "- options が空"
     raise deckio.DeckError(f"直せなかった（{(bad or ['案が返らなかった'])[0][:160]}）。言い方を変えて、もう一度頼む")
 

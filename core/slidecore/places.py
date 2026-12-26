@@ -43,7 +43,7 @@ def load_config(skill: str) -> dict:
 
 
 def work(root: pathlib.Path) -> pathlib.Path:
-    """資料ごとの控え（直しの前の形・直しの案・使った言い方）。資料のフォルダの中に置く。"""
+    """資料ごとの控え（直しの前の形・直しの案）。資料のフォルダの中に置く。"""
     return pathlib.Path(root) / ".slide"
 
 

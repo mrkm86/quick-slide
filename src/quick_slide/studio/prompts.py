@@ -12,7 +12,8 @@ OPS = """{"do":"words","page":番号,"layer":"text か figure（1 枚の絵な�
 {"do":"page","page":番号,"layer":"text・look・figure・picture・ground・motion","html":"直したページの全文"}  … 1 つの層だけを直す。look は文字の大きさ・色・余白（文は変えない）。その層のほかは 1 字も変えない
 {"do":"page-set","page":番号,"key":"talk か title か draw","value":…}  … 話す台本・題・絵の注文を替える
 {"do":"mode","page":番号,"value":"image か html か motion","draw":{"words":["絵の中に描く文字。2 つまで・1 つ 15 字まで"],"scene":"描く場面。誰が・どこで・何をしているか・いつの光か"}}  … 描き方を替える（draw は image のときだけ）
-{"do":"set","key":"taste・brand・title・footer・watermark のどれか","value":…}  … 資料全体の設定（taste は quiet・pitch・paper、brand は #rrggbb）
+{"do":"redraw","page":番号,"note":"絵をどう変えるか"}  … もう描いてある絵（data-gen）の中身を描き直す（夜にする・明るくする など）。位置や大きさは page の picture で直す
+{"do":"set","key":"taste・brand・title・footer・watermark のどれか","value":…}  … 資料全体の設定（taste は quiet 落ち着いた報告・pitch 発表や売り込み・paper 配って読む物。brand は #rrggbb）。資料全体の調子や色を替える頼みは、これ 1 つで足りる
 {"do":"add","id":"英小文字の名前","title":"題","html":"<section>…</section>","after":番号}  … ページを足す
 {"do":"move","page":番号,"to":番号} / {"do":"remove","page":番号}"""
 
@@ -52,13 +53,12 @@ NOTHING = """（素材は無い）
 - 提案の中身は、頼みごとから考えた**具体の案**を書く（役割の名前と受け持ち・手順・決める項目など、読んだ人がすぐ賛否を言える細かさ）。「案」か「例」と分かる言葉を、そのページに 1 か所添える"""
 
 
-def edit(deck, pages: list, text: str, hint: str, many: int, back: str = "") -> str:
+def edit(deck, pages: list, text: str, many: int, ask_only: bool, back: str = "") -> str:
     motion = any(w in text for w in ("動", "順", "段")) or any(p.mode == "motion" for p in pages)
     return f"""スライドの直しを、下の「使える直し」だけで組み立てる。返すのは JSON 1 つだけ。
 
 # 頼みごと
 {text}
-{f"（言い方の辞書の読み: {hint}）" if hint else ""}
 
 # 決まり
 {RULES}
@@ -77,7 +77,7 @@ def edit(deck, pages: list, text: str, hint: str, many: int, back: str = "") -> 
 
 # 返す形
 {{"options":[{{"title":"この案を 20 字くらいで","ops":[直し, …]}}]}}
-- 案は{f"、違いのはっきりしたものを {many} つ。1 つ目に一番よいものを置く" if many > 1 else " 1 つ"}
+- 案は{f"、違いのはっきりしたものを {many} つ。1 つ目に一番よいものを置く" if ask_only else f" 1 つ。言い換えのように答えが 1 つに決まらない頼みなら、違いのはっきりしたものを {many} つまで" if many > 1 else " 1 つ"}
 - できない・何を直すか決められないときは {{"cannot":"理由と、どう言えばよいかを 1 文で"}}
 {f"{chr(10)}# 前の答えの直す所{chr(10)}{back}" if back else ""}"""
 

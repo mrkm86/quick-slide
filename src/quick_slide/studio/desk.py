@@ -243,10 +243,6 @@ class Desk:
             return self.do_undo(how.get("force", False))
         if kind == "pick":
             return self.do_pick(how["no"])
-        if kind == "op":
-            return self.do_op(how["op"])
-        if kind == "redraw":
-            return self._redraw(deck, how)
         return self._write(deck, how, text)
 
     def do_new(self, text: str, material: str = "") -> str:
@@ -340,12 +336,16 @@ class Desk:
         else:                                                # 何ページにもわたる直しは、1 ページずつ並べて考える
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(M.PARALLEL) as ex:
-                each = list(ex.map(lambda x: _one(self.writer.ask, deck, {**how, "pages": [x]}, text), how["pages"]))
+                first = _one(self.writer.ask, deck, {**how, "pages": how["pages"][:1]}, text)      # 資料の設定（テイストなど）で足りる頼みなら、ページごとには考えない
+                one = bool(first[0]) and all(o["do"] == "set" for o in first[0][0]["ops"])
+                each = [first] + ([] if one else list(ex.map(lambda x: _one(self.writer.ask, deck, {**how, "pages": [x]}, text), how["pages"][1:])))
             ops = [o for got, _ in each if got for o in got[0]["ops"]]
             if not ops:
                 raise deckio.DeckError(each[0][1] or "直す所が見つからなかった")
             skipped = [str(deckio.pick(deck, x).no) for x, (got, _) in zip(how["pages"], each) if not got]
             ideas = [{"title": text[:40], "ops": ops}]
+        if ideas[0]["ops"][0]["do"] == "redraw":
+            return self._redraw(deck, ideas[0]["ops"][0])
         if how["ask_only"]:
             self._keep_ideas(text, ideas, None, seen)
             return "案を出した。" + " ".join(f"{i} 番、{o['title']}。" for i, o in enumerate(ideas, 1)) + "番号で選ぶ"
@@ -355,7 +355,7 @@ class Desk:
             if len(ideas) > 1:
                 self._keep_ideas(text, ideas, 1, seen)
         hit = {p for g in got for p in g["pages"]}
-        said = self._after(got, hit, mine, before, how["layer"] if how["layer"] in edit.L.ALLOW else "whole" if how["whole"] else "look")
+        said = self._after(got, hit, mine, before, _layer(ideas[0]["ops"]) or ("whole" if how["whole"] else "look"))
         if skipped:
             said += f"。{'・'.join(skipped)} ページ目は、直す所が無いか、直せなかった"
         if len(ideas) > 1:
@@ -444,6 +444,14 @@ class Desk:
         self.halt.set()
         self.stop.set()
         self.bump()
+
+
+def _layer(ops: list[dict]) -> str:
+    """直しが 1 つの層だけなら、その名前（誤りの後始末も、その中だけでする）。足したページは、どこを直してもよい。"""
+    if ops[0]["do"] == "add":
+        return "whole"
+    got = {"look" if o.get("look") else o.get("layer") or "text" for o in ops if o["do"] in ("words", "page")}
+    return next(iter(got)) if len(got) == 1 and got <= set(edit.L.ALLOW) else ""
 
 
 def _one(ask, deck, how: dict, text: str) -> tuple[list[dict] | None, str]:

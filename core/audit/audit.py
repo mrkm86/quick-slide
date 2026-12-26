@@ -48,7 +48,6 @@ def counts(root: Path) -> dict:
             "i": len(chapters(root, "skills/image-slide/INSPECTION.md")), "m": len(chapters(root, "skills/motion-slide/INSPECTION.md")),
             "rules": len(checks.RULES), "err": len(err), "warn": len(warn), "info": len(checks.RULES) - len(err) - len(warn),
             "recipes": len(core), "types": len(types),
-            "phrases": len(json.loads(read(root, "core/dictionary/phrases.json"))["items"]),
             "roles": len(palette.ROLES), "derived": len(palette.DERIVED), "vars": len(tastes.VARS), "tastes": len(tastes.bundled()), "styles": len(styles.BUILTIN), "looks": len(styles.IMAGE_LOOKS),
             "fbc": fb("core/FEEDBACK.md"), "fbi": fb("skills/image-slide/FEEDBACK.md"), "fmts": len(outputs.FORMATS), "subs": len(cli.parser()._subparsers._group_actions[0].choices), "keep": edit.KEEP,
             "par": imagegen.PARALLEL, "refs": imagegen.MAX_REFS}

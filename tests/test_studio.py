@@ -30,6 +30,7 @@ from quick_slide.studio.server import serve
 from quick_slide.studio.writer import Writer, WriterFailed
 
 SHORT = "来月から始める"
+PITCH = one({"do": "set", "key": "taste", "value": "pitch"}, title="ピッチ向けにする")
 
 
 class EditByWordsTests(StudioCase):
@@ -57,15 +58,15 @@ class EditByWordsTests(StudioCase):
         self.assertEqual(files(root), was)
 
     def test_taste_changes_one_key(self) -> None:
-        """「全体をピッチ向けに」は、書き手を呼ばず、deck.json の taste だけを変える。"""
+        """「全体をピッチ向けに」は deck.json の taste だけを変える。設定で足りると書き手が答えたら、ページごとには聞かない。"""
         root = make(self.work)
-        d = self.desk()
+        d = self.desk([PITCH])
         was = files(root)
         self.assertTrue(self.say(d, "全体をピッチ向けに")["ok"])
         self.assertEqual(self.changed(root, was), {"deck.json"})
         now, old = json.loads((root / "deck.json").read_text(encoding="utf-8")), json.loads(was["deck.json"])
         self.assertEqual({k for k in now if now[k] != old.get(k)}, {"taste"})
-        self.assertEqual((now["taste"], self.pen.asked), ("pitch", []))
+        self.assertEqual((now["taste"], len(self.pen.asked)), ("pitch", 1))
 
     def test_cover_to_picture_then_new_order(self) -> None:
         """「表紙だけ絵に」は表紙の描き方だけを変えて、絵も描く。中の文字を替えたら、置いてある絵も外して描き直す。undo で前の絵に戻る。"""
@@ -156,6 +157,8 @@ class EditByWordsTests(StudioCase):
 
         def pen(prompt: str) -> dict:
             gate.wait(30)
+            if "このページを消して" in prompt:
+                return one({"do": "remove", "page": "plan"})
             return one({"do": "words", "page": 1, "layer": "text", "item": 1, "to": "短い題"})
         d = self.desk(pen)
         d.look("plan")
@@ -199,7 +202,7 @@ class EditByWordsTests(StudioCase):
     def test_stopped_drawing_says_the_edit_is_in(self) -> None:
         """当てたあとに描く所で止まったら、直しは入っていると言う。勝手に描き直し始めない。"""
         root = make(self.work)
-        d = self.desk()
+        d = self.desk([PITCH])
         real = d.engine.build
         d.engine.build = mock.Mock(side_effect=EngineFailed("止めた"))
         told = self.say(d, "全体をピッチ向けに")
@@ -222,12 +225,22 @@ class EditByWordsTests(StudioCase):
         self.assertEqual((root / "assets" / "a.mp3").read_bytes(), b"x")
 
     def test_look_is_only_for_the_look(self) -> None:
-        """文字の見た目の直しに、言い回しや図の直しを紛れ込ませない。"""
+        """見た目の直しと名乗ったら、言い回しや図の直しを紛れ込ませない。描いた絵の無いページで、絵の描き直しを受けない。"""
         deck, ask = deckio.load(make(self.work)), "3 ページ目の文字を大きく"
-        for op in ({"do": "words", "page": 3, "layer": "text", "item": 1, "look": True, "to": "全然ちがう主張にする"},
-                   {"do": "page", "page": 3, "layer": "figure", "look": True, "html": PAGES["end"].replace("</section>", "<svg width='9' height='9'></svg></section>")}):
+        for op in ({"do": "page", "page": 3, "layer": "look", "html": PAGES["end"].replace("人を決める", "当番を決める")},
+                   {"do": "page", "page": 3, "layer": "look", "html": PAGES["end"].replace("</section>", "<svg width='9' height='9'></svg></section>")},
+                   {"do": "redraw", "page": 3, "note": "夜にする"}):
             with self.assertRaises(ValueError, msg=str(op)):
                 S.check(deck, {"ops": [op]}, S.read(ask, deck, "end"), ask)
+
+    def test_where(self) -> None:
+        """ページの指し方。番号・漢数字・範囲・表紙・最後・この・全体。言っていなければ None。"""
+        deck = deckio.load(make(self.work))
+        want = {"3 ページ目の見出しを短く": ["end"], "三枚目だけ順に出るように": ["end"], "2と3枚目の数字を目立たせて": ["plan", "end"], "一から三ページは字が多い": ["cover", "plan", "end"], "表紙だけ絵に": ["cover"], "最後のページの図を大きく": ["end"],
+                "この1枚だけ絵にして": ["plan"], "1 ページ目を1枚の絵にして": ["cover"], "全体を落ち着かせて": ["cover", "plan", "end"], "人を右に寄せて": None}
+        self.assertEqual({t: S.where(t, deck, "plan") for t in want}, want)
+        with self.assertRaises(deckio.DeckError):
+            S.where("9 ページ目を直して", deck)
 
     def test_removing_a_part_is_not_removing_the_page(self) -> None:
         """「3 ページ目の図を消して」で、ページを外さない。書き手がページを外す答えを返しても断る。"""
@@ -237,8 +250,9 @@ class EditByWordsTests(StudioCase):
             self.assertEqual(how["kind"], "write", ask)
             with self.assertRaises(ValueError, msg=ask):
                 S.check(deck, {"ops": [{"do": "remove", "page": 3}]}, how, ask)
-        with self.assertRaises(deckio.DeckError):              # 別のページの直しを、黙って戻さない
-            S.read("このページの変更を元に戻して", deck, "end")
+        for ask in ("このページの変更を元に戻して", "2ページ目を元に戻して", "最後を元に戻して"):      # 別のページの直しを、黙って戻さない
+            with self.assertRaises(deckio.DeckError, msg=ask):
+                S.read(ask, deck, "end")
         self.assertEqual(S.read("画像で書き出して", deck, "end")["kind"], "export")
         self.assertEqual(S.read("それでも戻して", deck, "end"), {"kind": "undo", "force": True})
 
@@ -263,7 +277,7 @@ class EditByWordsTests(StudioCase):
     def test_change_while_drawing(self) -> None:
         """描いている間に外で変わった分を、描いたことにしない。"""
         root = make(self.work)
-        d = self.desk()
+        d = self.desk([PITCH])
         run, f = d.engine.run, root / "pages" / "end.html"
 
         def during(*a):
@@ -320,7 +334,7 @@ class EditByWordsTests(StudioCase):
     def test_failed_drawing_is_not_success(self) -> None:
         """描く処理が落ちたら、前の結果を出したまま成功と言わない。"""
         make(self.work)
-        d = self.desk()
+        d = self.desk([PITCH])
         run = d.engine.run
         d.engine.run = lambda *a: (1, "NG: 描く道具が無い")
         told = self.say(d, "全体をピッチ向けに")
@@ -424,7 +438,7 @@ class ReadingTests(StudioCase):
         """資料を開いているときに、直しを「新しい 1 冊」と読み違えない。"""
         deck = deckio.load(make(self.work))
         want = {"資料の最後にまとめのページを作って": "write", "この資料を短くして": "write", "読書会の資料を作って": "new", "新しい資料を 5 枚で": "new", "資料を 6 ページで作って": "new", "朝市を始める提案の資料を、出店する店の人向けに 5 ページで作って": "new", "この資料をもとに 1 枚作って": "write", "資料を見やすくして、まとめを作って": "write",
-                "スライドの 2 枚目を作り直して": "write", "3 ページ目": "go", "次": "go", "PDF にして": "export", "動画にして": "export", "動画の話を足して": "write", "元に戻して": "undo", "2 番": "pick", "2 番の案にして": "pick", "止めて": "stop"}
+                "スライドの 2 枚目を作り直して": "write", "3 ページ目": "go", "次": "go", "PDF にして": "export", "動画にして": "export", "動画の話を足して": "write", "元に戻して": "undo", "やっぱり元に戻して": "undo", "最後の直しを元に戻して": "undo", "見出しの色を元に戻して": "write", "3 ページ目を図解に戻して": "write", "全体をピッチ向けに": "write", "この絵を夜にして": "write", "2 番": "pick", "2 番の案にして": "pick", "止めて": "stop"}
         self.assertEqual({t: S.read(t, deck, "cover")["kind"] for t in want}, want)
         self.assertEqual(S.read("何でも", None, None)["kind"], "new")
         for t in ("2 ページ目と 3 ページ目を入れ替えて", "2 ページ目と 3 ページ目を 1 枚にまとめて", "3 ページ目を 2 ページ目の前に移して"):
@@ -436,7 +450,7 @@ class DoorTests(StudioCase):
     def test_only_our_screen_can_write(self) -> None:
         make(self.work)
         (self.work / "secret.txt").write_text("外に出さない", encoding="utf-8")
-        d = self.desk()
+        d = self.desk([PITCH])
         url = self.serve(d)
         say = {"text": "全体をピッチ向けに"}
         for more in ({"Host": "example.com"}, {"X_Slide": None}, {"Origin": "http://example.com"}, {"Content_Type": "text/plain"}):
