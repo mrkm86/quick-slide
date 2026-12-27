@@ -203,6 +203,25 @@ class StudioScreenTest(StudioCase):
         page.until(f"{frames} === 0", what="離れたら画像に戻す")
         here("2 / 3 動きを再生")
 
+    def test_the_viewed_page_is_recorded(self) -> None:
+        """画面を開いたときと、ページを選んだとき（非表示スライドも）に、見ているページが .slide/view.json に残る。"""
+        root = make(self.work)
+        edit.apply(root, {"do": "page-set", "page": "plan", "key": "hidden", "value": True})
+        page, _ = self.screen(self.desk([]))
+        f = root / ".slide" / "view.json"
+
+        def recorded(want: str) -> None:
+            for _ in range(80):
+                if f.is_file() and json.loads(f.read_text(encoding="utf-8"))["page"] == want:
+                    return
+                time.sleep(0.25)
+            self.fail(f"{want} が残らない")
+
+        recorded("cover")
+        for want in ("plan", "cover", "end"):
+            page.eval(f"choose({json.dumps(want)})")
+            recorded(want)
+
     def test_page_menu_on_the_thumbnail(self) -> None:
         """小さな絵の右クリックと Shift+F10 で、そのページの非表示を切り替える。見ているページは選び直さない。"""
         make(self.work)
