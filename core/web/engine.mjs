@@ -273,7 +273,7 @@ try {
     }
   }
 
-  if (plated.length && !lg.white) result.doc.push({ level: "warn", rule: "logo", target: `${plated.join("・")}枚目`, detail: "地の色の上でロゴが見えないので、板を敷いて載せた", fix: "地に直に載せるなら、白いロゴを渡す（deck.json かブランドの logo_white）" });
+  if (plated.length && !lg.white) result.doc.push({ level: "warn", rule: "logo", target: `${plated.join("・")}枚目`, detail: "背景の色の上でロゴが見えないので、板を敷いて載せた", fix: "背景に直に載せるなら、白いロゴを渡す（deck.json かブランドの logo_white）" });
 
   if (job.want.slots_only) { fs.writeFileSync(process.argv[3], JSON.stringify(result)); }
   else {

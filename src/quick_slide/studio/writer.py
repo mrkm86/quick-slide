@@ -44,7 +44,7 @@ class Writer:
 
     def _pick(self) -> tuple[str, str]:
         if self.choice == "none":
-            raise WriterFailed("文を考える手（claude か codex）を使わない設定になっている。画面の「文字を書き換える」か、会話しているエージェントに頼む")
+            raise WriterFailed("文を考える手（claude か codex）を使わない設定になっている。画面の「テキストを書き換える」か、会話しているエージェントに頼む")
         path = self.env().get("PATH")
         if self.choice not in ("auto", *B.BACKENDS):
             exe = shutil.which(self.choice, path=path)

@@ -10,7 +10,7 @@
 | `pitch` | 承認や出資を取りに行く提案。遠くから見る | 濃い地に、太く大きな字 |
 | `paper` | 配って読んでもらう資料 | 紙の色の地に、明朝と細い罫 |
 
-選んだら `tastes/<名前>/taste.md` を読む（図と絵の方針・しないこと）。`deck.json` の `taste` に書くか、`--taste` で一時的に替える。
+選んだら `tastes/<名前>/taste.md` を読む（図形と画像の方針・しないこと）。`deck.json` の `taste` に書くか、`--taste` で一時的に替える。
 
 ## ブランド
 
@@ -35,7 +35,7 @@
 my-taste/
   taste.css    色のほかの変数（字体・字の段・余白・罫・線の太さ）
   taste.json   colors（役割 → 式）・limits（検査の値）・fonts・image_style（絵の画風）・motion（動きの調子）・default_brand
-  taste.md     使う場面・図と絵の方針・しないこと
+  taste.md     使う場面・図形と画像の方針・しないこと
 ```
 
 `colors` の式:

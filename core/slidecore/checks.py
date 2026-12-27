@@ -13,12 +13,12 @@ LEVEL = {"error": "誤り", "warn": "警告", "info": "情報"}
 ORDER = {"error": 0, "warn": 1, "info": 2}
 # 規則の名前（人が読むもの）。references/checks.md の表と同じ並び
 RULES = {
-    "stage-overflow": "舞台の外", "safe-margin": "安全な余白の外", "text-clipped": "切れた文字", "box-overflow": "箱からのあふれ",
-    "text-overlap": "文字どうしの重なり", "figure-overlap": "文字と図の重なり", "part-overlap": "文字と絵の部品の重なり", "hidden-text": "見えない文字", "small-text": "小さい字",
+    "stage-overflow": "舞台の外", "safe-margin": "安全な余白の外", "text-clipped": "切れたテキスト", "box-overflow": "箱からのあふれ",
+    "text-overlap": "テキストどうしの重なり", "figure-overlap": "テキストと図形の重なり", "part-overlap": "テキストと画像の部品の重なり", "hidden-text": "見えないテキスト", "small-text": "小さい字",
     "low-contrast": "コントラスト不足", "missing-asset": "読めない画像", "missing-font": "読めない字体", "external-ref": "外への参照",
-    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方", "draw": "1 枚絵の注文", "drawn-text": "絵の中の文字",
+    "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方", "draw": "1 枚絵の注文", "drawn-text": "絵の中のテキスト",
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
-    "too-much-text": "文字が多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの数", "motion": "時間の指定",
+    "too-much-text": "テキストが多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの数", "motion": "時間の指定",
     "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 
@@ -38,7 +38,7 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
             if p.staged and len(p.talks) != screens and (p.talks or screens > 1):
                 fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 個あるのに、画面は {screens} 個（最初の画面＋data-step の {screens - 1} 個）", "fix": "talk の配列を画面の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
             if p.drawn:
-                fs.append({"level": "info", "rule": "drawn-text", "target": "", "detail": "文字は絵の中に描いてあるので、検査では読めない。描かせた文字: " + " ／ ".join(p.drawn), "fix": "画像を見て、一字一句見比べる"})
+                fs.append({"level": "info", "rule": "drawn-text", "target": "", "detail": "テキストは絵の中に描いてあるので、検査では読めない。描かせた文字: " + " ／ ".join(p.drawn), "fix": "画像を見て、一字一句見比べる"})
         pages.append({"no": p.no, "mode": p.mode, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": p.drawn or r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})
     doc = [*result["doc"], *({"level": "info", "rule": "brand", "target": "", "detail": n, "fix": ""} for n in brand_notes)]
     for want, used in (result.get("fonts") or {}).items():
@@ -78,7 +78,7 @@ def markdown(rep: dict, outputs: dict | None = None) -> str:
     for p in rep["pages"]:
         L += [f"## {p['no']}枚目 — {p['title'] or '（題なし）'}（{p['id']}）", ""]
         L += [f"- **{LEVEL[f['level']]}** {line(f)}" for f in p["findings"]] or ["- 問題なし"]
-        L += ["", "画面の文字:", "", *(f"- {t}" for t in p["said"])] if p["said"] else []
+        L += ["", "画面のテキスト:", "", *(f"- {t}" for t in p["said"])] if p["said"] else []
         L += ["", f"話す台本（画面の段 {len(p['steps']) + 1}）:", "", *(f"{i}. {t or '（語らない）'}" for i, t in enumerate(p["talk"]))] if p["talk"] else []
         L.append("")
     return "\n".join(L)

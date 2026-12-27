@@ -56,7 +56,7 @@ def where(text: str, deck, now: str | None = None) -> list[str] | None:
     n = len(deck.pages)
     ids = [p.id for p in deck.pages]
     unit = r"(?:ページ|枚|頁)"
-    t = re.sub(r"1枚(?=の?絵)", "", re.sub(rf"(この|その)1{unit}", r"\1", t))      # 「この 1 枚」「1 枚絵」は番号ではない
+    t = re.sub(r"1枚(?=の?(?:絵|画像))", "", re.sub(rf"(この|その)1{unit}", r"\1", t))      # 「この 1 枚」「1 枚絵」は番号ではない
     got: list[int] = []
     for m in re.finditer(rf"(\d+)(?:{unit}目?)?(?:から|〜|~|-)(\d+){unit}", t):
         got += range(int(m[1]), int(m[2]) + 1)

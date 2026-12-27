@@ -84,7 +84,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
    | 言われたこと | 当て方 |
    |---|---|
    | 見出しを短く・言い換えて | `layers <フォルダ> --page 3` で番号を見て、`edit <フォルダ> --page 3 --item 1 --to "…"` |
-   | 図・見た目・余白・順番 | ページの HTML を写して直し、`edit <フォルダ> --page 3 --layer figure --html <直したファイル>`（層のほかが変わっていれば断られる） |
+   | 図形・見た目・余白・順番 | ページの HTML を写して直し、`edit <フォルダ> --page 3 --layer figure --html <直したファイル>`（層のほかが変わっていれば断られる） |
    | 全体をピッチ向けに | `edit <フォルダ> --taste pitch` |
    | 表紙だけ絵に | `edit <フォルダ> --page 1 --mode image --scene "描く場面"` のあと、`fill <フォルダ> --here --page 1` で描く |
    | この絵を夜に | `revise <フォルダ> --here --page 1 --note "夜にする"` |
