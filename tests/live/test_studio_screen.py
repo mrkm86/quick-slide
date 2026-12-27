@@ -78,8 +78,8 @@ class StudioScreenTest(StudioCase):
     def said(self, page, text: str) -> None:
         page.until(f"document.querySelector('[role=status]').textContent.includes({json.dumps(text)}) && !state.busy", seconds=90, what=text)
 
-    def test_checks_steps_and_history_by_name(self) -> None:
-        """検査の件数から結果を開いて印を出し、段を送り、直しを履歴の引き出しから元に戻す。"""
+    def test_steps_and_history_by_name(self) -> None:
+        """検査の結果は画面に出さない。段を送り、直しを履歴の引き出しから元に戻す。"""
         root = make(self.work)
         (root / "pages" / "end.html").write_text(WIDE, encoding="utf-8", newline="\n")
         edit.apply(root, {"do": "add", "id": "steps", "title": "段のあるページ", "html": '<section><h2>段のあるページ</h2><p data-step="1">一</p><p data-step="3">二</p></section>'})
@@ -87,20 +87,15 @@ class StudioScreenTest(StudioCase):
         page, by = self.screen(self.desk([]))
         page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
         self.assertEqual([n for r, n, _ in by.nodes() if r == "textbox"], [], "画面に、言葉で頼む欄は置かない")
-        by.press("検査の誤り 1 件")
-        page.until("document.getElementById('drawer').open && document.activeElement.id === 'drawer-close'", what="結果の引き出し")
-        by.press("検査の印を表示")
-        self.assertEqual(page.eval("[document.querySelectorAll('#deck-pages .marks i').length, document.getElementById('overlay').textContent]"), [1, "検査の印を消す"])
-        self.key(page, "Escape")
-        page.until("!document.getElementById('drawer').open", what="Esc で閉じる")
+        self.assertGreater(json.loads((out_of(root) / "inspect.json").read_text(encoding="utf-8"))["errors"], 0, "会話の側が読む検査の結果が無い")
+        self.assertNotRegex(page.eval("document.body.textContent"), r"検査|注意 \d|誤り", "画面に検査の結果が出ている")
 
         step = "sheets.get('steps').img.getAttribute('src')"
         first = page.eval(step)
         by.press("次の動きへ")
         page.until(f"{step} !== {json.dumps(first)} && state.deck.page === 'steps'", what="次の段")
         self.assertIn("slides/steps/", page.eval(step))
-        # 段の値が飛んでいても（1 と 3）、指摘は何番目の画像かで合わせる。作業が無いのに絵が無ければ、古い絵を残さない
-        self.assertEqual(page.eval("state.deck.pages.find((p) => p.id === 'end').findings[0].at"), 0)
+        # 作業が無いのに絵が無ければ、古い絵を残さない
         self.assertEqual(page.eval("(() => { const x = state.deck.pages[0], was = x.image; x.image = ''; render(); const gone = !sheets.get('cover').img.hasAttribute('src') && !sheets.get('cover').blank.hidden; x.image = was; render(); return gone; })()"), True)
 
         by.press("1 ページ目の操作")

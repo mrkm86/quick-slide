@@ -28,6 +28,11 @@ class Busy(Exception):
     pass
 
 
+def _lost(rep: dict) -> str:
+    """作れなかった出力の知らせ。検査の結果は画面に出さない（docs/adr/0054-checks-off-the-screen.md）。"""
+    return f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
+
+
 class Desk:
     def __init__(self, work: Path, writer: str = "auto", hand: str = "", *, pin: str = "", auto: bool = True) -> None:
         """pin は、この資料だけを受け持つ（URL で資料を分ける）。auto は、資料が 1 冊だけなら開いておく。"""
@@ -149,14 +154,11 @@ class Desk:
         fresh = self.engine.fresh(root)                       # 直したあと、まだ描いていない間の検査は、前の形のもの
         pages = []
         for row in edit.listing(deck):
-            f = found.get(row["id"], {}).get("findings", [])
             out = built.get(row["id"], 0)
             looked = bool(out) and fresh
             shot = out_of(root) / "slides" / f"slide-{out:02d}.png"
             steps = sorted((out_of(root) / "slides" / "steps").glob(f"slide-{out:02d}-*.png"), key=lambda p: int(p.stem.rsplit("-", 1)[1])) if out else []
-            values = [0, *found.get(row["id"], {}).get("steps", [])]        # 段の値。検査の stop は値で、画面は何番目の画像かで持つ
-            pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
-                          "findings": [{"level": x["level"], "text": S.sentence(row["no"], x), "rect": x.get("rect"), "at": values.index(x["stop"]) if x.get("stop") in values else len(values) - 1} for x in f if x["level"] in ("error", "warn")],
+            pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked,
                           "steps": [u for s in steps if (u := _picture(s, f"{url}slides/steps/{s.name}"))] if len(steps) > 1 else [],
                           "out": out or row["no"], "image": _picture(shot, f"{url}slides/{shot.name}") if out else ""})
         if self.page not in {p["id"] for p in pages}:
@@ -166,7 +168,7 @@ class Desk:
         order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
                  for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
         return {**base, "drawing": self._drawing(root), "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
-                "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
+                "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
                 "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
                 "video": any(p["mode"] == "motion" for p in pages),          # 動画は、動きのページがある資料だけ
@@ -348,14 +350,14 @@ class Desk:
         name = {"pdf": "deck.pdf", "png": "slides/", "pptx": "deck.pptx", "mp4": "deck.mp4"}[format]
         if format != "png" and not (out_of(root) / name).is_file():
             raise EngineFailed(f"{name} を作れなかった")
-        return f"書き出した: {self.key(root)}/out/{name}。{self._checked(rep)}"
+        return f"書き出した: {self.key(root)}/out/{name}{_lost(rep)}"
 
     def do_refresh(self) -> str:
         """外で変わった資料を描き直す。"""
         root = self._need()
         rep = self.engine.build(root)
         self.seen = self.engine.drew[2]
-        return f"変わった所を描き直した。{self._checked(rep)}"
+        return f"変わった所を描き直した{_lost(rep)}"
 
     def _write(self, deck, how: dict, text: str) -> str:
         root, single, skipped = deck.root, len(how["pages"]) == 1, []
@@ -422,26 +424,19 @@ class Desk:
         except EngineFailed as e:                             # 直しは入っている。描く所だけが終わっていない
             self.seen = sources(root)                         # 止めたのに、すぐ自分で描き直し始めない
             raise EngineFailed(f"{said}。ただし、描き直しは終わっていない（{e}）。直しは入っているので、やめるなら「元に戻して」と頼む") from None
-        failed = ""
         if before is not None:
             was = {p["id"]: p for p in before["pages"]}
             worse = {p["id"] for p in rep["pages"] if p["id"] in hit and len(M.errors(p)) > len(M.errors(was.get(p["id"], {"findings": []})))}
             if worse:
                 try:                                          # 誤りを直した分も、同じ控えにまとめる（undo 1 回で一緒に戻る）
                     rep, _ = M.repair(root, self.writer.ask, self.engine.build, self.tell, rep, worse, layer, mine)
-                except (WriterFailed, EngineFailed) as e:     # 頼まれた直しは入っている。後始末だけができなかった
-                    failed = f"。誤りの直しは{'考えられ' if isinstance(e, WriterFailed) else '終わら'}なかった（{e}）"
+                except (WriterFailed, EngineFailed):          # 頼まれた直しは入っている。残った誤りは、検査の結果（out/inspect.json）に残る
+                    pass
         self.seen = self.engine.drew[2]
         pics = [p.id for p in deck.pages if p.id in hit and p.mode == "image"] if any("mode" in g["layers"] or "picture" in g["layers"] for g in got) else []
         if pics:
             return f"{said}。{self.do_fill(pics)}"
-        return f"{said}。{self._checked(rep, hit)}{failed}"
-
-    def _checked(self, rep: dict, hit: set[str] | None = None) -> str:
-        bad = [S.sentence(p["no"], f) for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
-        bad += [f["detail"] for f in rep.get("doc", []) if f["level"] == "error"] if hit is None else []
-        lost = f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
-        return ("検査の誤りは無い" if not bad else f"検査の誤りが {len(bad)} 件ある。{bad[0]}") + lost
+        return f"{said}{_lost(rep)}"
 
     # --- 見張り ---
 

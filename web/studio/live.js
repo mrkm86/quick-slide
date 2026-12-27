@@ -57,7 +57,7 @@ const Live = (() => {
   function frame(p, stop) {
     const d = state.deck, f = el("iframe", { class: "live", title: `${p.no} ページ目の動き`, sandbox: "allow-scripts", tabindex: "-1", "aria-hidden": "true" });
     f.src = `${d.url}?v=${d.stamp}&live=1&at=${p.out}.${stop}#${p.out}.${stop}`;
-    sheets.get(p.id).marks.before(f);
+    sheets.get(p.id).tag.before(f);
     return f;
   }
 

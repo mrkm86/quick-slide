@@ -35,7 +35,6 @@
 </header>
 <div id="note">
   <p id="say" role="status" aria-live="polite" aria-label="いまの進み"></p>
-  <button id="alerts" type="button" aria-haspopup="dialog" hidden></button>
   <span id="got"></span>
   <button id="stop" type="button" aria-label="止める" title="止める" hidden><span aria-hidden="true">■</span></button>
 </div>
@@ -92,7 +91,7 @@
 </div>
 <dialog id="drawer" aria-labelledby="drawer-h">
   <div>
-    <header><h2 id="drawer-h"></h2><button id="drawer-close" type="button">閉じる</button></header>
+    <header><h2 id="drawer-h">操作の履歴</h2><button id="drawer-close" type="button">閉じる</button></header>
     <p id="drawer-say" role="status"></p>
     <div id="drawer-body"></div>
   </div>

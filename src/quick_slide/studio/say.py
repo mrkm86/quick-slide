@@ -229,12 +229,3 @@ def options(ask, deck, how: dict, text: str) -> list[dict]:
             return good[:1] if good[0]["ops"][0]["do"] == "redraw" else [g for g in good if g["ops"][0]["do"] != "redraw"]
         back = "\n".join(f"- {b}" for b in bad) or "- options が空"
     raise deckio.DeckError(f"直せなかった（{(bad or ['案が返らなかった'])[0][:160]}）。言い方を変えて、もう一度頼む")
-
-
-def sentence(no: int, f: dict) -> str:
-    """検査の結果を、読み上げられる 1 文にする。"""
-    target = f.get("target") or ""
-    words = re.search(r"「.*」", target)
-    head = re.search(r"\bh[12]\b", target.rsplit(">", 1)[-1])
-    what = ("見出し" if head else "") + (words[0] if words else "")
-    return f"{no} ページ目" + (f"の{what}" if what else "") + f": {f['detail']}"

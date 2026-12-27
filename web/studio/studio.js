@@ -13,7 +13,6 @@ const query = new URLSearchParams(location.search);
 let find = query.get("q") || "", skip = Number(query.get("offset")) || 0, typing = 0, withArchived = query.get("archived") === "1";
 let state = null, shown = {}, failed = "";
 let cur = "", jumped = null, later = 0, noted = "", told = "", viewed = "";                             // cur: 中央で見ているページ（非表示スライドもある）。jumped: 自分で移した先（そこでは追いかけない）
-let overlay = false, opened = "";                                   // opened: 引き出しの中身（history か checks）
 let pending = null, drag = null, dragged = false, showing = null, note = "", wanted = null;             // wanted: 選んだ書き出し {format, n}。出来たら、帯の下に入口を出す。note: 次に何かの作業が起きるまで出す 1 行（ページを送っただけでは消さない）。pending: 送ったがまだ返っていない並び
 const sheets = new Map(), stopAt = new Map();                       // id → 中央の 1 枚。id → 出している段
 const thumbs = new Map();                                                                     // id → 小さな絵。描き直しの間は、前の絵を残す
@@ -66,17 +65,14 @@ function doing(s) {
 /** 帯のすぐ下の 1 行。動いている間は何をしているか、終わったら結果。何も起きていなければ空。 */
 function line() {
   const s = state, d = s && s.deck, last = s && s.told[s.told.length - 1], waiting = s && s.waiting ? `（順番待ち ${s.waiting} つ）` : "";
-  let text = failed || note, bad = Boolean(failed), alerts = "";
+  let text = failed || note, bad = Boolean(failed);
   if (!s) text = text || "つないでいる";
   else if (!text && (s.busy || s.waiting)) text = (s.busy ? doing(s) : "作業中: 順番を待っています…") + waiting;
   else if (!text && last) {
-    text = last.said.replace(/。検査の誤りは無い/, "").replace(/^書き出した: [^。]*?\/out\/[^。]*?(\.\w+|\/)(?=。|$)/, "書き出した");      // ファイルの場所は出さない
+    text = last.said.replace(/^書き出した: [^。]*?\/out\/[^。]*?(\.\w+|\/)(?=。|$)/, "書き出した");      // ファイルの場所は出さない
     bad = !last.ok;
   }
-  if (d && (d.errors || d.warnings)) alerts = [d.errors && `検査の誤り ${d.errors} 件`, d.warnings && `注意 ${d.warnings} 件`].filter(Boolean).join("・");
   if (shown.say !== text) { shown.say = text; $("say").textContent = text; $("drawer-say").textContent = text; }      // 同じ文は書き直さない（読み上げが繰り返さないように）
-  $("alerts").hidden = !alerts;
-  $("alerts").textContent = alerts;
   $("say").classList.toggle("ng", bad);
   $("note").classList.toggle("busy", Boolean(s && (s.busy || s.waiting)));
   $("stop").hidden = !(s && s.busy);
@@ -134,11 +130,11 @@ const entry = (id) => state.deck.order.find((x) => x.id === id);
 function sheet(id) {
   let x = sheets.get(id);
   if (x) return x;
-  const img = el("img", { loading: "lazy", draggable: "false" }), blank = blankOf(false), marks = el("div", { class: "marks", "aria-hidden": "true" });
+  const img = el("img", { loading: "lazy", draggable: "false" }), blank = blankOf(false);
   const tag = el("span", { class: "tag" }, "非表示スライド");
   const more = el("button", { type: "button", class: "more", "aria-haspopup": "menu", onclick: () => openPageMenu(more, ...below(more), true) }, "⋮");
   const row = Live.row(id);
-  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), row.box), img, blank, marks, tag, more, row };
+  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, tag, more), row.box), img, blank, tag, more, row };
   sheets.set(id, x);
   return x;
 }
@@ -161,12 +157,6 @@ function fill(x, item, no) {
   x.li.classList.toggle("off", item.hidden);
   x.tag.hidden = !item.hidden;
   Live.fill(x, item.id, p, no);
-  const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (!steps.length || f.at === stop)) : [];
-  x.marks.replaceChildren(...rows.map((f) => {
-    const m = el("i", { class: f.level }), [left, top, w, h] = f.rect;
-    Object.assign(m.style, { left: `${(left - 6) / 19.2}%`, top: `${(top - 6) / 10.8}%`, width: `${(w + 12) / 19.2}%`, height: `${(h + 12) / 10.8}%` });
-    return m;
-  }));
 }
 
 // 見ているページの、帯の下からの位置。帯の高さ・窓の幅・ページの大きさが変わっても、ここへ戻す
@@ -380,45 +370,30 @@ $("page-menu").addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("pointerdown", (e) => { if (!$("page-menu").contains(e.target)) closePageMenu(false); }, true);
 for (const name of ["blur", "resize", "wheel"]) addEventListener(name, () => closePageMenu(false));
 
-// 右から出る引き出し（操作の履歴・検査の結果）
+// 右から出る引き出し（操作の履歴）
 const when = (at) => at.replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*/, "$1/$2 $3");
-/** そのページを、印を出せる段にする（いまの段に指摘が無ければ、最初の指摘の段）。 */
-function toMarked(p) {
-  const at = Live.at(p.id, Math.max(1, p.steps.length)), rows = p.findings.filter((f) => f.rect);
-  if (p.steps.length && rows.length && !rows.some((f) => f.at === at)) stopAt.set(p.id, rows[0].at);
-}
 function historyBody(rows) {
   return [el("p", { class: "hint" }, "戻せるのは、いちばん新しい直しから 1 つずつ。戻した直しは、やり直せない。ファイルを直接書き換えた分は載らない。"),
     rows.length ? el("ol", {}, ...rows.map((h, i) => el("li", {}, el("time", { datetime: h.at }, when(h.at)), el("span", {}, h.say),
       i ? null : el("button", { type: "button", id: "undo", onclick: () => send("undo") }, "元に戻す")))) : el("p", {}, "直しはまだ無い。")];
 }
-function checksBody(pages) {
-  const rows = pages.filter((p) => p.checked && p.findings.length);
-  return [el("button", { type: "button", id: "overlay", "aria-pressed": String(overlay), onclick: () => { overlay = !overlay; if (overlay) rows.forEach(toMarked); delete shown.drawer; render(); drawer(); $("overlay").focus(); } }, overlay ? "検査の印を消す" : "検査の印を表示"),
-    ...rows.map((p) => el("section", {}, el("h3", {}, el("button", { type: "button", onclick: () => { $("drawer").close(); if (overlay) { toMarked(p); render(); } choose(p.id); } }, `${p.no} ページ目: ${p.title}`)),
-      el("ul", {}, ...p.findings.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text))))),
-    rows.length ? null : el("p", {}, "このページの検査の結果は無い。")];
-}
 function drawer() {
   const d = state?.deck;
   if (!$("drawer").open || !d) return;
-  $("drawer-h").textContent = opened === "history" ? "操作の履歴" : "検査の結果";
-  part("drawer", [opened, overlay, opened === "history" ? d.history : d.pages.map((p) => [p.id, p.no, p.checked, p.findings])],
+  part("drawer", d.history,
     () => {
       const had = $("drawer-body").contains(document.activeElement);
-      $("drawer-body").replaceChildren(...(opened === "history" ? historyBody(d.history) : checksBody(d.pages)).filter(Boolean));
+      $("drawer-body").replaceChildren(...historyBody(d.history));
       if (had) ($("undo") || $("drawer-close")).focus();           // 続けて戻せるように
     });
 }
-function openDrawer(kind) {
-  opened = kind;
+function openHistory() {
   delete shown.drawer;
   $("drawer").showModal();
   drawer();
   $("drawer-close").focus();
 }
-$("open-history").onclick = () => openDrawer("history");
-$("alerts").onclick = () => openDrawer("checks");
+$("open-history").onclick = openHistory;
 $("drawer-close").onclick = () => $("drawer").close();
 $("drawer").addEventListener("click", (e) => { if (e.target === $("drawer")) $("drawer").close(); });       // 外側（幕）を押した
 

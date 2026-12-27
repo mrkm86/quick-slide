@@ -30,7 +30,7 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 
 from quick_slide.studio import shelf
 from quick_slide.studio import say as S
-from quick_slide.studio.desk import Busy, Desk
+from quick_slide.studio.desk import Busy, Desk, _lost
 from quick_slide.studio.engine import out_of
 from slidecore import cli
 from quick_slide.studio.engine import EngineFailed, deckio, edit
@@ -55,7 +55,7 @@ class EditByWordsTests(StudioCase):
         told = self.say(d, "3 ページ目の見出しを短く")
         self.assertTrue(told["ok"], told)
         self.assertIn(f"3 ページ目の見出しを「{SHORT}」にした", told["said"])
-        self.assertIn("検査の誤りは無い", told["said"])
+        self.assertNotIn("検査", told["said"])
         self.assertEqual(self.changed(root, was), {"pages/end.html", "deck.json"})     # deck.json は、同じ文だった題が付いてくる
         self.assertEqual((root / "pages" / "end.html").read_text(encoding="utf-8"), PAGES["end"].replace("来月から新しい窓口で始めることを決める", SHORT) + "\n")
         s = d.state()["deck"]
@@ -287,7 +287,7 @@ class EditByWordsTests(StudioCase):
         make(self.work)
         d = self.desk()
         rep = d.engine.build(d.root) | {"failed": ["thumbs"]}
-        self.assertIn("作れなかった出力がある: thumbs", d._checked(rep))
+        self.assertIn("作れなかった出力がある: thumbs", _lost(rep))
 
     def test_change_while_drawing(self) -> None:
         """描いている間に外で変わった分を、描いたことにしない。"""
@@ -327,14 +327,15 @@ class EditByWordsTests(StudioCase):
         self.assertIn("<li>名前をたずねる</li>", (root / "pages" / "plan.html").read_text(encoding="utf-8"))
 
     def test_new_error_goes_back_once_in_the_same_layer(self) -> None:
-        """直しで誤りが出たら 1 度だけ書き手に戻す。頼まれた層の外まで直した答えは使わず、誤りを文で残す。"""
+        """直しで誤りが出たら 1 度だけ書き手に戻す。頼まれた層の外まで直した答えは使わない。残った誤りは画面に言わず、検査の結果に残る。"""
         root = make(self.work)
         long = "とても長い見出しを書いて、" * 70
         d = self.desk([one({"do": "words", "page": 3, "layer": "text", "item": 1, "to": long}), {"html": PAGES["end"].replace("<ul>", '<ul class="x">')}])
         told = self.say(d, "3 ページ目の見出しの言い回しを変えて")
         self.assertTrue(told["ok"], told)
         self.assertEqual(len(self.pen.asked), 2, told)
-        self.assertRegex(told["said"], r"検査の誤りが \d+ 件ある")
+        self.assertNotIn("検査", told["said"])
+        self.assertGreater(json.loads((out_of(root) / "inspect.json").read_text(encoding="utf-8"))["errors"], 0)
         self.assertNotIn('class="x"', (root / "pages" / "end.html").read_text(encoding="utf-8"))
 
     def test_edit_survives_a_failed_repair(self) -> None:
@@ -343,7 +344,7 @@ class EditByWordsTests(StudioCase):
         d = self.desk([one({"do": "words", "page": 3, "layer": "text", "item": 1, "to": long}), WriterFailed("利用枠が尽きた")])
         told = self.say(d, "3 ページ目の見出しの言い回しを変えて")
         self.assertTrue(told["ok"], told)
-        self.assertIn("誤りの直しは考えられなかった（利用枠が尽きた）", told["said"])
+        self.assertNotIn("誤り", told["said"])
         self.assertIn(long, (root / "pages" / "end.html").read_text(encoding="utf-8"))
 
     def test_failed_drawing_is_not_success(self) -> None:
