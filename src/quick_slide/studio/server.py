@@ -23,7 +23,7 @@ from .engine import REPO, deckio, oscompat, out_of, places
 from .writer import WriterFailed
 
 WEB = REPO / "web" / "studio"
-PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
+PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js", "/live.js": "live.js"}
 # タブ・ブックマーク・ホーム画面の印。/favicon.ico は、頁の指定を読まずに取りに来るブラウザ向け（中身は PNG）
 ICONS = {"/icon.svg": ("icon.svg", "image/svg+xml"), "/favicon.ico": ("favicon.png", "image/png"), "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
 FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx|mp4)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
@@ -35,7 +35,7 @@ mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml
 
 
 def framed(deck: bytes) -> bytes:
-    """スライドショーの枠で開く資料に、画面の側の動き（frame.js）を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
+    """スライドショーと、ページの動きを見る枠で開く資料に、画面の側の動き（frame.js）を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
     js = (WEB / "frame.js").read_text(encoding="utf-8").encode("utf-8")
     allow = f"script-src 'sha256-{base64.b64encode(hashlib.sha256(js).digest()).decode()}' ".encode()
     head, end, tail = deck.replace(b"script-src ", allow, 1).rpartition(b"</body>")
@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": str(e)})
             return self._json(200, desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else desk.state())
         if u.path.startswith("/d/"):
-            return self._deck(unquote(u.path[3:]), "show" in parse_qs(u.query))
+            return self._deck(unquote(u.path[3:]), not {"show", "live"}.isdisjoint(parse_qs(u.query)))
         return self._json(404, {"error": "無い"})
 
     do_HEAD = do_GET
