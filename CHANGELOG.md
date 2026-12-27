@@ -13,6 +13,7 @@ Quick Slide のバージョンごとの変更です。バージョンの付け�
 
 ### 追加
 
+- トップと一覧のカードの右下に、描き方の札（HTML・PITCH・MOTION）を付けた
 - 画面に、電球とスライドのアイコンを付けた。タブ・ブックマークと、スマホやタブレットのホーム画面に足したときに出る
 - 画面のタブの題名と、ホーム画面に足したときの名前を「Quick Slide」にした。資料を開いている間は「資料の題名 - Quick Slide」
 - 前の形の台本を読み替える `convert` で、画風（`--style`）・絵の画風（`--image-look`）・ロゴ（`--logo`・`--logo-white`・`--logo-position`）を渡せるようにした。渡した値は資料のフォルダに入る。テーマに 6 色（background・ink・primary・accent・muted・surface）がそろっていて、全面に描かせない画風（standard や持ち込みの YAML）のときは、描く指示が前の呼び方と同じになる
