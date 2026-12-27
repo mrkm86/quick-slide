@@ -149,7 +149,7 @@ class Desk:
             steps = sorted((out_of(root) / "slides" / "steps").glob(f"slide-{out:02d}-*.png"), key=lambda p: int(p.stem.rsplit("-", 1)[1])) if out else []
             values = [0, *found.get(row["id"], {}).get("steps", [])]        # 段の値。検査の stop は値で、画面は何番目の画像かで持つ
             pages.append({**row, "talk": [t for t in row["talk"] if t], "mode_name": MODE_NAMES[row["mode"]], "checked": looked, "errors": sum(x["level"] == "error" for x in f),
-                          "findings": [{"level": x["level"], "text": S.sentence(row["no"], x), "rect": x.get("rect"), "at": values.index(x["stop"]) if x.get("stop") in values else len(values) - 1} for x in f if x["level"] in ("error", "warn")],
+                          "findings": [{**S.advice(row["no"], x), "rect": x.get("rect"), "at": values.index(x["stop"]) if x.get("stop") in values else len(values) - 1} for x in f if x["level"] in ("error", "warn")],
                           "steps": [u for s in steps if (u := _picture(s, f"{url}slides/steps/{s.name}"))] if len(steps) > 1 else [],
                           "out": out or row["no"], "image": _picture(shot, f"{url}slides/{shot.name}") if out else ""})
         if self.page not in {p["id"] for p in pages}:
@@ -159,7 +159,8 @@ class Desk:
         order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
                  for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
         return {**base, "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
-                "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
+                "errors": rep["errors"], "warnings": rep["warnings"],
+                "doc": [S.advice(None, f) for f in rep.get("doc", []) if f["level"] in ("error", "warn")], "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
                 "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
                 "video": any(p["mode"] == "motion" for p in pages),          # 動画は、動きのページがある資料だけ
@@ -431,8 +432,8 @@ class Desk:
         return f"{said}。{self._checked(rep, hit)}{failed}"
 
     def _checked(self, rep: dict, hit: set[str] | None = None) -> str:
-        bad = [S.sentence(p["no"], f) for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
-        bad += [f["detail"] for f in rep.get("doc", []) if f["level"] == "error"] if hit is None else []
+        bad = [f"{p['no']} ページ目: {S.advice(p['no'], f)['text']}" for p in rep["pages"] if hit is None or p["id"] in hit for f in p["findings"] if f["level"] == "error"]
+        bad += [S.advice(None, f)["text"] for f in rep.get("doc", []) if f["level"] == "error"] if hit is None else []
         lost = f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
         return ("検査の誤りは無い" if not bad else f"検査の誤りが {len(bad)} 件ある。{bad[0]}") + lost
 

@@ -86,7 +86,7 @@ class StudioScreenTest(StudioCase):
         page, by = self.screen(self.desk([]))
         page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
         self.assertEqual([n for r, n, _ in by.nodes() if r == "textbox"], [], "画面に、言葉で頼む欄は置かない")
-        by.press("検査の誤り 1 件")
+        by.press("検査の誤り 1 件の直し方")
         page.until("document.getElementById('drawer').open && document.activeElement.id === 'drawer-close'", what="結果の引き出し")
         by.press("検査の印を表示")
         self.assertEqual(page.eval("[document.querySelectorAll('#deck-pages .marks i').length, document.getElementById('overlay').textContent]"), [1, "検査の印を消す"])

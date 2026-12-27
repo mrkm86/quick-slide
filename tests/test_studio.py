@@ -34,6 +34,7 @@ from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import EngineFailed, deckio, edit
 from quick_slide.studio.server import Access, serve
 from quick_slide.studio.writer import Writer, WriterFailed
+from slidecore import checks
 
 SHORT = "来月から始める"
 PITCH = one({"do": "set", "key": "taste", "value": "pitch"}, title="ピッチ向けにする")
@@ -476,6 +477,15 @@ class CardTests(StudioCase):
         f.parent.write_bytes(b"x")                                                # 書けなくても、画面は使える
         self.assertEqual(say("cover"), 200)
         self.assertEqual(json.loads(self.hit(self.url, "GET", "/api/state?deck=" + quote(self.key, safe=""))[2])["deck"]["page"], "cover")
+
+    def test_every_check_says_what_to_ask(self) -> None:
+        """検査の規則のどれにも、平らな言葉の説明と、会話で言える頼み方がある。"""
+        self.assertEqual(sorted(S.ADVICE), sorted(checks.RULES))
+        for rule in checks.RULES:
+            got = S.advice(3, {"level": "warn", "rule": rule, "target": "section > h2「題」", "detail": "元の文"})
+            self.assertTrue(got["text"] and got["ask"] and "{" not in got["ask"], rule)
+        self.assertEqual(S.advice(3, {"level": "error", "rule": "small-text", "target": "section > h2「題」", "detail": ""}),
+                         {"level": "error", "text": "見出し「題」: 字が小さくて読みにくい", "ask": "3 ページ目の見出し「題」の字を大きくして"})
 
     def test_marks_stay_inside_the_deck(self) -> None:
         was = self.rows()[self.key]["updated"]

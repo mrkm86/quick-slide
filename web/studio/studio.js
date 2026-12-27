@@ -73,7 +73,7 @@ function line() {
     text = last.said.replace(/。検査の誤りは無い/, "").replace(/^書き出した: [^。]*?\/out\/[^。]*?(\.\w+|\/)(?=。|$)/, "書き出した");      // ファイルの場所は出さない
     bad = !last.ok;
   }
-  if (d && (d.errors || d.warnings)) alerts = [d.errors && `検査の誤り ${d.errors} 件`, d.warnings && `注意 ${d.warnings} 件`].filter(Boolean).join("・");
+  if (d && (d.errors || d.warnings)) alerts = [d.errors && `検査の誤り ${d.errors} 件`, d.warnings && `注意 ${d.warnings} 件`].filter(Boolean).join("・") + "の直し方";
   if (shown.say !== text) { shown.say = text; $("say").textContent = text; $("drawer-say").textContent = text; }      // 同じ文は書き直さない（読み上げが繰り返さないように）
   $("alerts").hidden = !alerts;
   $("alerts").textContent = alerts;
@@ -373,21 +373,28 @@ function historyBody(rows) {
     rows.length ? el("ol", {}, ...rows.map((h, i) => el("li", {}, el("time", { datetime: h.at }, when(h.at)), el("span", {}, h.say),
       i ? null : el("button", { type: "button", id: "undo", onclick: () => send("undo") }, "元に戻す")))) : el("p", {}, "直しはまだ無い。")];
 }
-function checksBody(pages) {
-  const rows = pages.filter((p) => p.checked && p.findings.length);
+function checksBody(pages, doc) {
+  const rows = pages.filter((p) => p.checked && p.findings.length), all = [...rows.flatMap((p) => p.findings), ...doc];
+  const has = (level) => all.some((f) => f.level === level);
+  const items = (found) => el("ul", {}, ...found.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text,
+    el("p", { class: "ask" }, "頼み方: ", el("span", {}, f.ask)))));
   return [el("button", { type: "button", id: "overlay", "aria-pressed": String(overlay), onclick: () => { overlay = !overlay; if (overlay) rows.forEach(toMarked); delete shown.drawer; render(); drawer(); $("overlay").focus(); } }, overlay ? "検査の印を消す" : "検査の印を表示"),
+    has("error") ? el("p", { class: "hint" }, "誤り: 出す前に直す。") : null,
+    has("warn") ? el("p", { class: "hint" }, "注意: このままでも出せる。気になれば直す。") : null,
+    all.length ? el("p", { class: "hint" }, "直すときは、「頼み方」の文を写して、会話に貼る。") : null,
     ...rows.map((p) => el("section", {}, el("h3", {}, el("button", { type: "button", onclick: () => { $("drawer").close(); if (overlay) { toMarked(p); render(); } choose(p.id); } }, `${p.no} ページ目: ${p.title}`)),
-      el("ul", {}, ...p.findings.map((f) => el("li", { class: f.level }, (f.level === "error" ? "誤り。" : "注意。") + f.text))))),
-    rows.length ? null : el("p", {}, "このページの検査の結果は無い。")];
+      items(p.findings))),
+    doc.length ? el("section", {}, el("h3", {}, "資料全体"), items(doc)) : null,
+    all.length ? null : el("p", {}, "このページの検査の結果は無い。")];
 }
 function drawer() {
   const d = state?.deck;
   if (!$("drawer").open || !d) return;
   $("drawer-h").textContent = opened === "history" ? "操作の履歴" : "検査の結果";
-  part("drawer", [opened, overlay, opened === "history" ? d.history : d.pages.map((p) => [p.id, p.no, p.checked, p.findings])],
+  part("drawer", [opened, overlay, opened === "history" ? d.history : [d.doc, d.pages.map((p) => [p.id, p.no, p.checked, p.findings])]],
     () => {
       const had = $("drawer-body").contains(document.activeElement);
-      $("drawer-body").replaceChildren(...(opened === "history" ? historyBody(d.history) : checksBody(d.pages)).filter(Boolean));
+      $("drawer-body").replaceChildren(...(opened === "history" ? historyBody(d.history) : checksBody(d.pages, d.doc)).filter(Boolean));
       if (had) ($("undo") || $("drawer-close")).focus();           // 続けて戻せるように
     });
 }
