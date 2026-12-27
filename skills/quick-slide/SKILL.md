@@ -8,7 +8,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 中身を聞いて、見せ方を選び、作って見せて、言葉で直す。描くのは 3 つの描き方で、資料のフォルダの形も入口も同じ。**1 冊の中で、ページごとに混ぜてよい。**
 
 > **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）
-> **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
+> **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／動きで分からせるページ → [`motion.md`](../motion-slide/references/motion.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
 > **別の用事**: 導入と更新・Windows と Codex での注意・無くなった前の画面のこと → [`references/setup.md`](references/setup.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
@@ -35,12 +35,12 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 |---|---|---|
 | **図解** `html`（既定） | 正確に説明する・数字がある・何度も直す・PDF で渡す | 「図解で」「報告に」 |
 | **1 枚の絵** `image` | 表紙・章の扉・締め・場面を見せるピッチ | 「絵で」「ワクワクする感じで」 |
-| **動き** `motion` | 話す順に見せたい・前と後を重ねて見せたい・画面で発表する | 「順に出して」「動きを付けて」 |
+| **動き** `motion` | 話す順に見せたい・変わっていく途中を見せたい・画面で発表する | 「順に出して」「動きで分かるように」 |
 
 - **利用者が言えば従う。** 迷ったら図解にし、混ぜたほうが良さそうなら案として添える
 - 表紙が要らなければ、`new` が作った `pages/01-cover.html` と、`deck.json` の表紙の行を消す。表紙を絵にするときは、`pages/01-cover.html` を消し、`deck.json` の表紙から `file` を外して `mode` と `draw` を書く
 - 絵は 1 枚に 1〜2 分かかり、文字を後から選べない。数字の多いページは絵にしない
-- 動きを付けるのは、順番に意味のあるページだけ。1 冊に 1〜3 ページで足りることが多い
+- 動きは 2 通り。**「変わっていく途中を見ないと、分からない話か？」** がはい（途中に理由がある）なら、動きで分からせる（[`motion.md`](../motion-slide/references/motion.md)。1 冊に 1〜3 ページだけ）。前と後を並べれば分かる話は、順に出す
 
 「絵で表紙を、中は図解で、3 ページ目だけ順に出るように」なら、`deck.json` はこうなる（全文は見本 [`samples/decks/mixed`](../../samples/decks/mixed/deck.json)）:
 

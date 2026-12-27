@@ -7,7 +7,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 
 **html-slide のページに、時間を書き足したもの。** 1 回のクリックで変わるのは 1 つだけ。動きは、どこを見ればよいかを教えるために使う。
 
-> **着手前に読む**: [`references/authoring.md`](references/authoring.md)（時間の書き方と、段の割り方）・html-slide の [`authoring.md`](../html-slide/references/authoring.md)（ページの組み方。同じ決まりが全部効く）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
+> **着手前に読む**: [`references/motion.md`](references/motion.md)（動きで分からせるページの作り方と、終わりの条件）・[`references/authoring.md`](references/authoring.md)（時間の書き方と、段の割り方）・html-slide の [`authoring.md`](../html-slide/references/authoring.md)（ページの組み方。同じ決まりが全部効く）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
 > **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）
 > **出荷検品**: 芯の [`INSPECTION.md`](../../core/INSPECTION.md) と、[`INSPECTION.md`](INSPECTION.md)（動きのページの章）。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 
@@ -18,8 +18,8 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 | したいこと | 入口 |
 |---|---|
 | 雛形を作る（`mode: motion` と `player` が入る） | `new <フォルダ> --title "…" [--taste …] [--brand "#1c4fd6"]` |
-| 検査だけ | `check <資料> --out <フォルダ>` |
-| 検査して書き出す | `build <資料> --out <フォルダ> [--format pdf,png,thumbs,pptx,mp4] [--no-fill]`（`mp4` は書いたときだけ） |
+| 検査だけ | `check <資料> --here` |
+| 検査して書き出す | `build <資料> --here --no-fill [--format pdf,png,thumbs,pptx,mp4]`（資料の `out/` に出る。`mp4` は書いたときだけ。`--no-fill` を外すと、まだ無い絵を描く） |
 | 動画を途中から・コマ数を変えて撮る／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
 
 ほかの入口（`where`・`review`・`images`・`fill`・`revise`）と終了コードは、html-slide と同じ。
@@ -52,11 +52,20 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 | `autoplay`・`dur` | 開いたら自動再生（`false`）・長さの指定が無い段の長さ（4200 ミリ秒） |
 | `bgm`・`bgm_volume` | 自動再生のときに流す曲（資料のフォルダの中の mp3・m4a）と大きさ（0.55）。効果音とは別で、画面の「曲」で消せる |
 
+## どちらで作るか
+
+**「変わっていく途中を見ないと、分からない話か？」** をページごとに問う。
+
+| 答え | 作り方 |
+|---|---|
+| はい（ぶつかる・混ざる・折り返すなど、途中に理由がある） | **動きで分からせる**（[`references/motion.md`](references/motion.md)）。1 冊に 1〜3 ページだけ |
+| いいえ（前と後を並べれば分かる・手順・一覧） | **順に出す**（[`references/authoring.md`](references/authoring.md) の `data-step`） |
+
 ## 作る流れ
 
-1. **話の順を決める。** 主張の 1 文と、聞き手に見せる順（3〜5 段）をページごとに書く。段が 6 つを超えたら 2 枚に分ける
-2. **先に、止めた 1 枚を作る。** 時間を書かずに html-slide のページとして組み、`build … --no-fill` で誤りを 0 にする。出し切った形が良くない資料は、動かしても良くならない
-3. **時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。段の付いた例は、同梱の資料 [`samples/decks/steps`](../../samples/decks/steps/deck.json)。見せたい 1 つだけを動かす
+1. **話の順を決める。** 主張の 1 文と、聞き手に見せる順をページごとに書く。止まるのは、最初の画面を入れて 4〜6 か所（3〜5 段）。それを超えたら 2 枚に分ける
+2. **ページを書く。** 動きで分からせるページは、[`references/motion.md`](references/motion.md) の 4 行を決めて、初めから段ごとの形で書く。順に出すページは、先に止めた 1 枚を組み（出し切った形が良くなければ、順に出しても良くならない）、`build … --here --no-fill` で誤りを 0 にする
+3. **順に出すページに、時間を足す。** [`references/authoring.md`](references/authoring.md) の属性で、段を割る。段の付いた例は、同梱の資料 [`samples/decks/steps`](../../samples/decks/steps/deck.json)。見せたい 1 つだけを動かす
 4. **もう一度 `build`。** 段のあるページは、検査が段ごとに見る。`2 番目の動きで: …` と出たら、その段の画像 `slides/steps/slide-03-2.png` を見る
 5. **段ごとの画像を自分の目で見る。** `review` が、ページごとに段の画面と語りを順に並べる。声を思い浮かべて、段の順に追う。見る所は [`INSPECTION.md`](INSPECTION.md) の M-1〜M-5（段の割り方・最初の画面・最後の段・間・語り）
 6. `deck.html` を開いて、自動再生（P）で最後まで流す。間が足りない段は `data-times` を直す
