@@ -36,6 +36,8 @@
 
 現れ方は `data-enter="fade"`（`up`・`left`・`right`・`scale`・`draw`＝線をなぞる・`type`＝左から打つ・`none`）。省けば `up`。遅れと長さは `data-delay="300"`・`data-dur="900"`（ミリ秒）。書かなければ、テイストの調子に合わせた長さになる。1 つの段の中で順に出したいときに使う。
 
+**いまの段で、CSS を変える。** `<section>` に、いまの段の番号が `data-qs-stop` で付く（最初の画面は `0`）。`:scope[data-qs-stop="2"] .key { transform: translateX(400px) }` と書けば、同じ物が段ごとに場所や形を変える。段だけを作るには、空の `<i data-step="2" data-enter="none"></i>` を置く。
+
 ## よく使う組み方
 
 **場所を入れ替える。** 同じ場所に 2 つ置き、片方に `data-until="1"`、もう片方に `data-step="2"`。最後の段に残るほうが、紙に出る。

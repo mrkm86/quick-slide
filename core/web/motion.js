@@ -158,7 +158,7 @@
     var go = !!(opt && opt.play) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     stop(page);
     where.set(page, k);
-    page.setAttribute("data-qs-stop", String(v));                        // CSS から段を見られる（.qs-page[data-qs-stop="2"]）
+    [page, section].forEach(function (el) { if (el) el.setAttribute("data-qs-stop", String(v)); });      // ページの CSS から段を見られる（:scope[data-qs-stop="2"] .key）
     els.forEach(function (el) {                                          // 行の中の要素は、そのままでは飛ばせない。どの段でも同じ組みになるよう、いつも行内の箱にする
       if (el.hasAttribute("data-fly") && !isSvg(el) && getComputedStyle(el).display === "inline") el.style.display = "inline-block";
     });

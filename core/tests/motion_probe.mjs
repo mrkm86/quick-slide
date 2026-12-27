@@ -29,6 +29,15 @@ if (process.argv[3] === "review") {                         // review の、段�
   out.wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   console.log(JSON.stringify(out)); await b.close(); process.exit(0);
 }
+if (process.argv[3] === "stop") {                           // ページの CSS が段の印で変わる（段 → 各要素の横の位置）。最後は、進めた動きと、戻したあと
+  const xs = () => p.evaluate(() => { QSPlayer.pages[QSPlayer.page].getAnimations({ subtree: true }).forEach((a) => a.finish()); return [...QSPlayer.pages[QSPlayer.page].querySelectorAll(".b")].map((e) => new DOMMatrix(getComputedStyle(e).transform).m41); });
+  out.xs = [];
+  for (const k of [0, 1, 2]) { await p.evaluate((n) => QSPlayer.go(0, n), k); out.xs.push(await xs()); }
+  await p.evaluate(() => QSPlayer.go(0, 1)); out.back = await xs();
+  out.runs = await p.evaluate(() => { QSPlayer.next(); return QSPlayer.pages[0].getAnimations({ subtree: true }).length > 0; });
+  await p.evaluate(() => QSPlayer.go(1, 0)); out.other = await xs();
+  console.log(JSON.stringify(out)); await b.close(); process.exit(0);
+}
 if (process.argv[3] === "tempo") {                          // 動きの長さと、自動再生の段の長さ
   out.moves = await p.evaluate(() => {
     const got = {}, page = QSPlayer.pages[0];
