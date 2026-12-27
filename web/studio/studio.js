@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 // どの画面かは URL で決まる。/ はトップ、/slides はすべての資料、/slides/<名前> はその資料（末尾の #4 で 4 ページ目）
 const KEY = location.pathname.startsWith("/slides/") ? decodeURIComponent(location.pathname.slice(8).replace(/\/$/, "")) : "";
 const ALL = !KEY && location.pathname.startsWith("/slides");
+const KINDS = { html: "HTML", image: "PITCH", motion: "MOTION" };       // カードの札の文字（呼び名を替えるのは、ここだけ）
 const RECENT = 10, PER = 24;                                       // トップに並べる数と、すべての資料の 1 ページの数
 const address = (key) => `/slides/${key.split("/").map(encodeURIComponent).join("/")}`;
 let asked = Number(/^#(\d+)$/.exec(location.hash)?.[1] || 0);
@@ -450,7 +451,8 @@ function remove(k) {
 function cards(list, rows) {
   list.replaceChildren(...rows.map((k) => el("li", {}, el("a", { href: address(k.key) },
     k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : el("span", { class: "blank" }, "絵はまだ無い"),
-    el("b", {}, k.title), el("span", {}, `${day(k.updated)}・${k.pages} ページ${k.archived ? "・アーカイブ" : ""}`)), ...cardMenu(k))));
+    el("b", {}, k.title), el("span", { class: "foot" }, el("span", {}, `${day(k.updated)}・${k.pages} ページ${k.archived ? "・アーカイブ" : ""}`),
+      KINDS[k.kind] ? el("span", { class: "kind", "data-kind": k.kind }, KINDS[k.kind]) : null)), ...cardMenu(k))));
 }
 
 /** 一覧。トップはピン留めと、ほかの新しい順の 10 件。すべての資料は題名・名前で絞って 24 件ずつ。 */

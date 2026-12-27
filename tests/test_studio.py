@@ -439,6 +439,21 @@ class CardTests(StudioCase):
     def rows(self) -> dict[str, dict]:
         return {r["key"]: r for r in self.d.state()["decks"]}
 
+    def test_kind_of_deck(self) -> None:
+        """カードの札は deck.json の描き方から。出すページが全部同じならそれ、混ざっていれば資料の既定。分からなければ出さない。"""
+        f = self.root / "deck.json"
+        raw = json.loads(f.read_text(encoding="utf-8"))
+        def kind(deck=None, *modes, hidden=()) -> str:
+            pages = [{**p, **({"mode": m} if m else {}), **({"hidden": True} if i in hidden else {})} for i, (p, m) in enumerate(zip(raw["pages"], modes or (None,) * 3))]
+            f.write_text(json.dumps({**raw, **({"mode": deck} if deck else {}), "pages": pages}), encoding="utf-8", newline="\n")
+            return self.rows()[self.key]["kind"]
+        self.assertEqual([kind(), kind("image"), kind("motion")], ["html", "image", "motion"])
+        self.assertEqual([kind(None, "motion", "motion", "motion"), kind(None, "image", None, "motion"), kind("motion", "image", None, None)], ["motion", "html", "motion"])
+        self.assertEqual(kind(None, "image", "image", None, hidden=(2,)), "image")
+        self.assertEqual([kind("slideshow"), kind(None, hidden=(0, 1, 2))], ["", ""])
+        f.write_text("{", encoding="utf-8", newline="\n")
+        self.assertEqual(self.rows()[self.key]["kind"], "")
+
     def test_marks_stay_inside_the_deck(self) -> None:
         was = self.rows()[self.key]["updated"]
         for do, field in (("pin", "pinned"), ("archive", "archived")):

@@ -117,11 +117,12 @@ class Desk:
         """一覧に出す 1 冊。表紙は書き出し済みの 1 枚目を使い、無ければ出さない（一覧のために描かない）。"""
         try:
             raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
-            title, pages = raw.get("title"), sum(not p.get("hidden") for p in raw.get("pages", []))
+            title, shown = raw.get("title"), [p for p in raw.get("pages", []) if not p.get("hidden")]
+            pages, kind = len(shown), _kind(raw.get("mode"), shown)
         except (OSError, ValueError, AttributeError, TypeError):
-            title, pages = None, 0
+            title, pages, kind = None, 0, ""
         shot = out_of(root) / "slides" / "slide-01.png"
-        return {"key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages,
+        return {"key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages, "kind": kind,
                 "updated": newest(sources(root)) // 1_000_000_000, "pinned": shelf.marked(root, "pin"), "archived": shelf.marked(root, "archive"), "alone": root == self.work, "image": _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")}
 
     def _deck(self) -> dict | None:
@@ -467,6 +468,14 @@ class Desk:
         self.halt.set()
         self.stop.set()
         self.bump()
+
+
+def _kind(deck: object, pages: list) -> str:
+    """カードの札にする描き方。出すページが全部同じならそれ、混ざっていれば資料の既定。分からなければ空。"""
+    deck = "html" if deck is None else deck                       # deck.json は、図解なら mode を省く
+    modes = {p.get("mode", deck) for p in pages}
+    kind = modes.pop() if len(modes) == 1 else deck
+    return kind if pages and kind in MODE_NAMES else ""
 
 
 def _picture(f: Path, url: str) -> str:

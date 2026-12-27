@@ -143,7 +143,11 @@ main > section > * + *, form > * + * { margin-top: 12px; }
 .decks a:hover { border-color: var(--ink); }
 .decks img, .decks .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: var(--bg); }
 .decks .blank { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
-.decks a > span:last-child { font-size: 13px; color: var(--sub); }
+.decks .foot { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; color: var(--sub); }
+.decks .kind { margin-left: auto; padding: 0 6px; border: 1px solid; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; line-height: 18px; }
+.decks .kind[data-kind="html"] { color: #1c468f; background: #eaf0fc; border-color: #9db7ea; }
+.decks .kind[data-kind="image"] { color: #8a3b00; background: #fdf1e7; border-color: #e8b48a; }
+.decks .kind[data-kind="motion"] { color: #125c2e; background: #e9f6ee; border-color: #95c9a7; }
 #tools-all p, #none { margin: 8px 0 0; }
 #tools-all p { font-size: 13px; color: var(--sub); }
 #all { margin: 0; text-align: right; font-weight: 600; }
