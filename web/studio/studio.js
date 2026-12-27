@@ -12,7 +12,7 @@ history.scrollRestoration = "manual";                              // 開く位�
 const query = new URLSearchParams(location.search);
 let find = query.get("q") || "", skip = Number(query.get("offset")) || 0, typing = 0, withArchived = query.get("archived") === "1";
 let state = null, shown = {}, failed = "";
-let cur = "", jumped = null, later = 0, noted = "";                             // cur: 中央で見ているページ（非表示スライドもある）。jumped: 自分で移した先（そこでは追いかけない）
+let cur = "", jumped = null, later = 0, noted = "", told = "", viewed = "";                             // cur: 中央で見ているページ（非表示スライドもある）。jumped: 自分で移した先（そこでは追いかけない）
 let overlay = false, opened = "";                                   // opened: 引き出しの中身（history か checks）
 let pending = null, drag = null, dragged = false, showing = null, note = "", wanted = null;             // wanted: 選んだ書き出し {format, n}。出来たら、帯の下に入口を出す。note: 次に何かの作業が起きるまで出す 1 行（ページを送っただけでは消さない）。pending: 送ったがまだ返っていない並び
 const sheets = new Map(), stopAt = new Map();                       // id → 中央の 1 枚。id → 出している段
@@ -207,10 +207,17 @@ function follow() {
 
 function remember() {
   const d = state?.deck, p = d && visible(cur);
-  if (!p) return;                                      // 非表示スライドは出力に無いので、番号もサーバの「いまのページ」も動かさない
-  if (location.hash !== `#${p.no}`) history.replaceState(null, "", `#${p.no}`);
-  const stops = Math.max(1, p.steps.length), stop = Live.at(p.id, stops);
-  if (p.id !== d.page || stop !== d.stop || stops !== d.stops) { Object.assign(d, { page: p.id, stop, stops }); send("page", { page: p.id, stop, stops }); }
+  if (!d || !entry(cur)) return;
+  // 非表示スライドは出力に無いので番号は動かさない。見ていることは、サーバに知らせる
+  if (p && location.hash !== `#${p.no}`) history.replaceState(null, "", `#${p.no}`);
+  const stops = Math.max(1, p?.steps.length || 0), stop = p ? Live.at(p.id, stops) : 0;
+  const now = `${d.key} ${cur} ${stop} ${stops}`;
+  if (now === told) return;
+  told = now;
+  const page = `${d.key} ${cur}`, turned = page !== viewed;      // 開いたときと、ページを切り替えたとき
+  viewed = page;
+  if (p) Object.assign(d, { page: p.id, stop, stops });
+  send("page", { page: cur, stop, stops, ...(turned && { viewed: true }) });
 }
 
 /** いま読んでいる位置のページ。判定の線は、上の端（先頭）から下の端（末尾）へ、送った割合で動く（最初と最後のページも選べる）。 */

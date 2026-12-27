@@ -8,13 +8,14 @@ import os
 import queue
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 from . import make as M
 from . import say as S
 from . import shelf
-from .engine import Engine, EngineFailed, deckio, edit, newest, out_of, painter, places, report, sources, stamp, tastes
+from .engine import Engine, EngineFailed, deckio, edit, newest, oscompat, out_of, painter, places, report, sources, stamp, tastes
 from .writer import Writer, WriterFailed
 
 WAITING = 5                       # 順番待ちの上限
@@ -216,10 +217,15 @@ class Desk:
     def _open(self, root: Path) -> None:
         self.root, self.page, self.seen, self.stops = root, "", (), (0, 1)
 
-    def look(self, page: str, stop: int = 0, stops: int = 1) -> None:
+    def look(self, page: str, stop: int = 0, stops: int = 1, viewed: bool = False) -> None:
         if self.root is None:
             raise deckio.DeckError("資料を開いていない")
-        to = (deckio.pick(deckio.load(self.root), page).id, (stop, stops))
+        seen = deckio.pick_any(deckio.load(self.root), page)
+        if viewed:                                            # 人がページを切り替えた（開いた）ときだけ。動きの位置では書かない
+            _viewed(self.root, seen.id)
+        if not seen.no:                                       # 非表示スライドは出力に無いので、「いまのページ」は動かさない
+            return
+        to = (seen.id, (stop, stops))
         if to != (self.page, self.stops):
             self.page, self.stops = to
             self.bump()
@@ -468,6 +474,19 @@ class Desk:
         self.halt.set()
         self.stop.set()
         self.bump()
+
+
+def _viewed(root: Path, page: str) -> None:
+    """人が画面で見ているページを、会話が読めるように残す（.slide/view.json。描き直し・更新日・直しの履歴には数えない）。"""
+    f = places.work(root) / "view.json"
+    tmp = f.with_name(f"view.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        f.parent.mkdir(exist_ok=True)
+        tmp.write_text(json.dumps({"page": page, "at": datetime.now().astimezone().isoformat(timespec="seconds")}) + "\n", encoding="utf-8", newline="\n")
+        oscompat.replace(tmp, f)
+    except OSError:                                           # 書けなくても、画面は使える（Windows は、読まれている最中だと置き換えられない）
+        with contextlib.suppress(OSError):
+            tmp.unlink()
 
 
 def _kind(deck: object, pages: list) -> str:

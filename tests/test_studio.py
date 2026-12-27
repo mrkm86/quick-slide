@@ -11,11 +11,13 @@ import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
@@ -453,6 +455,27 @@ class CardTests(StudioCase):
         self.assertEqual([kind("slideshow"), kind(None, hidden=(0, 1, 2))], ["", ""])
         f.write_text("{", encoding="utf-8", newline="\n")
         self.assertEqual(self.rows()[self.key]["kind"], "")
+
+    def test_viewed_page_is_left_for_the_conversation(self) -> None:
+        """画面で見ているページは .slide/view.json に残る。更新日も直しの履歴も動かさない。非表示スライドも残す。"""
+        f, say = self.root / ".slide" / "view.json", lambda page, **more: self.hit(self.url, "POST", "/api/page", {"page": page, "viewed": True, **more}, X_Deck=quote(self.key, safe=""))[0]
+        edit.apply(self.root, {"do": "page-set", "page": "plan", "key": "hidden", "value": True})
+        was = (self.rows()[self.key]["updated"], edit.history(self.root))
+        for page in ("end", "plan"):
+            self.assertEqual(say(page), 200)
+            got = json.loads(f.read_text(encoding="utf-8"))
+            self.assertEqual((sorted(got), got["page"]), (["at", "page"], page))
+            self.assertLess(abs((datetime.now().astimezone() - datetime.fromisoformat(got["at"])).total_seconds()), 60)
+        self.assertEqual((self.rows()[self.key]["updated"], edit.history(self.root)), was)
+        self.assertEqual(say("nothing"), 400)
+        self.assertEqual(json.loads(f.read_text(encoding="utf-8"))["page"], "plan")
+        was = f.read_bytes()
+        self.assertEqual(say("end", viewed=False, stop=1, stops=2), 200)          # 動きの位置だけの知らせでは、書かない
+        self.assertEqual(f.read_bytes(), was)
+        shutil.rmtree(f.parent)
+        f.parent.write_bytes(b"x")                                                # 書けなくても、画面は使える
+        self.assertEqual(say("cover"), 200)
+        self.assertEqual(json.loads(self.hit(self.url, "GET", "/api/state?deck=" + quote(self.key, safe=""))[2])["deck"]["page"], "cover")
 
     def test_marks_stay_inside_the_deck(self) -> None:
         was = self.rows()[self.key]["updated"]
