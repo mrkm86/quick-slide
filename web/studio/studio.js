@@ -482,7 +482,7 @@ function draw() {
   const s = state, d = s.deck, empty = !d || !d.pages.length;
   line();
   $("title").textContent = d ? d.title : KEY || (ALL ? "すべての資料" : "");
-  document.title = `${$("title").textContent || "Quick Slide"} — スライドの画面`;
+  document.title = d ? `${d.title} - Quick Slide` : "Quick Slide";
   document.querySelector("header").hidden = !KEY && !ALL;                      // トップは、挿絵の欄が顔
   $("room").classList.toggle("empty", empty);
   $("view").hidden = empty;
@@ -539,6 +539,7 @@ function missing(text) {
   for (const id of ["view", "home", "hero"]) $(id).hidden = true;
   $("back").hidden = false;
   $("title").textContent = "資料が無い";
+  document.title = "Quick Slide";
   $("say").replaceChildren();
 }
 

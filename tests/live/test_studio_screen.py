@@ -409,9 +409,11 @@ class StudioScreenTest(StudioCase):
         make(self.work, "other")
         page, by = self.screen(self.desk([]), "")
         page.until("state.decks.length === 2 && document.querySelectorAll('#decks a').length === 2", what="2 冊が並ぶ")
+        self.assertEqual(page.eval("document.title"), "Quick Slide")
         ready = "typeof state === 'object' && !!state && !!state.deck && !!state.deck.url && !state.busy"
         page.eval("document.querySelector('#decks a[href=\"/slides/other\"]').click()")
         page.until(f"location.pathname === '/slides/other' && {ready}", seconds=90, what="資料へ移る")
+        self.assertEqual(page.eval("document.title"), "窓口をひとつに - Quick Slide")
         self.assertEqual(page.eval("document.querySelector('#app-list a').getAttribute('href')"), "/")
         page.eval("history.back()")
         page.until("location.pathname === '/' && document.querySelectorAll('#decks a').length === 2", what="戻るで一覧")
@@ -424,6 +426,7 @@ class StudioScreenTest(StudioCase):
         page.until(f"location.pathname === '/slides/other' && {ready} && state.deck.page === 'plan' && location.hash === '#2'", seconds=90, what="#2 で 2 ページ目")
         page.eval("location.assign('/slides/nothing')")
         page.until("location.pathname === '/slides/nothing' && !document.getElementById('missing').hidden && document.getElementById('missing').textContent.includes('一覧へ戻る')", what="無い名前")
+        self.assertEqual(page.eval("document.title"), "Quick Slide")
         page.raise_if_broken()
 
     def test_top_and_all_decks(self) -> None:
@@ -464,6 +467,7 @@ class StudioScreenTest(StudioCase):
         by.write("資料の題名", "客先 A への提案")
         by.press("変更する")
         page.until(f"{names % '#decks'}[0] === '客先 A への提案'", what="題名")
+        self.assertEqual(page.eval("document.title"), "Quick Slide")
         pick("資料 09", "削除")
         by.press("やめる")
         page.until("!document.getElementById('remove').open")
@@ -494,6 +498,10 @@ class StudioScreenTest(StudioCase):
         pick("資料 07", "複製")
         page.until("location.pathname.startsWith('/slides/2') && typeof state === 'object' && !!state && !!state.deck && !state.busy && state.deck.pages.every((p) => p.checked)", seconds=90, what="複製を開く")
         self.assertEqual(page.eval("document.getElementById('title').textContent"), "資料 07（コピー）")
+        self.assertEqual(page.eval("document.title"), "資料 07（コピー） - Quick Slide")
+        deck = self.work / page.eval("state.deck.key") / "deck.json"           # 題名が変わったら、タブの題名も追いかける
+        deck.write_text(deck.read_text(encoding="utf-8").replace("資料 07（コピー）", "新しい題名"), encoding="utf-8", newline="\n")
+        page.until("document.title === '新しい題名 - Quick Slide'", seconds=90, what="題名を追いかける")
         page.raise_if_broken()
 
     def test_empty_top_says_how(self) -> None:
