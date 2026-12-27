@@ -7,7 +7,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 中身を聞いて、見せ方を選び、作って見せて、言葉で直す。描くのは 3 つの描き方で、資料のフォルダの形も入口も同じ。**1 冊の中で、ページごとに混ぜてよい。**
 
-> **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）
+> **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）・[`checks.md` の「検査の後」](../../core/references/checks.md#検査の後)（自分で直す決まりと、人に言う事・言わない事）
 > **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／動きで分からせるページ → [`motion.md`](../motion-slide/references/motion.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
 > **別の用事**: 導入と更新・Windows と Codex での注意・無くなった前の画面のこと → [`references/setup.md`](references/setup.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
@@ -65,10 +65,10 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 2. **筋を決める。** ページごとに「主張の 1 文」と「何で見せるか」を決めて `deck.json` に並べる。**数字・固有の名前・主張は、素材と会話にあるものだけ。** 足りなければ、数字の無い見せ方にする
    - 人に配る大事な資料なら、この並びを短く見せて一度確かめる。急ぎや自分用なら、そのまま進む
 3. **ページを書く。** [`authoring.md`](../html-slide/references/authoring.md) に沿って `pages/*.html` を 1 枚ずつ。同じ組み方を続けない
-4. **`build <フォルダ> --here --progress --format png,thumbs --no-fill`** → `NG:` を全部直す → もう一度。直したあとは `--changed` を付けると速い
+4. **`build <フォルダ> --here --progress --format png,thumbs --no-fill`** → 誤り（`NG:`）と警告を自分で直す → もう一度。直したあとは `--changed` を付けると速い
 5. **画像を自分の目で見る**（`out/thumbs.png` と `out/slides/`）。主役が弱い・片側が空いている・図の長さが数字と合わない、は検査に出ない
 6. 絵のページがあれば `fill <フォルダ> --here`（枠を使う。Codex のログインが要る）。描けたら **`build <フォルダ> --here --changed --no-fill`** で資料に入れ直し、絵の中の文字が一字一句合っているかを見る
-7. **見せる。** `build <フォルダ> --here --no-fill --format pdf,png,thumbs` で渡す形までそろえ（`rc=0` か、絵が仮の面なら 1）、`out/deck.html` と `out/deck.pdf` の場所を伝え、「何を・何ページで・どんな調子で作ったか」を 2 文で言う
+7. **見せる。** `build <フォルダ> --here --no-fill --format pdf,png,thumbs` で渡す形までそろえ（`rc=0` か、絵が仮の面なら 1）、`out/deck.html` と `out/deck.pdf` の場所を伝え、「何を・何ページで・どんな調子で作ったか」を 2 文で言う。検査の話はしない。決めてほしい事があれば、問いを 1 つ添える（どちらも「検査の後」のとおり）
 
 - `--here` は、書き込みを資料のフォルダの中だけにする（`out/` と `.slide/`）。付け忘れると、出力も描いた絵も別の場所に行くので、**この資料では最後まで付ける**
 - **Codex の中では、`fill` は絵を描かずに注文を書く**（`.slide/orders/`）。あなたの絵を描く道具で描き、注文にある場所へ置いて `build` し直す（[`images.md`](../../core/references/images.md) の「描く手を選ぶ」）
@@ -90,11 +90,11 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
    | この絵を夜に | `revise <フォルダ> --here --page 1 --note "夜にする"` |
    | 元に戻して | `undo <フォルダ>`（直したあとに手で書き換えた所があれば断られる。伝えて、よければ `--force`） |
 
-3. `build <フォルダ> --here --changed --no-fill --progress` で描き、`NG:` があれば直す（`--no-fill` を付けないと、まだ描いていない絵を全部描きにいく。絵を頼まれたときだけ `fill` する）。前に出した PDF・PPTX は古くなるので消える。渡す前に `--format pdf,pptx` で出し直す
+3. `build <フォルダ> --here --changed --no-fill --progress` で描き、誤りと警告を「検査の後」のとおりに直す（`--no-fill` を付けないと、まだ描いていない絵を全部描きにいく。絵を頼まれたときだけ `fill` する）。前に出した PDF・PPTX は古くなるので消える。渡す前に `--format pdf,pptx` で出し直す
 4. 「3 ページ目の見出しを短くした」のように 1 行で言う
 
-- 1 つに決まらないときは、番号つきで最大 3 つの案を出す（「1. 落ち着いた言い切り／2. 問いかけ／3. 数字を前に」）
-- 頼まれていないページ・層は変えない。気づいたことは、直さずに 1 行で伝える
+- 1 つに決まらないときも、いちばん合う形で先に直し、代わりの案を 2 つまで添えて問う（「落ち着いた言い切りにしました。問いかけや、数字を前に出す形もあります。どれがよいですか？」）。案を出してと頼まれたら、番号つきで最大 3 つ出す
+- 頼まれていないページ・層は変えない（前から残っている誤りだけは、黙って直す）
 
 画面で見ながら直したいと言われたら [`references/screen.md`](references/screen.md)（`screen <作業フォルダ>`）。
 
@@ -107,7 +107,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 ## 5. 渡す
 
-`build <フォルダ> --here --no-fill --format pdf,png,thumbs`（PPTX が要るなら `pptx` も。ページの画像を貼った形で、文字は直せない）。`rc=0` を確かめてから「できた」と言う（`rc=1` で `NG:` が無く、残りがまだ描いていない絵だけのときは、「絵のほかはできた」と、残っている枚数を添えて言う）。
+`build <フォルダ> --here --no-fill --format pdf,png,thumbs`（PPTX が要るなら `pptx` も。ページの画像を貼った形で、文字は直せない）。`rc=0` を確かめてから「できた」と言う（問いを添えて渡すときの残りは「検査の後」の 4・5。`rc=1` で `NG:` が無く、残りがまだ描いていない絵だけのときは、「絵のほかはできた」と、残っている枚数を添えて言う）。
 
 - `out/deck.html` は 1 枚で開ける（←→ で送る。`?check` で検査を重ねる）。動きのあるページは HTML で見せる。PDF は出し切った形になる
 - 動画は `build <フォルダ> --here --no-fill --format mp4`（`out/deck.mp4`。順に出るページのある資料だけ・`ffmpeg` が要る）

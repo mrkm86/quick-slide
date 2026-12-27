@@ -7,7 +7,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 
 **構図は任せる。縛るのは、描く文字と主役。** 1 ページに言うことは 1 つ、文字は少なく、場面は 1 つ。
 
-> **着手前に読む**: [`core/FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘のうち「共通」と付いたもの。絵のページにも当てはまる）・[`FEEDBACK.md`](FEEDBACK.md)（絵のページだけの指摘）
+> **着手前に読む**: [`core/FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘のうち「共通」と付いたもの。絵のページにも当てはまる）・[`FEEDBACK.md`](FEEDBACK.md)（絵のページだけの指摘）・[`checks.md` の「検査の後」](../../core/references/checks.md#検査の後)（自分で直す決まりと、人に言う事・言わない事）
 > **要るときに読む**: [`script.md`](references/script.md)（台本の JSON で作る前からの口）・[`intake.md`](references/intake.md)（型ごとのキー）・[`codex.md`](references/codex.md)（認証・並列・枠）・[`tastes.md`](../../core/references/tastes.md)（ブランドとテイスト）・[`deploy.md`](references/deploy.md)
 > **出荷検品**: 芯の [`INSPECTION.md`](../../core/INSPECTION.md) の共通の章と、[`INSPECTION.md`](INSPECTION.md)（絵のページの章）。設計の理由は [`docs/adr/`](docs/adr/) と [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash skills/image-slide/tests/run.sh`・`bash core/tests/run.sh modes`（リポの根で）
 

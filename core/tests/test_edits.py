@@ -314,7 +314,7 @@ def t_changed_only():
     """`build --page`・`--changed` は、頼んだページと変わったページだけを描き、ほかは前の回の画像・検査を使う。テイストを替えたら全部描く。進みは 1 行の文"""
     root, out = deck(THREE), tmp()
     _, _, err = cli("build", root, "--out", out, "--progress", ok=0)
-    check("進み: 3 ページ中 2 ページ目を確かめている" in err and "進み: PDF を書き出している" in err and "進み: できた。誤り 0 件・警告 0 件" in err, err)
+    check("進み: 3 ページ中 2 ページ目を確かめている" in err and "進み: PDF を書き出している" in err and "進み: できた。" in err and "進み: できた。誤り" not in err, err)
     pic = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in (out / "slides").glob("*.png")}
     cli("edit", root, "--page", 2, "--to", "待ち時間が減る", ok=0)
     said, err = cli("build", root, "--out", out, "--changed", "--progress", ok=0)[1:]
