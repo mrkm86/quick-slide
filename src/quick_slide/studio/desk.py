@@ -15,7 +15,7 @@ from urllib.parse import quote
 from . import make as M
 from . import say as S
 from . import shelf
-from .engine import Engine, EngineFailed, building, deckio, edit, newest, oscompat, out_of, painter, places, report, sources, stamp, tastes
+from .engine import Engine, EngineFailed, building, deckio, edit, memos, newest, oscompat, out_of, painter, places, report, sources, stamp, tastes
 from .writer import Writer, WriterFailed
 
 WAITING = 5                       # 順番待ちの上限
@@ -163,7 +163,8 @@ class Desk:
             self.page = pages[0]["id"]
         ideas = self._ideas()
         seen = {p["id"]: p for p in pages}
-        order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
+        noted = memos.live(deck)
+        order = [{"id": p.id, "title": p.title, "hidden": not p.no, "memos": [{"id": m["id"], "text": m["text"]} for m in noted if m["page"] == p.id], "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
                  for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
         return {**base, "drawing": self._drawing(root), "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
                 "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
@@ -171,6 +172,18 @@ class Desk:
                 "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
                 "video": any(p["mode"] == "motion" for p in pages),          # 動画は、動きのページがある資料だけ
                 "ideas": {"asked": ideas["asked"], "chosen": ideas["chosen"], "options": [{"no": i, "title": o["title"]} for i, o in enumerate(ideas["options"], 1)]} if ideas else None}
+
+    # --- メモ ---
+
+    def memo(self, a: dict) -> None:
+        """ページのメモを付ける・消す。資料は描き直さないので、順番待ちに入れない（作業中でも付けられる）。"""
+        if self.root is None:
+            raise deckio.DeckError("資料を開いていない")
+        if "done" in a:
+            memos.done(self.root, [str(a["done"])])
+        else:
+            memos.add(self.root, str(a["page"]), str(a["text"]))
+        self.bump()
 
     # --- 案 ---
 
@@ -447,7 +460,7 @@ class Desk:
 
     def _watch(self) -> None:
         """開いている資料が外で変わったら、描き直しを頼む。ほかの人（会話のエージェント）が自分で描いていれば、画面だけを新しくする。"""
-        shown, names = 0, ()
+        shown, names, memo = 0, (), 0
         while not self.halt.wait(POLL):
             try:
                 root = self.root
@@ -455,6 +468,9 @@ class Desk:
                              not (out_of(d) / "slides" / "slide-01.png").is_file() and building(d)) for d in self.decks())
                 if now != names:
                     names = now
+                    self.bump()
+                if root is not None and memos.stamp(root) != memo:       # 会話の側が消した・付けた
+                    memo = memos.stamp(root)
                     self.bump()
                 if root is None or self.busy or not self.jobs.empty():
                     continue

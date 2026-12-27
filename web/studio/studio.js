@@ -113,9 +113,10 @@ function pagesList() {
   let no = 0;
   $("pages").replaceChildren(el("ol", {}, ...d.order.map((x) => {
     const n = x.hidden ? 0 : ++no;
+    const memo = x.memos.length, label = (x.hidden ? `非表示スライド: ${x.title}` : `${n} ページ目を開く: ${x.title}`) + (memo ? `（メモ ${memo} 件）` : "");
     return el("li", { "data-id": x.id, class: x.hidden ? "off" : "" },
-      el("button", { type: "button", class: "thumb", "aria-label": x.hidden ? `非表示スライド: ${x.title}` : `${n} ページ目を開く: ${x.title}`, "aria-current": x.id === cur ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Shift+F10", "aria-describedby": "how", onclick: () => { choose(x.id); showList(false); } },
-        el("span", { class: "no" }, n ? String(n) : ""), thumb(x)));
+      el("button", { type: "button", class: "thumb", "aria-label": label, "aria-current": x.id === cur ? "page" : null, "aria-keyshortcuts": "ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Shift+F10", "aria-describedby": "how", onclick: () => { choose(x.id); showList(false); } },
+        el("span", { class: "no" }, n ? String(n) : ""), thumb(x), memo ? el("span", { class: "memos-n" }, `メモ ${memo}`) : null));
   })));
   if (held) focusPage(held);
 }
@@ -137,8 +138,8 @@ function sheet(id) {
   const img = el("img", { loading: "lazy", draggable: "false" }), blank = blankOf(false), marks = el("div", { class: "marks", "aria-hidden": "true" });
   const tag = el("span", { class: "tag" }, "非表示スライド");
   const more = el("button", { type: "button", class: "more", "aria-haspopup": "menu", onclick: () => openPageMenu(more, ...below(more), true) }, "⋮");
-  const row = Live.row(id);
-  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), row.box), img, blank, marks, tag, more, row };
+  const row = Live.row(id), memo = memoBox(id);
+  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), row.box, memo.box), img, blank, marks, tag, more, row, memo };
   sheets.set(id, x);
   return x;
 }
@@ -161,6 +162,7 @@ function fill(x, item, no) {
   x.li.classList.toggle("off", item.hidden);
   x.tag.hidden = !item.hidden;
   Live.fill(x, item.id, p, no);
+  x.memo.show(item.memos);
   const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (!steps.length || f.at === stop)) : [];
   x.marks.replaceChildren(...rows.map((f) => {
     const m = el("i", { class: f.level }), [left, top, w, h] = f.rect;
@@ -256,6 +258,52 @@ addEventListener("scroll", () => {
   waiting = true;
   requestAnimationFrame(() => { waiting = false; locate(); });
 }, { passive: true });
+
+// ページのメモ。画面は集めるだけで、直すのは会話
+/** 中央の 1 枚の下に置く、付けたメモと入力欄。入力欄は使い回すので、状態が届いても書きかけは消えない。 */
+function memoBox(id) {
+  const list = el("ul"), input = el("input", { maxlength: "500", placeholder: "直したいことを短く" }), ok = el("button", { type: "submit" }, "付ける");
+  const close = () => { form.hidden = true; input.value = ""; };
+  const form = el("form", { hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    if (!input.value.trim() || ok.disabled) return;
+    ok.disabled = true;                                   // 2 回押しても、1 件
+    if (await send("memo", { page: id, text: input.value })) close();
+    ok.disabled = false;
+  } }, input, ok, el("button", { type: "button", onclick: close }, "やめる"));
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) { if (e.key === "Enter") e.preventDefault(); return; }      // 変換の確定では送らない
+    if (e.key === "Escape") { e.stopPropagation(); close(); }
+  });
+  let was = "[]";
+  const show = (memos) => {
+    const item = entry(id), name = item.hidden ? `非表示スライド「${item.title}」` : `${visible(id)?.no} ページ目`;
+    input.setAttribute("aria-label", `${name}へのメモ`);
+    const now = JSON.stringify(memos);
+    if (now === was) return;
+    was = now;
+    list.replaceChildren(...memos.map((m) => el("li", {}, el("span", {}, m.text), el("button", { type: "button", "aria-label": `メモ「${m.text}」を消す`, onclick: () => send("memo", { done: m.id }) }, "消す"))));
+  };
+  return { box: el("div", { class: "memo" }, list, form), form, input, show };
+}
+
+/** そのページの下に、入力欄を出す。 */
+function openMemo(id) {
+  for (const [other, x] of sheets) if (other !== id && !x.memo.input.value) x.memo.form.hidden = true;
+  const m = sheets.get(id)?.memo;
+  if (!m) return;
+  m.form.hidden = false;
+  m.input.focus({ preventScroll: true });
+  m.form.scrollIntoView({ block: "nearest" });
+}
+$("memo-add").onclick = () => openMemo(cur);
+$("page-memo").onclick = () => {
+  const id = marked, away = id !== cur;
+  closePageMenu(false);
+  showList(false);
+  if (away) choose(id);
+  openMemo(id);
+};
 
 const hide = (x, value) => send("op", { op: { do: "page-set", page: x.id, key: "hidden", value }, label: `「${x.title}」を${value ? "非表示スライドに設定" : "表示"}` });
 
@@ -529,11 +577,14 @@ function draw() {
   else if (failed.startsWith("資料が読めない")) failed = "";
   line();
   $("bar").hidden = !KEY;
-  if (empty) { wanted = null; got(); return; }
+  if (empty) { $("memo-next").hidden = true; wanted = null; got(); return; }
   const first = !cur;
   if (!entry(cur)) cur = (asked && d.pages[Math.min(asked, d.pages.length) - 1]?.id) || d.page;
   asked = 0;
   render();
+  const memos = d.order.reduce((n, x) => n + x.memos.length, 0);
+  $("memo-next").hidden = !memos;
+  part("memos", memos, (n) => { $("memo-next").textContent = `メモ ${n} 件。会話で「メモを直して」と言う`; });
   if (first) choose(cur); else follow();
   part("fill", d.empty, (x) => { $("fill").hidden = !x.length; $("fill").textContent = `描いていない絵を描く（${x.join("・")} ページ目）`; });
   drawer();

@@ -39,6 +39,7 @@
   <span id="got"></span>
   <button id="stop" type="button" aria-label="止める" title="止める" hidden><span aria-hidden="true">■</span></button>
 </div>
+<p id="memo-next" hidden></p>
 </div>
 <div id="showing" hidden><button id="leave" type="button">スライドショーを終える</button></div>
 
@@ -80,6 +81,7 @@
     <section id="view" aria-label="スライド" hidden>
       <ol id="deck-pages"></ol>
       <p id="where"></p>
+      <button id="memo-add" type="button" aria-label="このページにメモを付ける">＋ メモ</button>
     </section>
 
   </main>
@@ -89,6 +91,7 @@
   <button id="copy" type="button" role="menuitem" tabindex="-1">画像をコピー</button>
   <button id="save" type="button" role="menuitem" tabindex="-1">画像を保存</button>
   <button id="page-hide" type="button" role="menuitem" tabindex="-1"></button>
+  <button id="page-memo" type="button" role="menuitem" tabindex="-1">メモを付ける</button>
 </div>
 <dialog id="drawer" aria-labelledby="drawer-h">
   <div>

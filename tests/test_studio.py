@@ -33,7 +33,7 @@ from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import out_of
 from slidecore import cli
-from quick_slide.studio.engine import EngineFailed, deckio, edit
+from quick_slide.studio.engine import EngineFailed, deckio, edit, sources
 from quick_slide.studio.server import Access, serve
 from quick_slide.studio.writer import Writer, WriterFailed
 
@@ -568,6 +568,59 @@ class CardTests(StudioCase):
             with self.assertRaises(deckio.DeckError):
                 shelf.apply(d.work, self.root, do, None)
         self.assertTrue(self.root.is_dir())
+
+
+class MemoTests(StudioCase):
+    """ページのメモ。画面が集め、会話が消す。資料そのものには響かない。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = make(self.work)
+        self.d = self.desk()
+        self.url = self.serve(self.d)
+
+    def post(self, **body) -> int:
+        return self.hit(self.url, "POST", "/api/memo", body)[0]
+
+    def rows(self) -> dict[str, list[str]]:
+        return {x["id"]: [m["text"] for m in x["memos"]] for x in self.d.state()["deck"]["order"]}
+
+    def cli(self, *args: str) -> str:
+        script = Path(__file__).resolve().parents[1] / "skills" / "quick-slide" / "scripts" / "slide.py"
+        got = subprocess.run([sys.executable, str(script), "memo", str(self.root), *args], capture_output=True, encoding="utf-8")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        return got.stdout
+
+    def test_memo_does_not_touch_the_deck(self) -> None:
+        edit.apply(self.root, {"do": "page-set", "page": "end", "key": "hidden", "value": True})
+        self.idle(self.d)
+        was = (files(self.root), edit.history(self.root), sources(self.root))
+        self.assertEqual([self.post(page="plan", text=" 見出しを\n短く "), self.post(page="end", text="非表示にも付く")], [200, 200])
+        self.assertEqual(self.rows(), {"cover": [], "plan": ["見出しを 短く"], "end": ["非表示にも付く"]})
+        self.assertEqual((files(self.root), edit.history(self.root), sources(self.root)), was)
+        self.assertEqual([self.post(page="plan", text="  "), self.post(page="nothing", text="x"), self.post(page="plan", text="長" * 501), self.post(done="nothing")], [400] * 4)
+        first = self.d.state()["deck"]["order"][1]["memos"][0]["id"]
+        self.assertEqual(self.post(done=first), 200)
+        self.assertEqual(self.rows()["plan"], [])
+
+    def test_conversation_side_and_the_screen_follows(self) -> None:
+        self.assertIn("メモを付けた", self.cli("--page", "2", "--add", "手順の 2 つ目を変える"))
+        listed = self.cli()
+        self.assertIn("2 ページ目 plan", listed)
+        self.assertIn("メモ 1 件", listed)
+        v = self.d.state()["v"]
+        self.cli("--done", listed.split("\t")[0])
+        self.assertGreater(self.d.wait(v, 10)["v"], v)                 # 会話が消したことに、画面が自分で気づく
+        self.assertEqual(self.rows()["plan"], [])
+        self.assertFalse((self.root / ".slide" / "memos.json").exists())
+
+    def test_removed_page_hides_its_memo_until_undo(self) -> None:
+        self.post(page="plan", text="ここ")
+        edit.apply(self.root, {"do": "remove", "page": "plan"})
+        self.assertEqual(sum(map(len, self.rows().values())), 0)
+        self.assertIn("メモ 0 件", self.cli())
+        edit.undo(self.root)
+        self.assertEqual(self.rows()["plan"], ["ここ"])
 
 
 class ReadingTests(StudioCase):

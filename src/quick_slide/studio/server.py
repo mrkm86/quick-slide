@@ -230,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
             return desk.open(str(a["deck"]))
         if path == "/api/page":
             return desk.look(str(a["page"]), int(a.get("stop") or 0), max(1, int(a.get("stops") or 1)), a.get("viewed") is True)
+        if path == "/api/memo":
+            return desk.memo(a)
         if path == "/api/op":
             if not isinstance(a["op"], dict) or a["op"].get("do") not in ("words", "set", "mode", "move", "remove", "page-set"):
                 raise ValueError

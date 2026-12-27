@@ -397,6 +397,27 @@ def cmd_layers(a) -> int:
     return 0
 
 
+def cmd_memo(a) -> int:
+    from . import memos
+    if a.add is not None:
+        if not a.page:
+            raise D.DeckError("どのページかを --page で渡す")
+        m = memos.add(a.deck, a.page, a.add)
+        print(f"メモを付けた: {m['id']}")
+    elif a.done:
+        memos.done(a.deck, a.done)
+        print(f"メモを {len(a.done)} 件消した")
+    else:
+        deck = D.load(a.deck)
+        rows = memos.live(deck)
+        pages = {p.id: p for p in (*deck.pages, *deck.hidden)}
+        for m in sorted(rows, key=lambda m: pages[m["page"]].at):
+            p = pages[m["page"]]
+            print(f"{m['id']}\t{f'{p.no} ページ目' if p.no else '非表示'} {p.id}（{p.title}）\t{m['text']}")
+        print(f"メモ {len(rows)} 件")
+    return 0
+
+
 def ops_of(a) -> list[dict]:
     """edit の引数 → 直しの並び。"""
     if a.op:
@@ -601,6 +622,13 @@ def parser() -> argparse.ArgumentParser:
     off.add_argument("--show", action="store_true", help="隠したページを出す（id で指す）")
     p.add_argument("--op", help="直しの JSON（1 つか並び。- なら stdin。core/slidecore/edit.py の先頭に一覧）")
     p.set_defaults(func=cmd_edit)
+    p = sub.add_parser("memo", help="ページに付けたメモを見る・付ける・消す")
+    p.add_argument("deck")
+    p.add_argument("--page", help="--add の先のページ（id か番号）")
+    what = p.add_mutually_exclusive_group()
+    what.add_argument("--add", help="メモを付ける")
+    what.add_argument("--done", action="append", metavar="ID", help="直したメモを消す（何度でも）")
+    p.set_defaults(func=cmd_memo)
     p = sub.add_parser("undo", help="いちばん新しい直しを 1 つ戻す")
     p.add_argument("deck")
     p.add_argument("--force", action="store_true", help="直したあとに別の手で書き換えた分ごと戻す")

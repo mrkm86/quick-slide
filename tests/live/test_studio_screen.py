@@ -251,6 +251,34 @@ class StudioScreenTest(StudioCase):
             page.eval(f"choose({json.dumps(want)})")
             recorded(want)
 
+    def test_memo_on_the_page(self) -> None:
+        """⋮ と右下のボタンでメモを付け、件数と次の一手が出て、消せる。書きかけは、状態が届いても消えない。"""
+        root = make(self.work)
+        desk = self.desk([])
+        page, by = self.screen(desk)
+        page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
+        next_step = "document.getElementById('memo-next').hidden ? '' : document.getElementById('memo-next').textContent"
+
+        by.press("このページにメモを付ける")
+        by.write("1 ページ目へのメモ", "題を短く")
+        desk.tell("別の知らせ")                                       # 状態が届いても、書きかけは残る
+        page.until("state.say === '別の知らせ'", what="状態が届く")
+        self.assertEqual(page.eval("sheets.get('cover').memo.input.value"), "題を短く")
+        self.key(page, " ")                                           # 入力欄の Space は、動きの操作に取られない
+        by.press("付ける")
+        page.until(f"({next_step}) === 'メモ 1 件。会話で「メモを直して」と言う'", what="次の一手")
+        by.press("2 ページ目の操作")
+        by.choose("メモを付ける")
+        by.write("2 ページ目へのメモ", "手順を 2 つに")
+        by.press("付ける")
+        page.until(f"({next_step}).startsWith('メモ 2 件')", what="2 件")
+        by.find("button", "2 ページ目を開く: 受付の手順は 3 つに減らせる（メモ 1 件）")
+        by.press("メモ「手順を 2 つに」を消す")
+        page.until(f"({next_step}).startsWith('メモ 1 件')", what="消える")
+        (root / ".slide" / "memos.json").unlink()                     # 会話の側が消した
+        page.until(f"({next_step}) === '' && !document.querySelector('.memo li')", what="画面が気づく")
+        page.raise_if_broken()
+
     def test_page_menu_on_the_thumbnail(self) -> None:
         """小さな絵の右クリックと Shift+F10 で、そのページの非表示を切り替える。見ているページは選び直さない。"""
         make(self.work)
