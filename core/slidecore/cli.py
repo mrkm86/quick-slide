@@ -309,7 +309,7 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
             "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "of": {**{n: rec for n, rec in keep.items() if rec}, **{n: {"of": of, "mark": list(PA._mark(out / n))} for n in ("deck.pdf", "deck.pptx", "deck.mp4") if n in made.values()}}, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
-    PR.say(f"できた。誤り {rep['errors']} 件・警告 {rep['warnings']} 件")
+    PR.say("できた。")   # 進みの文は人に伝わる。件数は下の行（作り手が読む）にだけ出す
     if only is not None:
         print("描いたページ: " + ("・".join(str(i + 1) for i in only) or "なし（変わっていない）"))
     print(f"{'review' if review else 'build'}: 誤り {rep['errors']} 件・警告 {rep['warnings']} 件（{len(deck.pages)} ページ・テイスト {taste.name}・{info['seconds']} 秒）")
