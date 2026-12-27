@@ -23,7 +23,7 @@ def repair(root: Path, ask, build, tell, rep: dict, only: set[str] | None = None
     bad = [p for p in rep["pages"] if errors(p) and deck.pages[p["no"] - 1].mode != "image" and (only is None or p["id"] in only)]
     if not bad:
         return rep, False
-    tell("検査で見つかった誤りを直している: " + "・".join(f"{p['no']} ページ目" for p in bad))
+    tell("仕上がりを直している: " + "・".join(f"{p['no']} ページ目" for p in bad))
 
     def one(p: dict) -> dict | None:
         page = deck.pages[p["no"] - 1]
