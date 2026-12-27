@@ -51,6 +51,21 @@ def stamps(deck, taste, job: dict, out: Path | None = None) -> dict:
     return {"deck": _sum(whole), "pages": pages}
 
 
+def origin(deck, taste, job: dict, out: Path | None = None) -> tuple[str, int]:
+    """PDF・PPTX・動画を「何から作ったか」の印と、そのもとがいちばん新しく替わった時刻（ns）。
+
+    `stamps` と違って、資料の中身だけを見る。芯や字体の置き場・日時は入れない（画面の常駐と会話の側が、別の写しの芯を
+    使っていても、同じ中身なら同じ印になる）。
+    """
+    material = _material(deck.root, out)
+    pics = [(k, *_mark(Path(v))) for k, v in sorted(job["gen"].items())]
+    sources = [deck.root / "deck.json", *(p.file for p in deck.pages if p.file)]
+    newest = max([p.stat().st_mtime_ns for p in sources if p.is_file()] + [m[-1] for m in (*material, *pics)], default=0)
+    brand = taste.brand
+    return _sum([deck.raw, [(p.id, p.title, p.html, p.talks) for p in deck.pages], material, pics,
+                 taste.name, taste.colors, [brand.primary, brand.accent, brand.font]]), newest
+
+
 def plan(out: Path, now: dict, wanted: list[int]) -> tuple[list[int] | None, dict, dict]:
     """(描くページの番目, 前の検査, 前の deck-info)。全部描くなら (None, {}, {})。wanted（変わっていなくても描く）に、変わったページを足す。"""
     try:
