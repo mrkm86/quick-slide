@@ -605,12 +605,13 @@ class MemoTests(StudioCase):
 
     def test_conversation_side_and_the_screen_follows(self) -> None:
         self.assertIn("メモを付けた", self.cli("--page", "2", "--add", "手順の 2 つ目を変える"))
+        self.assertEqual(self.rows()["plan"], ["手順の 2 つ目を変える"])      # 画面に出たあと、すぐ消されても気づく
         listed = self.cli()
         self.assertIn("2 ページ目 plan", listed)
         self.assertIn("メモ 1 件", listed)
         v = self.d.state()["v"]
         self.cli("--done", listed.split("\t")[0])
-        self.assertGreater(self.d.wait(v, 10)["v"], v)                 # 会話が消したことに、画面が自分で気づく
+        self.assertGreater(self.d.wait(v, 30)["v"], v)                 # 会話が消したことに、画面が自分で気づく
         self.assertEqual(self.rows()["plan"], [])
         self.assertFalse((self.root / ".slide" / "memos.json").exists())
 

@@ -41,6 +41,7 @@ class Desk:
         self.v, self.line, self.busy, self.told = 1, "", "", []
         self.root: Path | None = None
         self.page = ""
+        self.memo_seen = 0
         self.todo = 0                                      # 受けて、まだ終わっていない頼みごとの数
         self.taken = self.done = 0                         # 順番待ちに入れた数と、終えた数。画面が、自分の頼みがもう映ったかを知る
         self.stops = (0, 1)
@@ -163,6 +164,7 @@ class Desk:
             self.page = pages[0]["id"]
         ideas = self._ideas()
         seen = {p["id"]: p for p in pages}
+        self._memo_moved(root)                               # 画面に出した分を覚える（見張りが見る前に消えても、気づける）
         noted = memos.live(deck)
         order = [{"id": p.id, "title": p.title, "hidden": not p.no, "memos": [{"id": m["id"], "text": m["text"]} for m in noted if m["page"] == p.id], "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
                  for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
@@ -174,6 +176,13 @@ class Desk:
                 "ideas": {"asked": ideas["asked"], "chosen": ideas["chosen"], "options": [{"no": i, "title": o["title"]} for i, o in enumerate(ideas["options"], 1)]} if ideas else None}
 
     # --- メモ ---
+
+    def _memo_moved(self, root: Path) -> None:
+        """メモのファイルが、前に見たときと違えば知らせる。"""
+        now = memos.stamp(root)
+        if now != self.memo_seen:
+            self.memo_seen = now
+            self.bump()
 
     def memo(self, a: dict) -> None:
         """ページのメモを付ける・消す。資料は描き直さないので、順番待ちに入れない（作業中でも付けられる）。"""
@@ -460,7 +469,7 @@ class Desk:
 
     def _watch(self) -> None:
         """開いている資料が外で変わったら、描き直しを頼む。ほかの人（会話のエージェント）が自分で描いていれば、画面だけを新しくする。"""
-        shown, names, memo = 0, (), 0
+        shown, names = 0, ()
         while not self.halt.wait(POLL):
             try:
                 root = self.root
@@ -469,9 +478,8 @@ class Desk:
                 if now != names:
                     names = now
                     self.bump()
-                if root is not None and memos.stamp(root) != memo:       # 会話の側が消した・付けた
-                    memo = memos.stamp(root)
-                    self.bump()
+                if root is not None:
+                    self._memo_moved(root)                        # 会話の側が消した・付けた
                 if root is None or self.busy or not self.jobs.empty():
                     continue
                 if not (root / "deck.json").is_file():
