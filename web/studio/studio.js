@@ -122,8 +122,9 @@ function sheet(id) {
   const img = el("img", { loading: "lazy", draggable: "false" }), blank = el("span", { class: "blank" }, "まだ描いていない"), marks = el("div", { class: "marks", "aria-hidden": "true" });
   const tag = el("span", { class: "tag" }, "非表示スライド");
   const more = el("button", { type: "button", class: "more", "aria-haspopup": "menu", onclick: () => openPageMenu(more, ...below(more), true) }, "⋮");
-  const step = el("button", { type: "button", class: "step", onclick: () => { stopAt.set(id, (stopAt.get(id) || 0) + 1); choose(id, false); render(); } });
-  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), step), img, blank, marks, tag, more, step };
+  const step = el("button", { type: "button", onclick: () => { stopAt.set(id, (stopAt.get(id) || 0) + 1); choose(id, false); render(); } });
+  const count = el("small"), stepper = el("div", { class: "step" }, step, count);
+  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), stepper), img, blank, marks, tag, more, step, count, stepper };
   sheets.set(id, x);
   return x;
 }
@@ -139,8 +140,9 @@ function fill(x, item, no) {
   x.more.setAttribute("aria-label", item.hidden ? `非表示スライド「${item.title}」の操作` : `${no} ページ目の操作`);
   x.li.classList.toggle("off", item.hidden);
   x.tag.hidden = !item.hidden;
-  x.step.hidden = !steps.length;
-  x.step.textContent = steps.length ? `${stop < steps.length - 1 ? "次の段を出す" : "最初の段に戻す"}（${stop + 1} / ${steps.length}）` : "";
+  x.stepper.hidden = !steps.length;
+  x.step.textContent = stop < steps.length - 1 ? "次の動きへ" : "最初に戻す";
+  x.count.textContent = `${stop + 1} / ${steps.length}`;
   const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (!steps.length || f.at === stop)) : [];
   x.marks.replaceChildren(...rows.map((f) => {
     const m = el("i", { class: f.level }), [left, top, w, h] = f.rect;

@@ -75,7 +75,7 @@ def t_motion_checks():
                         "passing": '<section><h2>題が決まる</h2><p data-dim="1">一度だけ薄い</p><p data-step="2">次の文</p></section>', "bad": bad}), rc=2)
     page = {p["id"]: p for p in rep["pages"]}
     err = [f for f in page["clash"]["findings"] if f["level"] == "error"]
-    check([f["rule"] for f in err] == ["text-overlap"] and err[0]["detail"].startswith("1 段目で") and err[0]["stop"] == 1, str(err))
+    check([f["rule"] for f in err] == ["text-overlap"] and err[0]["detail"].startswith("1 番目の動きで") and err[0]["stop"] == 1, str(err))
     check(not rules(rep, "swap") and rules(rep, "faded") == ["low-contrast"] and not rules(rep, "passing"), str([rules(rep, k) for k in ("swap", "faded", "passing")]))
     said = " ".join(f["detail"] for f in page["bad"]["findings"] if f["rule"] == "motion")
     for word in ('data-enter="spin"', 'data-step="x"', 'data-from="#none"', "一度も見えない", "消えない", "数字が無い", "data-times が 2 個"):
@@ -139,7 +139,7 @@ def t_motion_review():
     check(seen == [f"slides/steps/slide-01-{k}.png" for k in range(4)] and all((out / x).is_file() for x in seen), str(seen))
     cells = re.findall(r"<li><button.*?</li>", t, re.S)
     # 数は決め打ちしない。線の細い代わりの字体（Windows の游ゴシック）では、9px の字に「コントラスト不足」も付く
-    check(len(cells) == 4 and "最初の画面" in cells[0] and "2 段目（data-step 3）" in cells[2] and "誤り " in cells[2] and "誤り" not in cells[1] + cells[3], str([re.sub("<[^>]+>", " ", c) for c in cells]) + "\n" + re.sub("<[^>]+>", " ", t[-6000:]))
+    check(len(cells) == 4 and "最初の画面" in cells[0] and "2 番目の動き（data-step 3）" in cells[2] and "誤り " in cells[2] and "誤り" not in cells[1] + cells[3], str([re.sub("<[^>]+>", " ", c) for c in cells]) + "\n" + re.sub("<[^>]+>", " ", t[-6000:]))
     check("&lt;b&gt;一つ目" in cells[1] and "三つ目" in cells[3], cells[1])
     got = probe("motion_probe.mjs", out / "review.html", "review")
     check(got["shown"] == ["slide-01-2.png", True, "true"] and got["back"] == ["slide-01-3.png", False] and got["wide"] and not got["errors"], str(got))

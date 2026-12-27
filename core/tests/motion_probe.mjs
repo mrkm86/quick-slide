@@ -49,7 +49,7 @@ if (process.argv[3] === "tempo") {                          // 動きの長さ�
 if (process.argv[3] === "check") {
   out.went = await p.evaluate(async () => {
     const rep = await QSCheck.show(), rows = [...document.querySelectorAll("aside.qs-check button.row")], said = [];
-    for (const r of rows) { r.click(); await new Promise((ok) => setTimeout(ok, 150)); said.push([r.textContent.match(/(\d+) 段目で/)?.[1] ?? (/最初の画面で/.test(r.textContent) ? "0" : ""), location.hash, document.querySelectorAll(".qs-check-marks i").length]); }
+    for (const r of rows) { r.click(); await new Promise((ok) => setTimeout(ok, 150)); said.push([r.textContent.match(/(\d+) 番目の動きで/)?.[1] ?? (/最初の画面で/.test(r.textContent) ? "0" : ""), location.hash, document.querySelectorAll(".qs-check-marks i").length]); }
     return { said, found: rep.pages.map((q) => q.findings.map((f) => [f.rule, f.stop ?? null, "ref" in f])) };
   });
   out.fly = await p.evaluate(async () => {                  // 行の中の飛ぶ要素: 飛んだときと、再生して戻ったときで、同じ組みになる
@@ -59,7 +59,7 @@ if (process.argv[3] === "check") {
   const q = await open("?print");                          // 印刷の並びでも、途中の段の指摘を押すと、そのページがその段の形になる
   out.paper = await q.evaluate(async () => {
     await QSCheck.show();
-    const row = [...document.querySelectorAll("aside.qs-check button.row")].find((r) => /2 段目で/.test(r.textContent)) || document.querySelector("aside.qs-check button.row");
+    const row = [...document.querySelectorAll("aside.qs-check button.row")].find((r) => /2 番目の動きで/.test(r.textContent)) || document.querySelector("aside.qs-check button.row");
     row.click();
     const p = [...document.querySelectorAll(".qs-page")].find((e) => QSMotion.at(e) !== QSMotion.stops(e).length - 1), now = p && QSMotion.at(p), n = p && p.querySelectorAll(".qs-check-marks i").length;
     QSCheck.hide();

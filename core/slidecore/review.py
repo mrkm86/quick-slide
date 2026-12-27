@@ -71,13 +71,13 @@ def _steps(p, r: dict, tag: str) -> str:
     stops, talks = [0, *r["steps"]], p.talks
     cells = []
     for k, stop in enumerate(stops):
-        name = "最初の画面" if k == 0 else f"{k} 段目" + (f"（data-step {stop}）" if stop != k else "")
+        name = "最初の画面" if k == 0 else f"{k} 番目の動き" + (f"（data-step {stop}）" if stop != k else "")
         said = talks[k] if len(talks) > 1 and k < len(talks) else ""
         bad = sum(f["level"] == "error" and f.get("stop", stops[-1]) == stop for f in r["findings"])
         src = f"slides/steps/slide-{p.no:02d}-{k}.png?{tag}"
         cells.append(f'<li><button type="button" data-step-src="{src}"{" data-last" if k == len(stops) - 1 else ""} aria-label="{p.no}枚目の{name}を大きく見る"><img src="{src}" width="1920" height="1080" loading="lazy" alt=""></button>'
                      f'<b>{esc(name)}</b>{f"""<span class="badge err">誤り {bad}</span>""" if bad else ""}{f"<p>{esc(said)}</p>" if said else ""}</li>')
-    return f'<h3>段ごとの画面（{len(stops)}）</h3><ol class="steps">{"".join(cells)}</ol>'
+    return f'<h3>動きごとの画面（{len(stops)}）</h3><ol class="steps">{"".join(cells)}</ol>'
 
 
 def html(deck, rep: dict, stamp: str, slots: list[dict] | None = None) -> str:
