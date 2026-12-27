@@ -13,6 +13,9 @@
   var page = P.page, can = !!S, ready = false;
   // 画面の中では、音を出さず、勝手に始めず、発表の部品を出さない。枠と 16:9 の端数の分は、黒い地でなく下の画像を見せる
   if (S) { S.play(false); S.sound(false); }
+  // 自動再生の資料は、最後の段で開くと頭へ戻って始める。枠は、頼まれたページと段に戻してから使う
+  var want = /^(\d+)\.(\d+)$/.exec(q.get("at") || "");
+  if (want) { P.go(want[1] - 1, +want[2]); page = P.page; }
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };      // 曲
   var style = document.createElement("style");
   style.textContent = "html,body{background:transparent}.qs-guide,.qs-dock,.qs-notes,.qs-over{display:none!important}";
