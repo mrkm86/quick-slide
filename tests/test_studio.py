@@ -543,6 +543,7 @@ class DoorTests(StudioCase):
         disk = (root / "out" / "deck.html").read_bytes()
         self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html")[2], disk)
         got = self.hit(url, "GET", "/d/desk/deck.html?show=1")[2].decode("utf-8")
+        self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html?live=1")[2].decode("utf-8"), got)      # ページの動きを見る枠も、同じ差し込み
         js = got.rsplit("<script>", 1)[1].split("</script>")[0]
         self.assertIn('qs: "leave"', js)
         self.assertIn("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'", got.split("</head>")[0])

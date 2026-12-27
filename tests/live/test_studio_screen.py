@@ -138,15 +138,70 @@ class StudioScreenTest(StudioCase):
         page.until(f"!pending && !state.busy && !state.waiting && state.deck.order.map((x) => x.id + (x.hidden ? '(隠)' : '')).join() === {json.dumps(order)}", seconds=90, what=order)
 
     def key(self, page, key: str, modifiers: int = 0) -> None:
-        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27, "Enter": 13, "F10": 121}[key]
+        code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27, "Enter": 13, "F10": 121, " ": 32}[key]
         for kind in ("keyDown", "keyUp"):
-            page.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, "modifiers": modifiers, **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {})})
+            page.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, "modifiers": modifiers, **({"text": "\r" if key == "Enter" else key} if key in ("Enter", " ") and kind == "keyDown" else {})})
 
     def mouse(self, page, kind: str, x: float, y: float, **more) -> None:
         page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1, **more})
 
     def middle(self, page, selector: str) -> list[float]:
         return page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+
+    def test_motion_on_the_page(self) -> None:
+        """動きのページは、そのページの枠の中で再生・前後ができる。枠は操作するまで置かず、置くのは 1 つ。描き直しても位置が残る。"""
+        root = make(self.work)
+        raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+        raw["player"] = {"autoplay": True, "sound": True}                     # 画面の枠では、勝手に始めず、鳴らさない
+        (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8", newline="\n")
+        html = '<section data-times="500,500,500"><h2>順に出るページ</h2><p data-step="1" data-dur="900">一</p><p data-step="2">二</p></section>'
+        edit.apply(root, {"do": "add", "id": "steps", "title": "順に出るページ", "html": html})
+        edit.apply(root, {"do": "mode", "page": "steps", "value": "motion"})
+        page, by = self.screen(self.desk([]))
+        page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
+        frames = "document.querySelectorAll('iframe.live').length"
+        here = lambda words: page.until(f"sheets.get('steps').row.count.textContent + ' ' + sheets.get('steps').row.play.title === {json.dumps(words)}", what=words)
+        self.assertEqual(page.eval(frames), 0)
+        by.press("次の動きへ")
+        page.until("document.querySelectorAll('iframe.live.on').length === 1", what="枠の用意")
+        inner = page.frame("iframe.live")
+        self.addCleanup(inner.close)
+        inner.until("document.getAnimations().length > 0", seconds=2, what="画像の差し替えでなく、動いて見えること")
+        here("2 / 3 動きを再生")
+        time.sleep(1.2)
+        here("2 / 3 動きを再生")                                              # autoplay の資料でも、進まない
+        by.press("動きを再生")
+        here("3 / 3 動きを再生")                                              # 最後で止まる。次のページへは行かない
+        self.assertEqual(page.eval("[state.deck.pages.at(-1).id, cur]"), ["steps", "steps"])
+        by.press("次の動きへ")                                                # 端では何もしない
+        here("3 / 3 動きを再生")
+        by.press("動きを再生")
+        here("1 / 3 動きを止める")                                            # もう一度は、そのページの最初から
+        here("3 / 3 動きを再生")
+        page.eval("document.activeElement.blur()")
+        self.key(page, "ArrowLeft")
+        here("2 / 3 動きを再生")
+        self.key(page, "ArrowRight")
+        here("3 / 3 動きを再生")
+        self.key(page, " ")
+        here("1 / 3 動きを止める")
+        self.key(page, " ")
+        page.until("sheets.get('steps').row.play.title === '動きを再生'", what="止まる")
+        page.eval("(() => { [...document.querySelectorAll('#pages .thumb')].at(-1).focus(); })()")
+        self.key(page, "ArrowLeft")                                           # 小さな絵を選んだままでも使える
+        here("1 / 3 動きを再生")
+        self.key(page, "ArrowRight")
+        here("2 / 3 動きを再生")
+
+        stamp = page.eval("state.deck.stamp")                                 # 会話の側の直し → 描き直し
+        f = root / "pages" / "steps.html"
+        f.write_text(f.read_text(encoding="utf-8").replace("順に出るページ", "直したページ"), encoding="utf-8", newline="\n")
+        page.until(f"state.deck.stamp !== {json.dumps(stamp)} && document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && {frames} === 1", seconds=90, what="新しい中身の枠")
+        here("2 / 3 動きを再生")
+
+        page.eval("scrollTo(0, 0)")
+        page.until(f"{frames} === 0", what="離れたら画像に戻す")
+        here("2 / 3 動きを再生")
 
     def test_page_menu_on_the_thumbnail(self) -> None:
         """小さな絵の右クリックと Shift+F10 で、そのページの非表示を切り替える。見ているページは選び直さない。"""

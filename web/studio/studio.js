@@ -122,17 +122,17 @@ function sheet(id) {
   const img = el("img", { loading: "lazy", draggable: "false" }), blank = el("span", { class: "blank" }, "まだ描いていない"), marks = el("div", { class: "marks", "aria-hidden": "true" });
   const tag = el("span", { class: "tag" }, "非表示スライド");
   const more = el("button", { type: "button", class: "more", "aria-haspopup": "menu", onclick: () => openPageMenu(more, ...below(more), true) }, "⋮");
-  const step = el("button", { type: "button", onclick: () => { stopAt.set(id, (stopAt.get(id) || 0) + 1); choose(id, false); render(); } });
-  const count = el("small"), stepper = el("div", { class: "step" }, step, count);
-  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), stepper), img, blank, marks, tag, more, step, count, stepper };
+  const row = Live.row(id);
+  x = { li: el("li", { "data-id": id }, el("div", { class: "paper" }, img, blank, marks, tag, more), row.box), img, blank, marks, tag, more, row };
   sheets.set(id, x);
   return x;
 }
 
 function fill(x, item, no) {
-  const p = item.hidden ? null : visible(item.id), steps = p ? p.steps : [], stop = steps.length ? (stopAt.get(item.id) || 0) % steps.length : 0;
+  const p = item.hidden ? null : visible(item.id), steps = p ? p.steps : [], stop = Live.at(item.id, steps.length);
   const src = (steps.length ? steps[stop] : p ? p.image : item.image) || "";
-  if (src && x.img.getAttribute("src") !== src) x.img.src = src;
+  if (Live.holds(item.id) && x.img.getAttribute("src")) { /* 枠の用意ができるまで、押す前の絵のまま */ }
+  else if (src && x.img.getAttribute("src") !== src) x.img.src = src;
   else if (!src && !state.busy && !state.waiting) x.img.removeAttribute("src");      // 描き直しの間だけ前の絵を残す。止めた・失敗したあとは、古い絵を正しい絵に見せない
   x.img.hidden = !x.img.getAttribute("src");
   x.blank.hidden = !x.img.hidden;
@@ -140,9 +140,7 @@ function fill(x, item, no) {
   x.more.setAttribute("aria-label", item.hidden ? `非表示スライド「${item.title}」の操作` : `${no} ページ目の操作`);
   x.li.classList.toggle("off", item.hidden);
   x.tag.hidden = !item.hidden;
-  x.stepper.hidden = !steps.length;
-  x.step.textContent = stop < steps.length - 1 ? "次の動きへ" : "最初に戻す";
-  x.count.textContent = `${stop + 1} / ${steps.length}`;
+  Live.fill(x, item.id, p, no);
   const rows = overlay && p && p.checked ? p.findings.filter((f) => f.rect && (!steps.length || f.at === stop)) : [];
   x.marks.replaceChildren(...rows.map((f) => {
     const m = el("i", { class: f.level }), [left, top, w, h] = f.rect;
@@ -164,8 +162,13 @@ function render() {
   let no = 0;
   const rows = d.order.map((item) => { const x = sheet(item.id); fill(x, item, item.hidden ? 0 : ++no); x.li.classList.toggle("on", item.id === cur); return x.li; });
   for (const li of [...list.children]) if (!rows.includes(li)) { li.remove(); sheets.delete(li.dataset.id); }
-  rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
+  rows.forEach((li, i) => {
+    if (list.children[i] === li) return;
+    Live.moving(li.dataset.id);                        // 枠は、DOM の中で動かすと読み直される。位置は stopAt に残る
+    list.insertBefore(li, list.children[i] || null);
+  });
   if (was !== null && kept.isConnected) nudge(fromHead(kept) - was);
+  Live.sync();
   hold();
 }
 
@@ -205,7 +208,7 @@ function remember() {
   const d = state?.deck, p = d && visible(cur);
   if (!p) return;                                      // 非表示スライドは出力に無いので、番号もサーバの「いまのページ」も動かさない
   if (location.hash !== `#${p.no}`) history.replaceState(null, "", `#${p.no}`);
-  const stops = Math.max(1, p.steps.length), stop = (stopAt.get(p.id) || 0) % stops;
+  const stops = Math.max(1, p.steps.length), stop = Live.at(p.id, stops);
   if (p.id !== d.page || stop !== d.stop || stops !== d.stops) { Object.assign(d, { page: p.id, stop, stops }); send("page", { page: p.id, stop, stops }); }
 }
 
@@ -354,7 +357,7 @@ for (const name of ["blur", "resize", "wheel"]) addEventListener(name, () => clo
 const when = (at) => at.replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*/, "$1/$2 $3");
 /** そのページを、印を出せる段にする（いまの段に指摘が無ければ、最初の指摘の段）。 */
 function toMarked(p) {
-  const at = (stopAt.get(p.id) || 0) % Math.max(1, p.steps.length), rows = p.findings.filter((f) => f.rect);
+  const at = Live.at(p.id, Math.max(1, p.steps.length)), rows = p.findings.filter((f) => f.rect);
   if (p.steps.length && rows.length && !rows.some((f) => f.at === at)) stopAt.set(p.id, rows[0].at);
 }
 function historyBody(rows) {
@@ -649,6 +652,8 @@ function startShow() {
   if (showing || !p || !d.url) return;
   const f = el("iframe", { title: "スライドショー", sandbox: "allow-scripts", allow: "fullscreen" });
   f.src = `${d.url}?v=${d.stamp}&show=1#${p.out}`;
+  Live.drop();
+  render();
   showing = { frame: f, at: p.out };
   $("showing").prepend(f);
   $("showing").hidden = false;
