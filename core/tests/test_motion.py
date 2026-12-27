@@ -82,6 +82,23 @@ def t_motion_checks():
         check(word in said, f"「{word}」を言わない: {said}")
 
 
+def t_motion_no_title():
+    """動きのページの最初の画面に見える題が無ければ注意。後から出る題・空の題も数えない。図解のページには言わない"""
+    step = '<p data-step="1">次の文</p></section>'
+    rep = inspect(deck({"ok": f"<section><h2>題が決まる</h2>{step}", "none": f"<section><p>題の無い文</p>{step}", "late": '<section><p>先の文</p><h2 data-step="1">後から出る題</h2></section>',
+                        "gone": f'<section><h2 data-until="0">消える題</h2>{step}', "clear": f'<section><h2 style="opacity:0">見えない題</h2>{step}', "empty": f"<section><h2></h2><p>文</p>{step}", "fig": (f"<section><p>図解</p>{step}", {"mode": "html"})}, mode="motion"))
+    got = {p["id"]: [(f["level"], f.get("stop")) for f in p["findings"] if f["rule"] == "no-title"] for p in rep["pages"]}
+    check(got == {"ok": [], "none": [("warn", 0)], "late": [("warn", 0)], "gone": [], "clear": [("warn", 0)], "empty": [("warn", 0)], "fig": []}, str(got))
+
+
+def t_motion_no_motion():
+    """動きのページに止まる所が 1 つも無ければ注意（rc は 0 のまま）。図解のページには言わない"""
+    still = "<section><h2>題が決まる</h2><p>止まった文</p></section>"
+    rep = inspect(deck({"still": still, "bare": "<section><p>止まった文</p></section>", "css": '<section><h2>題が決まる</h2><i data-step="1" data-enter="none"></i></section>', "fig": (still, {"mode": "html"})}, mode="motion"), rc=0)
+    got = {p["id"]: sorted(f["rule"] for f in p["findings"] if f["rule"] in ("no-title", "no-motion") and f["level"] == "warn") for p in rep["pages"]}
+    check(got == {"still": ["no-motion"], "bare": ["no-motion", "no-title"], "css": [], "fig": []}, str(got))
+
+
 def t_motion_every_stop():
     """足すだけの段も測る（後から出る地の上の白い字）。同じ名前の別の要素の誤りも残す。画面の検査は、指摘を押すとその段へ移って枠を出す"""
     late = '<section><h2>題が決まる</h2><div style="position:relative;width:900px;height:200px"><div data-step="1" style="position:absolute;inset:0;background:#123"></div><p style="position:relative;color:#fff;padding:40px">先に出ている白い文</p></div></section>'
@@ -226,7 +243,7 @@ def t_mixed_deck():
 
 
 def t_motion_new_video():
-    """`new` の雛形は motion と player を書き込む。動画は時刻表のとおりの長さで、音が重なる（ffmpeg があるとき）"""
+    """`new` の雛形は motion と player を書き込み、作った直後の検査は誤り 0・注意 0。動画は時刻表のとおりの長さで、音が重なる（ffmpeg があるとき）"""
     def run(*a, ok=0):
         r = subprocess.run([sys.executable, str(MOTION), *map(str, a)], capture_output=True, timeout=300)
         check(r.returncode == ok, (r.stdout + r.stderr).decode("utf-8", "replace"))
@@ -235,6 +252,8 @@ def t_motion_new_video():
     run("new", root, "--title", "話の題")
     raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
     check(raw["mode"] == "motion" and raw["player"] == {"notes": True, "sound": True}, str(raw))
+    rep = inspect(root, rc=0)
+    check(rep["errors"] == rep["warnings"] == 0 and [p["mode"] for p in rep["pages"]] == ["html"], str(rep["pages"]))
     src = deck({"flow": FLOW, "num": NUM}, mode="motion", player={"sound": True})
     out = built(src, "--format", "png")
     table = run("video", out / "deck.html", "--times")

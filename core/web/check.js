@@ -338,6 +338,11 @@ function measure(L, last = true) {
   touch.remove();
 
   if (last) for (const q of window.QSMotion?.problems(page) || []) add(q.level, "motion", q.el, q.detail.replace(`#${section.id.slice(2)}--`, "#"), q.fix, null);
+  if (page.dataset.mode === "motion" && window.QSMotion?.at(page) === 0) {      // 動きのページだけ。最初の画面で見る
+    const onStage = (r) => r.width > 0 && r.height > 0 && r.right > 0 && r.left < 1920 && r.bottom > 0 && r.top < 1080;
+    if (![...section.querySelectorAll("h1,h2")].some((h) => h.textContent.trim() && visible(h) && onStage(h.getBoundingClientRect()))) add("warn", "no-title", null, "このページに題が無い", "左上に、このページで言いたいことを短い文で入れる（<h2> に書き、最初から見せる）");
+    if (QSMotion.stops(page).length < 2) add("warn", "no-motion", null, "動きのページなのに、動きが 1 つも無い", 'クリックで出す物に data-step="1" を付ける。動かさないページなら、deck.json のこのページに "mode": "html" と書く');
+  }
 
   const total = own.reduce((n, r) => n + r.text.replace(/\s/g, "").length, 0);
   if (total > L.max_chars) add("warn", "too-much-text", section, `テキストが ${total} 字ある（目安は ${L.max_chars} 字まで）`, "言い切れる所を削るか、ページを分ける", null, { chars: total, max: L.max_chars });
@@ -480,11 +485,11 @@ function judge(m, px) {
   return [...out, ...m.findings];
 }
 
-/** 途中の段の指摘のうち、最後の段に無い誤りだけを、段の番号を付けて返す。early: [{stop, findings}] */
+/** 途中の段の指摘のうち、最後の段に無い誤り（と、最初の画面で見る題の注意）だけを、段の番号を付けて返す。early: [{stop, findings}] */
 function stages(last, early) {
   const key = (f) => `${f.rule}|${f.target}|${f.ref || 0}|${f.detail.replace(/#[0-9a-f]{3,8}\b|[\d.]+/gi, "")}`, known = new Set(last.map(key)), out = [];
   for (const { stop, findings } of early) for (const f of findings) {
-    if (f.level !== "error" || known.has(key(f))) continue;
+    if ((f.level !== "error" && f.rule !== "no-title") || known.has(key(f))) continue;
     known.add(key(f));
     out.push({ ...f, stop, detail: `${stop ? `${stop} 番目の動き` : "最初の画面"}で: ${f.detail}` });
   }
