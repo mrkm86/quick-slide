@@ -10,6 +10,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -635,6 +636,7 @@ class DoorTests(StudioCase):
         url = serving(None)
         self.assertEqual((get(url), get(url, Host=far), post(url, Host=far)), (200, 403, 403))
         url = serving({"allow_hosts": [far]})
+        self.assertEqual(self.hit(url, "GET", "/favicon.ico", Host=far)[0], 200)
         self.assertEqual((get(url), get(url, Host=far), get(url, Host="other.example.net")), (200, 200, 403))
         self.assertEqual(post(url, Host=far, Origin=f"https://{far}"), 200)
         for origin in ("https://other.example.net", "http://127.0.0.1:1"):
@@ -661,6 +663,21 @@ class DoorTests(StudioCase):
         got = json.loads(self.hit(url, "GET", f"/api/state?since={v}")[2])
         t.join()
         self.assertGreater(got["v"], v)
+
+
+class IconTests(StudioCase):
+    def test_icons(self) -> None:
+        """タブ・ブックマーク・ホーム画面の印は、画面のどの頁からも指してあり、許した名前にだけ返す。"""
+        make(self.work)
+        url = self.serve(self.desk([]))
+        for page in ("/", "/slides", "/slides/desk"):
+            html = self.hit(url, "GET", page)[2].decode("utf-8")
+            links = re.findall(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"', html)
+            self.assertEqual(links, ["/favicon.ico", "/icon.svg", "/apple-touch-icon.png"], page)
+        for path, kind, head in (("/favicon.ico", "image/png", b"\x89PNG"), ("/icon.svg", "image/svg+xml", b"<svg "), ("/apple-touch-icon.png", "image/png", b"\x89PNG")):
+            status, headers, body = self.hit(url, "GET", path)
+            self.assertEqual((status, headers["Content-Type"], body[:len(head)]), (200, kind, head), path)
+            self.assertEqual(self.hit(url, "GET", path, Host="other.example.com")[0], 403, path)
 
 
 class AloneTests(unittest.TestCase):
