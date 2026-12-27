@@ -8,8 +8,8 @@
     images   絵の枠の一覧（背景・部品・1 枚絵、描いてあるか）
     fill     まだ無い絵を Codex で描く（build も先にこれをする）
     revise   絵を 1 枚だけ直す（部品だけを直しても、背景はそのまま）
-    layers   ページごとの、名前と番号で呼べるもの（文字・図・絵・地・動き）
-    edit     1 か所だけ直す（文字の言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
+    layers   ページごとの、名前と番号で呼べるもの（テキスト・図形・画像・背景・動き）
+    edit     1 か所だけ直す（テキストの言い換え・1 つの層の差し替え・テイスト・描き方・並び）。前の形を控える
     undo     いちばん新しい直しを 1 つ戻す（edit・revise）
 
 終了コード: 0=成功 / 1=実行時エラー（作れなかった出力・描けなかった絵がある）/ 2=資料の誤り（検査の誤りを含む）/ 4=依存不足・Codex の認証
@@ -389,9 +389,9 @@ def cmd_layers(a) -> int:
     for r in rows:
         print(f"{r['no']} ページ目 {r['id']}（{name[r['mode']]}・{'・'.join(L.LAYERS[k] for k in r['layers'])}）: {r['title']}")
         for i in r["items"]:
-            print(f"  {'絵の中の文字' if r['mode'] == 'image' else L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
+            print(f"  {'絵の中のテキスト' if r['mode'] == 'image' else L.LAYERS[i['layer']]} {i['no']}: {i['text']}")
         for w in [] if r["items"] else r["words"]:
-            print(f"  絵の中の文字（型で書いてあるので、draw の中を直す）: {w}")
+            print(f"  絵の中のテキスト（型で書いてあるので、draw の中を直す）: {w}")
     for p in off:
         print(f"隠したページ {p.id}: {p.title}（出すには edit --page {p.id} --show）")
     return 0
@@ -585,9 +585,9 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("edit", help="1 か所だけ直す（前の形を控える）")
     p.add_argument("deck")
     p.add_argument("--page", help="ページの id か番号（--mode なら all も）")
-    p.add_argument("--item", type=int, help="文字の番号（layers で見る。省けば 1。1 枚の絵のページでは、絵の中の文字の番号）")
-    p.add_argument("--to", help="新しい文字")
-    p.add_argument("--layer", choices=[*L.LAYERS, "look", "whole"], help="直す層。text 文字の言い回し・look 文字の見た目・figure 図・picture 絵の置き方・ground 地・motion 動き・whole ページ全体")
+    p.add_argument("--item", type=int, help="テキストの番号（layers で見る。省けば 1。1 枚の絵のページでは、絵の中のテキストの番号）")
+    p.add_argument("--to", help="新しいテキスト")
+    p.add_argument("--layer", choices=[*L.LAYERS, "look", "whole"], help="直す層。text テキストの言い回し・look テキストの見た目・figure 図形・picture 画像の置き方・ground 背景・motion 動き・whole ページ全体")
     p.add_argument("--html", help="書き直したページの HTML のファイル。--layer のほかが変わっていれば書き込まない")
     p.add_argument("--taste")
     p.add_argument("--brand")

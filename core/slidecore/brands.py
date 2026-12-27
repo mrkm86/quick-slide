@@ -84,7 +84,7 @@ def _of(raw, base: Path, where: str, loose: bool) -> Brand:
         elif loose:
             skipped += [] if k in LABEL else [str(k)]
         else:
-            raise DeckError(f"brand に知らないキー: {k}（使えるのは {'・'.join(KEYS)}。地や字の色はテイストが決める）")
+            raise DeckError(f"brand に知らないキー: {k}（使えるのは {'・'.join(KEYS)}。背景や字の色はテイストが決める）")
     if got.get("primary") is None:
         raise DeckError(f"{where}primary（主役の色）が無い")
     b = Brand(_color(got["primary"], f"{where}primary"))
@@ -111,7 +111,7 @@ def _of(raw, base: Path, where: str, loose: bool) -> Brand:
         known = [k for k in skipped if k in UNUSED]
         odd = [k for k in skipped if k not in UNUSED]
         if known:
-            b.notes.append(f"ブランドのファイルの {'・'.join(known)} は使わない（地や字の色はテイストが決める）")
+            b.notes.append(f"ブランドのファイルの {'・'.join(known)} は使わない（背景や字の色はテイストが決める）")
         if odd:
             b.notes.append(f"ブランドのファイルに知らないキーがある: {'・'.join(odd)}（使えるのは {'・'.join(KEYS)}）")
     return b

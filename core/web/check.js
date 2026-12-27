@@ -171,15 +171,15 @@ function measure(L, last = true) {
       }
     }
   }
-  for (const x of group(outs)) add("error", "stage-overflow", x.run.el, `文字が舞台の外へ ${Math.ceil(x.px)}px 出ている`, `内側へ ${Math.ceil(x.px + L.safe)}px 戻す。入らなければ文を短くするか、幅を広げる`, x.run.box, { over: Math.ceil(x.px) });
-  for (const x of group(safes)) add("error", "safe-margin", x.run.el, `文字が安全な余白（端から ${L.safe}px）へ ${Math.ceil(x.px)}px はみ出している`, `内側へ ${Math.ceil(x.px)}px 戻す（わざと端に置くなら data-bleed-ok）`, x.run.box, { over: Math.ceil(x.px), safe: L.safe });
-  for (const x of group(cuts)) add("error", "text-clipped", x.run.el, `文字が ${label(x.box).replace(/「.*$/, "")} の外へ ${Math.ceil(x.px)}px あふれて切れている`, `箱を ${Math.ceil(x.px)}px 広げるか、文を短くする`, x.run.box, { over: Math.ceil(x.px) });
-  for (const x of group(spills)) add("error", "box-overflow", x.run.el, `文字が ${label(x.box).replace(/「.*$/, "")} の箱から ${Math.ceil(x.px)}px はみ出している`, `箱を ${Math.ceil(x.px)}px 広げるか、文を短くする（字は小さくしない）`, x.run.box, { over: Math.ceil(x.px) });
+  for (const x of group(outs)) add("error", "stage-overflow", x.run.el, `テキストが舞台の外へ ${Math.ceil(x.px)}px 出ている`, `内側へ ${Math.ceil(x.px + L.safe)}px 戻す。入らなければ文を短くするか、幅を広げる`, x.run.box, { over: Math.ceil(x.px) });
+  for (const x of group(safes)) add("error", "safe-margin", x.run.el, `テキストが安全な余白（端から ${L.safe}px）へ ${Math.ceil(x.px)}px はみ出している`, `内側へ ${Math.ceil(x.px)}px 戻す（わざと端に置くなら data-bleed-ok）`, x.run.box, { over: Math.ceil(x.px), safe: L.safe });
+  for (const x of group(cuts)) add("error", "text-clipped", x.run.el, `テキストが ${label(x.box).replace(/「.*$/, "")} の外へ ${Math.ceil(x.px)}px あふれて切れている`, `箱を ${Math.ceil(x.px)}px 広げるか、文を短くする`, x.run.box, { over: Math.ceil(x.px) });
+  for (const x of group(spills)) add("error", "box-overflow", x.run.el, `テキストが ${label(x.box).replace(/「.*$/, "")} の箱から ${Math.ceil(x.px)}px はみ出している`, `箱を ${Math.ceil(x.px)}px 広げるか、文を短くする（字は小さくしない）`, x.run.box, { over: Math.ceil(x.px) });
 
   // 小さすぎる字
   const small = new Map();
   for (const r of own) { const min = r.note ? L.min_note : L.min_text; if (r.fs < min - 0.05) { const o = small.get(r.block); if (!o || r.fs < o.r.fs) small.set(r.block, { r, min }); } }
-  for (const { r, min } of small.values()) add("error", "small-text", r.el, `字が ${r.fs.toFixed(1)}px（${r.note ? "注記" : "本文・図のラベル"}の下限は ${min}px）`, r.note ? `${min}px 以上にする` : `${min}px 以上にする。注記・出典なら <small> か data-note を付ける（下限 ${L.min_note}px）`, r.box, { size: +r.fs.toFixed(1), min });
+  for (const { r, min } of small.values()) add("error", "small-text", r.el, `字が ${r.fs.toFixed(1)}px（${r.note ? "注記" : "本文・図形のラベル"}の下限は ${min}px）`, r.note ? `${min}px 以上にする` : `${min}px 以上にする。注記・出典なら <small> か data-note を付ける（下限 ${L.min_note}px）`, r.box, { size: +r.fs.toFixed(1), min });
 
   // --- 文字どうしの重なり ---
   const hit = (a, b) => Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]) > 0;
@@ -300,7 +300,7 @@ function measure(L, last = true) {
     if (!visible(el) || el.closest("[data-overlap-ok]") || el.hasAttribute("data-qs-lost")) continue;
     const r = el.getBoundingClientRect(), empty = el.hasAttribute("data-qs-empty"), name = el.getAttribute("data-slot") || el.getAttribute("alt") || "部品";
     const out = { 左: -r.left, 上: -r.top, 右: r.right - 1920, 下: r.bottom - 1080 }, far = Object.keys(out).filter((k) => out[k] > 8);
-    if (far.length) add("warn", "part-cropped", el, `絵の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
+    if (far.length) add("warn", "part-cropped", el, `画像の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
       "絵の縦横比は描いてから決まる。下をそろえるなら top でなく bottom で置くか、width を縮める（わざと切るなら data-overlap-ok）", [r.left, r.top, r.width, r.height]);
     let px = null;
     if (r.width < 1 || r.height < 1) continue;
@@ -329,8 +329,8 @@ function measure(L, last = true) {
         if (!plate) on++;
       }
       if (on < 2 || on / n < 0.04) continue;
-      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `絵の部品「${name}」${empty ? "の枠" : ""}の上に、文字の ${Math.round((on / n) * 100)}% が載っている`,
-        `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、文字を空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
+      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `画像の部品「${name}」${empty ? "の枠" : ""}の上に、テキストの ${Math.round((on / n) * 100)}% が載っている`,
+        `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、テキストを空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
     wide.back();
   }
@@ -340,7 +340,7 @@ function measure(L, last = true) {
   if (last) for (const q of window.QSMotion?.problems(page) || []) add(q.level, "motion", q.el, q.detail.replace(`#${section.id.slice(2)}--`, "#"), q.fix, null);
 
   const total = own.reduce((n, r) => n + r.text.replace(/\s/g, "").length, 0);
-  if (total > L.max_chars) add("warn", "too-much-text", section, `文字が ${total} 字ある（目安は ${L.max_chars} 字まで）`, "言い切れる所を削るか、ページを分ける", null, { chars: total, max: L.max_chars });
+  if (total > L.max_chars) add("warn", "too-much-text", section, `テキストが ${total} 字ある（目安は ${L.max_chars} 字まで）`, "言い切れる所を削るか、ページを分ける", null, { chars: total, max: L.max_chars });
 
   // 画面の文字（検品用の写し）。段落やラベルごとに、出てくる順
   function blockTexts() {
@@ -465,17 +465,17 @@ async function grounds({ png, rects }) {
 function judge(m, px) {
   const out = [];
   const R = (r) => m.runs[r].box.map(Math.round);
-  for (const h of px.hidden) if (!m.runs[h.run].chrome) out.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, ref: m.runs[h.run].ref, detail: `文字が見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、地と同じ色）`, fix: "重なりの順（z-index）か、文字の色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
-  for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, ref: m.runs[c.run].ref, detail: `文字と地のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。文字 ${c.fg}・地 ${c.bg}）`, fix: "文字を --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、文字の下に地を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
-  if (px.flood > 0.6) out.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "地を --bg か --surface にし、主役の色は図や見出しの一部にだけ使う", rect: null, px: null });
+  for (const h of px.hidden) if (!m.runs[h.run].chrome) out.push({ level: "error", rule: "hidden-text", target: m.runs[h.run].label, ref: m.runs[h.run].ref, detail: `テキストが見えない（${h.seen} 字のうち ${h.lost} 字。ほかの物の下に隠れているか、背景と同じ色）`, fix: "重なりの順（z-index）か、テキストの色を直す", rect: R(h.run), px: { lost: h.lost, chars: h.seen } });
+  for (const c of px.contrast) out.push({ level: "error", rule: "low-contrast", target: m.runs[c.run].label, ref: m.runs[c.run].ref, detail: `テキストと背景のコントラストが ${c.ratio}:1（${c.need}:1 以上が要る。テキスト ${c.fg}・背景 ${c.bg}）`, fix: "テキストを --ink か、主役の色なら --key-text・差し色なら --accent-text にする。主役の色の面に載せるなら --on-key。絵の上なら、テキストの下に背景を敷くか絵の空いた所へ動かす", rect: R(c.run), px: { ratio: c.ratio, need: c.need } });
+  if (px.flood > 0.6) out.push({ level: "warn", rule: "brand", target: "", detail: `主役の色で全面を覆わない決まりのブランドなのに、ページの ${Math.round(px.flood * 100)}% が主役の色`, fix: "背景を --bg か --surface にし、主役の色は図形や見出しの一部にだけ使う", rect: null, px: null });
   const by = new Map();
   for (const c of px.crossings) { const k = `${c.run}|${c.ref}`; if (!by.has(k)) by.set(k, c); }
   const perRun = new Map();
   for (const c of by.values()) perRun.set(c.run, [...(perRun.get(c.run) || []), c]);
   for (const [run, cs] of perRun) {
     const c = cs[0], q = c.char, foot = m.runs[run].chrome;
-    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, ref: [m.runs[run].ref, ...cs.map((x) => x.ref).sort()].join("-"), detail: `図の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
-      fix: foot ? "図を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `文字を ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
+    out.push({ level: "error", rule: "figure-overlap", target: m.runs[run].label, ref: [m.runs[run].ref, ...cs.map((x) => x.ref).sort()].join("-"), detail: `図形の${c.kind}（${c.what || "SVG"}）${cs.length > 1 ? `など ${cs.length} つ` : ""}が字にかかっている（x ${Math.round(q[0])}・y ${Math.round(q[1])} のあたり）`,
+      fix: foot ? "図形を上へ動かす（下の帯はエンジンのフッタが使う。全面の絵なら section に data-chrome=\"none\"）" : `テキストを ${Math.ceil(q[3] / 2) + 8}px ほど離すか、図形の内側へ完全に入れる（わざと重ねるなら data-overlap-ok）`, rect: q.map(Math.round), px: { x: Math.round(q[0]), y: Math.round(q[1]) } });
   }
   return [...out, ...m.findings];
 }
@@ -573,7 +573,7 @@ async function run() {
           try { b = snap(); } finally { restoreText(); }
           px = await pixels({ a, b, runs: m.runs, crossings: m.crossings, empties: m.images.filter((x) => x.empty).map((x) => x.rect), limits: L, never });
         } catch (e) {
-          const said = `${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えない文字・図との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`;
+          const said = `${i + 1}枚目: この表示では画素を写せないので、コントラスト・見えないテキスト・図形との重なりは見ていない（${String(e.message || e).slice(0, 80)}）`;
           if (!notes.includes(said)) notes.push(said);
         }
         return { m, found: judge(m, px) };
@@ -657,7 +657,7 @@ aside.qs-check button.row.error{border-color:#d0202e}aside.qs-check button.row.i
     }
   });
   rep.notes.forEach((n) => panel.append(make("small", "", n)));
-  panel.append(make("h3", "", "文字で写す"), copy);
+  panel.append(make("h3", "", "テキストで写す"), copy);
   for (const ev of ["click", "keydown"]) panel.addEventListener(ev, (e) => e.stopPropagation());      // ページ送りに使わせない
   if (bare === true) document.body.append(css);
   else document.body.append(panel);

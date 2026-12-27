@@ -120,7 +120,7 @@ def derive(exprs: dict, primary: str, accent: str | None = None, primary_ground:
         if vivid and primary_ground:
             return g
         if vivid:
-            notes.append("主役の色で全面を覆わない決まりなので、濃い地には墨に近い色を使った")
+            notes.append("主役の色で全面を覆わない決まりなので、濃い背景には墨に近い色を使った")
         if L < 0.35:
             return primary if primary_ground else lch(0.2, min(C, 0.03), H)
         return lch(0.2, min(C, 0.05 if L > 0.68 else 0.08), H)
@@ -156,18 +156,18 @@ def derive(exprs: dict, primary: str, accent: str | None = None, primary_ground:
     how = "明るくした" if dark else "濃くした"
     if dark and ratio(out["--key"], bg) < 1.35:      # 濃い地に、同じくらい濃い主役の色（縁を付けても沈む）。薄い地の明るい色は、元の色のまま縁で見分ける
         was, out["--key"] = out["--key"], readable(out["--key"], [bg], FACE)
-        notes.append(f"主役の色 {was} は、このテイストの地 {bg} とほとんど同じ明るさなので、図の面には{how} {out['--key']} を使う")
+        notes.append(f"主役の色 {was} は、このテイストの背景 {bg} とほとんど同じ明るさなので、図形の面には{how} {out['--key']} を使う")
     for r, name in (("--key", "主役の色"), ("--accent", "差し色")):
         c, t = out[r], readable(out[r], grounds)
         out[f"{r}-text"] = t
         given = c in (primary, accent)
         if t != c and given:
-            notes.append(f"{'主役の色' if c == primary else '差し色'} {c} は、この地では字が読みにくいので（{ratio(c, bg):.1f}:1）、字には同じ色相のまま{how} {t}（{r}-text）を使う。面は元の色のまま")
+            notes.append(f"{'主役の色' if c == primary else '差し色'} {c} は、この背景では字が読みにくいので（{ratio(c, bg):.1f}:1）、字には同じ色相のまま{how} {t}（{r}-text）を使う。面は元の色のまま")
         weak = ratio(c, bg) < FACE
         out[f"{r}-edge"] = readable(c, [bg], FACE) if weak else c
         out[f"--on-{r[2:]}"] = next((x for x in (WHITE, bg if dark else out["--ink"], "#111111") if ratio(x, c) >= READ), max((WHITE, "#111111"), key=lambda x: ratio(x, c)))
         if weak and given:
-            notes.append(f"{'主役の色' if c == primary else '差し色'} {c} の面は地と見分けにくいので（{ratio(c, bg):.1f}:1）、線と面の縁には {r}-edge（{out[f'{r}-edge']}）を使う")
+            notes.append(f"{'主役の色' if c == primary else '差し色'} {c} の面は背景と見分けにくいので（{ratio(c, bg):.1f}:1）、線と面の縁には {r}-edge（{out[f'{r}-edge']}）を使う")
     out["--key-strong"] = mix(out["--key"], out["--ink"], 0.4)
     out["--key-soft"] = mix(out["--key"], bg, 0.72)
     # 図の系列: 主役 → 無彩色 → 差し色（無ければ主役の濃い側）→ 薄い無彩色

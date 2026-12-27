@@ -241,7 +241,7 @@ class EditByWordsTests(StudioCase):
         """ページの指し方。番号・漢数字・範囲・表紙・最後・この・全体。言っていなければ None。"""
         deck = deckio.load(make(self.work))
         want = {"3 ページ目の見出しを短く": ["end"], "三枚目だけ順に出るように": ["end"], "2と3枚目の数字を目立たせて": ["plan", "end"], "一から三ページは字が多い": ["cover", "plan", "end"], "表紙だけ絵に": ["cover"], "最後のページの図を大きく": ["end"],
-                "この1枚だけ絵にして": ["plan"], "1 ページ目を1枚の絵にして": ["cover"], "全体を落ち着かせて": ["cover", "plan", "end"], "人を右に寄せて": None}
+                "この1枚だけ絵にして": ["plan"], "1 ページ目を1枚の絵にして": ["cover"], "この1枚の画像を大きく": ["plan"], "1枚の画像を足して": None, "全体を落ち着かせて": ["cover", "plan", "end"], "人を右に寄せて": None}
         self.assertEqual({t: S.where(t, deck, "plan") for t in want}, want)
         with self.assertRaises(deckio.DeckError):
             S.where("9 ページ目を直して", deck)

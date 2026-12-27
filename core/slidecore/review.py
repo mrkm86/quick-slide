@@ -58,7 +58,7 @@ def _pictures(slots: list[dict]) -> str:
         return ""
     role = {"background": "背景", "object": "部品"}
     rows = "".join(f'<li><b>{esc(s["slot"])}</b>（{role.get(s["role"], "1 枚絵")}）{esc(s["prompt"])}</li>' for s in slots)
-    return f'<h3>絵</h3><ul class="pics">{rows}</ul>'
+    return f'<h3>画像</h3><ul class="pics">{rows}</ul>'
 
 
 def _steps(p, r: dict, tag: str) -> str:

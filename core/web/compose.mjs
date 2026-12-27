@@ -53,7 +53,7 @@ export function composeInPage({ page, map, gen }) {
       if (DROP[el.localName]) {
         const src = el.getAttribute("src") || el.getAttribute("href") || el.getAttribute("content") || "";
         bad(el.localName === "link" ? "external-ref" : "script", name(el), `${DROP[el.localName]}は使えない${src ? `: ${src.slice(0, 100)}` : ""}（取り除いて描いた）`,
-          el.localName === "link" ? "字体はテイストの変数、CSS は <style> に書く" : "動きは data-step だけで付ける。図は HTML と SVG で描く");
+          el.localName === "link" ? "字体はテイストの変数、CSS は <style> に書く" : "動きは data-step だけで付ける。図形は HTML と SVG で描く");
         el.remove(); continue;
       }
       if (/^(animate|animateTransform|animateMotion|set|animatetransform|animatemotion)$/.test(el.localName) && /^(xlink:)?href$|^on/i.test(el.getAttribute("attributeName") || "")) { bad("script", name(el), "参照や動作を書き換えるアニメーションは使えない（取り除いて描いた）", "外す"); el.remove(); continue; }

@@ -1,11 +1,11 @@
-"""ページを層で見る: 文字・図・絵・地・動き。名前の一覧と、「頼まれた層のほかは変わっていないか」の見張り（docs/adr/0041）。
+"""ページを層で見る: テキスト・図形・画像・背景・動き。名前の一覧と、「頼まれた層のほかは変わっていないか」の見張り（docs/adr/0041・呼び名は docs/adr/0052）。
 
 書いてある HTML だけから決める（Chrome は起こさない）。
-    文字   <svg> の外の文。いちばん内側の箱ごとに 1 つずつ番号を付ける
-    図     <svg> と、その中の文字
-    絵     背景でない <img>（data-gen を含む）
-    地     背景の絵（data-gen-role="background"）と、<section> の style・data-chrome
-    動き   時間の属性（data-step など）と、線だけの空の要素
+    テキスト <svg> の外の文。いちばん内側の箱ごとに 1 つずつ番号を付ける
+    図形     <svg> と、その中の文字
+    画像     背景でない <img>（data-gen を含む）
+    背景     背景の絵（data-gen-role="background"）と、<section> の style・data-chrome
+    動き     時間の属性（data-step など）と、線だけの空の要素
     骨組み（要素と class・id・style）と <style> は、どの層の見た目も決めるので、別に見る
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-LAYERS = {"text": "文字", "figure": "図", "picture": "絵", "ground": "地", "motion": "動き"}
+LAYERS = {"text": "テキスト", "figure": "図形", "picture": "画像", "ground": "背景", "motion": "動き"}
 TIME = {"data-step", "data-until", "data-hl", "data-dim", "data-ring", "data-strike", "data-count", "data-fly", "data-wire", "data-enter", "data-delay", "data-dur",
         "data-from", "data-to", "data-times", "data-chapter", "data-term"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -199,7 +199,7 @@ def words(src: str, layer: str, no: int, to: str) -> str:
         raise ValueError(f"{LAYERS[layer]}の {no} 番が無い")
     new = H.escape(to.strip(), quote=False)
     if not new:
-        raise ValueError("空の文字にはできない（消すなら、ページの HTML から外す）")
+        raise ValueError("空のテキストにはできない（消すなら、ページの HTML から外す）")
     new = re.sub(r"[ \t]*\r?\n[ \t]*", "<br>" if layer == "text" else " ", new)
     old = src[it.start:it.end]
     at = 0
@@ -262,7 +262,7 @@ def spilled(before: str, after: str, layer: str) -> list[str]:
     old = {i.text for i in a.items if any(map(_hidden, i.path))}
     out = []
     if any(any(HIDE.search(body) and any(_hits(sel, i.path[:n]) for n in range(1, len(i.path) + 1)) for sel, body in new) or (i.text not in old and any(map(_hidden, i.path))) for i in texts):
-        out.append("文字が見えるかどうか")
+        out.append("テキストが見えるかどうか")
     heads = [[i.path for i in p.items if i.tag in ("h1", "h2")] for p in (a, b)]
     if layer != "look" and ([h[-1] for h in heads[0]] != [h[-1] for h in heads[1]] or any(_hits(sel, h) for sel, _ in moved for h in heads[1])):
         out.append("見出しの見た目")

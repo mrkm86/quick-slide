@@ -1,6 +1,6 @@
 """資料の直し（docs/adr/0041）。できることは下の一覧だけ。どれも、前の形を控えてから、当たるファイルだけを書き換える。
 
-    words    {page, item, to, layer?}            文字の 1 つを言い換える（layer は text か figure。省けば text）
+    words    {page, item, to, layer?}            テキストの 1 つを言い換える（layer は text か figure。省けば text）
     page     {page, layer, html, look?}          ページの HTML を替える。layer のほかが変わっていれば断る（whole なら何でもよい）
     set      {key, value}                        資料の設定を 1 つ替える（taste・brand・title・footer など。value が null なら外す）
     page-set {page, key, value}                  ページの設定を 1 つ替える（title・talk・draw・hidden。hidden は true で隠し、false か null で出す）
@@ -287,17 +287,17 @@ def _apply(path, op: dict) -> dict:
         p = D.pick(deck, op["page"])
         words, to = M.image().words_list(p, spec(p).get("draw")), str(op["to"]).strip()
         if op.get("layer") not in (None, "text", "picture"):
-            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、番号で呼べるのは絵の中の文字だけ。図の形や位置は、絵の直し（revise --note）で頼む")
+            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、番号で呼べるのは絵の中のテキストだけ。図形の形や位置は、絵の直し（revise --note）で頼む")
         if words is None:
-            raise D.DeckError(f"{p.no} ページ目の絵は型（draw の type）で書いてあるので、番号では直せない。draw の中の、その文字を書き換える")
+            raise D.DeckError(f"{p.no} ページ目の絵は型（draw の type）で書いてあるので、番号では直せない。draw の中の、そのテキストを書き換える")
         if str(op["item"]) not in {str(i) for i in range(1, len(words) + 1)}:
-            raise D.DeckError(f"{p.no} ページ目の絵の中に {op['item']} 番の文字は無い（1〜{len(words)} 番）")
+            raise D.DeckError(f"{p.no} ページ目の絵の中に {op['item']} 番のテキストは無い（1〜{len(words)} 番）")
         at = int(op["item"]) - 1
         was = words[at]
         if op.get("was") is not None and op["was"] != was:
-            raise D.DeckError(f"{p.no} ページ目の絵の中の {op['item']} 番の文字は、いまは「{was[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
+            raise D.DeckError(f"{p.no} ページ目の絵の中の {op['item']} 番のテキストは、いまは「{was[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
         if not to:
-            raise D.DeckError("空の文字にはできない。文字を減らすなら、draw の words から外す")
+            raise D.DeckError("空のテキストにはできない。テキストを減らすなら、draw の words から外す")
         if to == was:
             raise D.DeckError(f"{p.no} ページ目は、前と何も変わっていない")
         s = spec(p)
@@ -305,20 +305,20 @@ def _apply(path, op: dict) -> dict:
         if at == 0 and _same(was, p.title):
             s["title"] = " ".join(to.split())
         moved = _placed(root, p.id)
-        hit, touched, say = [p.id], ["picture"], f"{p.no} ページ目の絵の中の {op['item']} 番の文字を「{' '.join(to.split())[:30]}」にした（この 1 枚は描き直しになる）"
+        hit, touched, say = [p.id], ["picture"], f"{p.no} ページ目の絵の中の {op['item']} 番のテキストを「{' '.join(to.split())[:30]}」にした（この 1 枚は描き直しになる）"
     elif do in ("words", "page"):
         _need(op, "page")
         p = D.pick(deck, op["page"])
         if p.mode == "image" or p.file is None:
-            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、HTML の差し替えはできない。文字は番号（words）、場面は draw、図や位置は絵の直し（revise）で直す" if p.mode == "image" else f"{p.no} ページ目のファイルを先に直す")
+            raise D.DeckError(f"{p.no} ページ目は 1 枚の絵なので、HTML の差し替えはできない。テキストは番号（words）、場面は draw、図形や位置は絵の直し（revise）で直す" if p.mode == "image" else f"{p.no} ページ目のファイルを先に直す")
         if do == "words":
             _need(op, "item", "to")
             layer = op.get("layer") or "text"
             if layer not in ("text", "figure"):
-                raise D.DeckError("言い換えられるのは、文字（text）と図の中の文字（figure）")
+                raise D.DeckError("言い換えられるのは、テキスト（text）と図形の中のテキスト（figure）")
             was = next((i for i in L.read(p.html).items if i.layer == layer and str(i.no) == str(op["item"])), None)
             if op.get("was") is not None and was and op["was"] not in (was.text, was.lines):
-                raise D.DeckError(f"{p.no} ページ目の {op['item']} 番の文字は、いまは「{was.text[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
+                raise D.DeckError(f"{p.no} ページ目の {op['item']} 番のテキストは、いまは「{was.text[:30]}」に変わっているので、当てなかった。見直して、もう一度頼む")
             try:
                 new = L.words(p.html, layer, int(op["item"]), str(op["to"]))
             except (TypeError, ValueError) as e:
@@ -336,7 +336,7 @@ def _apply(path, op: dict) -> dict:
                 raise D.DeckError("ページの HTML は、いちばん外を <section> にして渡す")
             bad = [] if layer == "whole" else L.broken(p.html, new, "look" if layer == "text" and op.get("look") else layer)
             if bad:
-                raise D.DeckError(f"{'文字の見た目' if op.get('look') else L.LAYERS[layer]}だけを直すはずが、{'・'.join(bad)}も変わっている（書き込まなかった）")
+                raise D.DeckError(f"{'テキストの見た目' if op.get('look') else L.LAYERS[layer]}だけを直すはずが、{'・'.join(bad)}も変わっている（書き込まなかった）")
             what = f"{L.LAYERS[layer]}を直した" if layer != "whole" else "作り直した"
         diff = L.changed(p.html, new)
         if not diff:

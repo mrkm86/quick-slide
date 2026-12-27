@@ -56,7 +56,7 @@ def where(text: str, deck, now: str | None = None) -> list[str] | None:
     n = len(deck.pages)
     ids = [p.id for p in deck.pages]
     unit = r"(?:ページ|枚|頁)"
-    t = re.sub(r"1枚(?=の?絵)", "", re.sub(rf"(この|その)1{unit}", r"\1", t))      # 「この 1 枚」「1 枚絵」は番号ではない
+    t = re.sub(r"1枚(?=の?(?:絵|画像))", "", re.sub(rf"(この|その)1{unit}", r"\1", t))      # 「この 1 枚」「1 枚絵」は番号ではない
     got: list[int] = []
     for m in re.finditer(rf"(\d+)(?:{unit}目?)?(?:から|〜|~|-)(\d+){unit}", t):
         got += range(int(m[1]), int(m[2]) + 1)
@@ -170,7 +170,7 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
             raise ValueError(f"頼まれていない {page.no} ページ目を直そうとしている")
         if op.get("do") == "page" and op.get("layer") == "look":
             op |= {"layer": "text", "look": True}
-        elif not (op.get("do") == "page" and op.get("layer") == "text"):      # 見た目だけの直しは、文字の層の差し替えにしか無い
+        elif not (op.get("do") == "page" and op.get("layer") == "text"):      # 見た目だけの直しは、テキストの層の差し替えにしか無い
             op.pop("look", None)
         if page:                                             # 番号でなく id で持つ（前の直しや、外の並べ替えで番号がずれても、同じページに当たる）
             op["page"] = page.id
