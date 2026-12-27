@@ -575,7 +575,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--move-to", type=int, help="この番号へ動かす")
     p.add_argument("--remove", action="store_true", help="並びから外す（ファイルは残す）")
     off = p.add_mutually_exclusive_group()
-    off.add_argument("--hide", action="store_true", help="ページを隠す（消さない。出力とページ番号から外れる）")
+    off.add_argument("--hide", action="store_true", help="ページを隠す（非表示スライドに設定。消さない。出力とページ番号から外れる）")
     off.add_argument("--show", action="store_true", help="隠したページを出す（id で指す）")
     p.add_argument("--op", help="直しの JSON（1 つか並び。- なら stdin。core/slidecore/edit.py の先頭に一覧）")
     p.set_defaults(func=cmd_edit)

@@ -535,15 +535,15 @@ class ReadingTests(StudioCase):
 
 class DoorTests(StudioCase):
     def test_frame_script_only_in_the_screen(self) -> None:
-        """直す画面の中の動きは、画面の枠で開くときだけ足す。資料の CSP には、その分のハッシュが入る。"""
+        """画面の側の動きは、スライドショーの枠で開くときだけ足す。資料の CSP には、その分のハッシュが入る。"""
         root = make(self.work)
         d = self.desk([])
         url = self.serve(d)
         disk = (root / "out" / "deck.html").read_bytes()
         self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html")[2], disk)
-        got = self.hit(url, "GET", "/d/desk/deck.html?frame=1")[2].decode("utf-8")
+        got = self.hit(url, "GET", "/d/desk/deck.html?show=1")[2].decode("utf-8")
         js = got.rsplit("<script>", 1)[1].split("</script>")[0]
-        self.assertIn('qs: "wheel"', js)
+        self.assertIn('qs: "leave"', js)
         self.assertIn("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'", got.split("</head>")[0])
 
     def test_only_our_screen_can_write(self) -> None:
@@ -667,7 +667,8 @@ class AloneTests(unittest.TestCase):
     def test_no_old_server(self) -> None:
         """画面は、DB も、外した前のエンジンも読まない。"""
         code = "import sys; import quick_slide.studio.main, quick_slide.studio.server; print('\\n'.join(m for m in sys.modules if m.startswith('quick_slide.')))"
-        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True,
+                             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}).stdout.split()      # run.sh を通さずに流しても、この写しを読む
         self.assertEqual({m for m in got if not m.startswith("quick_slide.studio")},
                          {f"quick_slide.{m}" for m in ("childenv", "clidirs", "oscompat", "worker", "worker.proc", "writer", "writer.backends")})
 
