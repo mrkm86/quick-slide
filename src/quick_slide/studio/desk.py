@@ -15,7 +15,7 @@ from urllib.parse import quote
 from . import make as M
 from . import say as S
 from . import shelf
-from .engine import Engine, EngineFailed, deckio, edit, newest, oscompat, out_of, painter, places, report, sources, stamp, tastes
+from .engine import Engine, EngineFailed, building, deckio, edit, newest, oscompat, out_of, painter, places, report, sources, stamp, tastes
 from .writer import Writer, WriterFailed
 
 WAITING = 5                       # 順番待ちの上限
@@ -123,8 +123,15 @@ class Desk:
         except (OSError, ValueError, AttributeError, TypeError):
             title, pages, kind = None, 0, ""
         shot = out_of(root) / "slides" / "slide-01.png"
-        return {"key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages, "kind": kind,
-                "updated": newest(sources(root)) // 1_000_000_000, "pinned": shelf.marked(root, "pin"), "archived": shelf.marked(root, "archive"), "alone": root == self.work, "image": _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")}
+        image = _picture(shot, f"/d/{quote(self.key(root))}/slides/slide-01.png")
+        return {"drawing": not image and self._drawing(root), "key": self.key(root), "title": str(title or root.name), "open": root == self.root, "pages": pages, "kind": kind,
+                "updated": newest(sources(root)) // 1_000_000_000, "pinned": shelf.marked(root, "pin"), "archived": shelf.marked(root, "archive"), "alone": root == self.work, "image": image}
+
+    def _drawing(self, root: Path) -> bool:
+        """絵の無い所が、待てば出るか。描いている最中か、この画面がこれから描く。描けなかった物・描く人のいない物は False。"""
+        if building(root):
+            return True
+        return root == self.root and (self.todo > 0 or (sources(root) != self.seen and not self.engine.fresh(root)))
 
     def _deck(self) -> dict | None:
         root = self.root
@@ -158,7 +165,7 @@ class Desk:
         seen = {p["id"]: p for p in pages}
         order = [{"id": p.id, "title": p.title, "hidden": not p.no, "image": seen[p.id]["image"] if p.no else _picture(places.work(root) / "hidden" / f"{p.id}.png", f"{url}hidden/{p.id}.png")}
                  for p in sorted([*deck.pages, *deck.hidden], key=lambda p: p.at)]      # 一覧の並び（隠したページも）
-        return {**base, "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
+        return {**base, "drawing": self._drawing(root), "title": deck.title, "page": self.page, "pages": pages, "order": order, "taste": str(deck.raw.get("taste") or deckio.DEFAULT_TASTE), "brand": deck.raw.get("brand") if isinstance(deck.raw.get("brand"), str) else "",
                 "errors": rep["errors"], "warnings": rep["warnings"], "url": f"{url}deck.html" if stamp(root) else "", "history": edit.history(root),
                 "empty": [p["no"] for p in rep["pages"] for f in p["findings"] if f["rule"] == "empty-slot"],
                 "files": [{"name": n, "url": url + n} for n in ("deck.html", "deck.pdf", "deck.pptx", "deck.mp4") if (out_of(root) / n).is_file()],
@@ -444,7 +451,8 @@ class Desk:
         while not self.halt.wait(POLL):
             try:
                 root = self.root
-                now = tuple((self.key(d), (d / "deck.json").stat().st_mtime_ns) for d in self.decks())
+                now = tuple((self.key(d), (d / "deck.json").stat().st_mtime_ns, stamp(d),        # 表紙が描けた・描き始めた、も一覧に映す
+                             not (out_of(d) / "slides" / "slide-01.png").is_file() and building(d)) for d in self.decks())
                 if now != names:
                     names = now
                     self.bump()

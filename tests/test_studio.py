@@ -31,6 +31,8 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 from quick_slide.studio import shelf
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy, Desk
+from quick_slide.studio.engine import out_of
+from slidecore import cli
 from quick_slide.studio.engine import EngineFailed, deckio, edit
 from quick_slide.studio.server import Access, serve
 from quick_slide.studio.writer import Writer, WriterFailed
@@ -476,6 +478,15 @@ class CardTests(StudioCase):
         f.parent.write_bytes(b"x")                                                # 書けなくても、画面は使える
         self.assertEqual(say("cover"), 200)
         self.assertEqual(json.loads(self.hit(self.url, "GET", "/api/state?deck=" + quote(self.key, safe=""))[2])["deck"]["page"], "cover")
+
+    def test_missing_pictures_say_whether_to_wait(self) -> None:
+        """表紙の無いカードは、どこかが描いている間だけ「待てば出る」。描く人がいなければ出ないと言う。"""
+        self.d.root = None                                                     # 一覧を見ているだけの画面
+        shutil.rmtree(out_of(self.root), ignore_errors=True)                   # まだ描いていない資料
+        self.assertEqual((self.rows()[self.key]["image"], self.rows()[self.key]["drawing"]), ("", False))
+        with cli.alone(out_of(self.root)):                                     # 会話の側の書き出しが描いている
+            self.assertTrue(self.rows()[self.key]["drawing"])
+        self.assertFalse(self.rows()[self.key]["drawing"])
 
     def test_marks_stay_inside_the_deck(self) -> None:
         was = self.rows()[self.key]["updated"]

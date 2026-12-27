@@ -16,7 +16,8 @@ if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
 from studio_helpers import WIDE, StudioCase, make  # noqa: E402
-from quick_slide.studio.engine import edit  # noqa: E402
+from quick_slide.studio.engine import edit, out_of  # noqa: E402
+from slidecore import cli  # noqa: E402
 
 from . import browser  # noqa: E402
 
@@ -160,7 +161,7 @@ class StudioScreenTest(StudioCase):
         page, by = self.screen(self.desk([]))
         page.until("state.deck.pages.every((p) => p.checked) && !state.busy", seconds=90, what="描けること")
         frames = "document.querySelectorAll('iframe.live').length"
-        here = lambda words: page.until(f"sheets.get('steps').row.count.textContent + ' ' + sheets.get('steps').row.play.title === {json.dumps(words)}", what=words)
+        here = lambda words: page.until(f"sheets.get('steps').row.place.textContent + ' ' + sheets.get('steps').row.play.title === {json.dumps(words)}", what=words)
         self.assertEqual(page.eval(frames), 0)
         by.press("次の動きへ")
         page.until("document.querySelectorAll('iframe.live.on').length === 1", what="枠の用意")
@@ -199,9 +200,37 @@ class StudioScreenTest(StudioCase):
         page.until(f"state.deck.stamp !== {json.dumps(stamp)} && document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && {frames} === 1", seconds=90, what="新しい中身の枠")
         here("2 / 3 動きを再生")
 
+        with cli.alone(out_of(root)):                                         # ほかの書き出しが、出力を消して描き直している間
+            info = out_of(root) / "deck-info.json"
+            saved = info.read_bytes()
+            info.unlink()
+            shots = out_of(root) / "slides"
+            shots.rename(out_of(root) / "slides.away")
+            page.until("state.deck.drawing && !state.deck.pages.at(-1).steps.length", what="描き直しの途中")
+            here("2 / 3 動きを再生")
+            self.assertEqual(page.eval(frames), 1, "描き直しの途中で、枠を外した")
+            page.eval("Live.drop(); render()")
+            self.assertEqual(page.eval("[sheets.get('steps').row.note.hidden, sheets.get('steps').row.box.hidden, sheets.get('steps').row.play.hidden]"), [False, False, True])
+            (out_of(root) / "slides.away").rename(shots)
+            info.write_bytes(saved)
+        page.until("!state.busy && !state.waiting && !state.deck.drawing && state.deck.pages.at(-1).steps.length === 3", seconds=90, what="描き直しの終わり")
+        page.eval("sheets.get('steps').row.next.click()")
+        page.until("!!document.querySelector('iframe.live.on')", what="枠の用意")
+
+        stamp = page.eval("state.deck.stamp")
+        f.write_text(f.read_text(encoding="utf-8").replace("500,500,500", "60000,60000,60000"), encoding="utf-8", newline="\n")
+        page.until(f"state.deck.stamp !== {json.dumps(stamp)} && document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && !state.busy && !state.deck.drawing", seconds=90, what="長い資料の枠")
+        by.press("動きを再生")
+        page.until("sheets.get('steps').row.play.title === '動きを止める'", what="再生中")
+        old = page.eval("document.querySelector('iframe.live').src")
+        f.write_text(f.read_text(encoding="utf-8").replace("直したページ", "もう一度直したページ"), encoding="utf-8", newline="\n")
+        page.until(f"!state.busy && !state.deck.drawing && !{json.dumps(old)}.includes('v=' + state.deck.stamp)", seconds=90, what="再生中の描き直し")
+        self.assertEqual(page.eval(f"[{frames}, document.querySelector('iframe.live').src]"), [1, old], "再生中に枠を取り替えた")
+        by.press("動きを止める")
+        page.until(f"document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && {frames} === 1", seconds=30, what="止めたら取り替える")
+
         page.eval("scrollTo(0, 0)")
         page.until(f"{frames} === 0", what="離れたら画像に戻す")
-        here("2 / 3 動きを再生")
 
     def test_the_viewed_page_is_recorded(self) -> None:
         """画面を開いたときと、ページを選んだとき（非表示スライドも）に、見ているページが .slide/view.json に残る。"""

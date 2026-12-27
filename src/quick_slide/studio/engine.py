@@ -68,6 +68,21 @@ def out_of(root: Path) -> Path:
     return places.here(root)[0]
 
 
+def building(root: Path) -> bool:
+    """いま、どこかの書き出し（画面や会話）がこの資料を描いているか。描く側が持つロックを、待たずに確かめる。"""
+    try:
+        fd = os.open(out_of(root) / ".build.lock", os.O_RDWR | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return False
+    try:
+        if not oscompat.lock_nowait(fd):
+            return True
+        oscompat.unlock(fd)
+        return False
+    finally:
+        os.close(fd)
+
+
 def stamp(root: Path) -> int:
     f = out_of(root) / "deck-info.json"
     return f.stat().st_mtime_ns if f.is_file() else 0
