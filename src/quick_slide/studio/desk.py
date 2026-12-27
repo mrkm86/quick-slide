@@ -29,7 +29,7 @@ class Busy(Exception):
 
 
 def _lost(rep: dict) -> str:
-    """作れなかった出力の知らせ。検査の結果は画面に出さない（docs/adr/0054-checks-off-the-screen.md）。"""
+    """作れなかった出力の知らせ。検査の結果は画面に出さない（docs/adr/0055-checks-off-the-screen.md）。"""
     return f"。作れなかった出力がある: {'・'.join(rep['failed'])}" if rep.get("failed") else ""
 
 
