@@ -490,7 +490,7 @@ def cmd_new(a) -> int:
     if kind != "image" and not page.exists():
         page.write_text(re.sub(r"(<h1[^>]*>).*?(</h1>)", lambda m: m[1] + html.escape(a.title) + m[2], STARTER["cover"], flags=re.S) if a.title else STARTER["cover"], encoding="utf-8")
     title = a.title or "資料の題"
-    first = {"id": "cover", "title": title, **({"draw": {"words": [title], "scene": "何を、どんな様子で描くか（人・物・場所・時間・見る角度）"}} if kind == "image" else {"file": "pages/01-cover.html"}), "talk": ""}
+    first = {"id": "cover", "title": title, **({"draw": {"words": [title], "scene": "何を、どんな様子で描くか（人・物・場所・時間・見る角度）"}} if kind == "image" else {"file": "pages/01-cover.html", **({"mode": "html"} if kind == "motion" else {})}), "talk": ""}
     raw = {"title": title, **({"mode": kind} if kind != "html" else {}), "taste": a.taste or D.DEFAULT_TASTE, **({"brand": brand} if brand else {}), "footer": "", "page_numbers": True,
            **({"player": {"notes": True, "sound": True}} if kind == "motion" else {}), "pages": [first]}
     (root / "deck.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

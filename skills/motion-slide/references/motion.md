@@ -4,7 +4,7 @@
 
 ```bash
 python3 <motion-slide のフォルダ>/scripts/motion_slide.py new <作業フォルダ>/<日付>_<名前> --title "…"      # 最初に 1 回。deck.json を手で作らない
-# ページを書く。new が置いた見本のページは、書き換えるか消す
+# ページを書く。new が置いた表紙は、動かないページ（deck.json に "mode": "html"）。動くページに書き換えるなら、その mode を消す。要らなければ、ページごと消す
 python3 <motion-slide のフォルダ>/scripts/motion_slide.py build <作業フォルダ>/<日付>_<名前> --here --no-fill      # 最後に必ず。直したら、もう一度
 ```
 

@@ -243,7 +243,7 @@ def t_mixed_deck():
 
 
 def t_motion_new_video():
-    """`new` の雛形は motion と player を書き込む。動画は時刻表のとおりの長さで、音が重なる（ffmpeg があるとき）"""
+    """`new` の雛形は motion と player を書き込み、作った直後の検査は誤り 0・注意 0。動画は時刻表のとおりの長さで、音が重なる（ffmpeg があるとき）"""
     def run(*a, ok=0):
         r = subprocess.run([sys.executable, str(MOTION), *map(str, a)], capture_output=True, timeout=300)
         check(r.returncode == ok, (r.stdout + r.stderr).decode("utf-8", "replace"))
@@ -252,6 +252,8 @@ def t_motion_new_video():
     run("new", root, "--title", "話の題")
     raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
     check(raw["mode"] == "motion" and raw["player"] == {"notes": True, "sound": True}, str(raw))
+    rep = inspect(root, rc=0)
+    check(rep["errors"] == rep["warnings"] == 0 and [p["mode"] for p in rep["pages"]] == ["html"], str(rep["pages"]))
     src = deck({"flow": FLOW, "num": NUM}, mode="motion", player={"sound": True})
     out = built(src, "--format", "png")
     table = run("video", out / "deck.html", "--times")

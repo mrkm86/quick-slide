@@ -17,7 +17,7 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 
 | したいこと | 入口 |
 |---|---|
-| 雛形を作る（`mode: motion` と `player` が入る） | `new <フォルダ> --title "…" [--taste …] [--brand "#1c4fd6"]` |
+| 雛形を作る（`mode: motion` と `player`、動かない表紙 1 枚が入る） | `new <フォルダ> --title "…" [--taste …] [--brand "#1c4fd6"]` |
 | 検査だけ | `check <資料> --here` |
 | 検査して書き出す | `build <資料> --here --no-fill [--format pdf,png,thumbs,pptx,mp4]`（資料の `out/` に出る。`mp4` は書いたときだけ。`--no-fill` を外すと、まだ無い絵を描く） |
 | 動画を途中から・コマ数を変えて撮る／段の時刻表を見る | `video <書き出した deck.html> [--out <mp4>] [--from 3.1]`／`video … --times` |
@@ -73,7 +73,7 @@ html-slide と同じ `deck.json`・`pages/*.html`・`assets/`。違いは 2 つ�
 ## 直すとき
 
 - 「3 ページ目は順に出して」: そのページの要素に `data-step` を足し、`mode` を `motion` にする。中身の HTML は変えない
-- 「動きを無くして」: そのページの時間の属性を消す（`mode` は発表の部品と現れ方を決めるだけで、`html` にしても段は残る）。ページは最後の段の形で残る
+- 「動きを無くして」: そのページの時間の属性を消す（`mode` は発表の部品と現れ方を決めるだけで、`html` にしても段は残る）。ページは最後の段の形で残る。初めから動きの無いページなら、`edit <資料> --page <番号> --mode html`
 - 「もっとゆっくり」: 1 ページだけなら `<section data-times="…">` の数を増やす。資料の全部なら、テイストの `motion`（[`tastes.md`](../../core/references/tastes.md)）か `player.dur`
 
 ## 出力
