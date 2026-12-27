@@ -28,7 +28,7 @@ from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import EngineFailed, deckio, edit
-from quick_slide.studio.server import serve
+from quick_slide.studio.server import Access, serve
 from quick_slide.studio.writer import Writer, WriterFailed
 
 SHORT = "来月から始める"
@@ -512,6 +512,43 @@ class DoorTests(StudioCase):
         self.assertEqual(self.hit(url, "GET", "/api/state?deck=nothing")[0], 404)
         self.assertEqual(self.hit(url, "GET", "/api/state?deck=..%2F..")[0], 404)
         self.assertEqual(self.hit(url, "POST", "/api/undo", {}, X_Deck="nothing")[0], 400)
+
+    def test_other_names_only_when_configured(self) -> None:
+        """指定が無ければ localhost だけ。指定した名前は通し、ほかは断る。見出しで人を絞れる。localhost は今までどおり。"""
+        make(self.work)
+        d = self.desk([])
+        far = "machine.example.net:10447"
+
+        def serving(cfg) -> str:
+            srv = serve(d, 0, access=Access(cfg))
+            t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            t.start()
+            self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(10)))
+            return f"http://127.0.0.1:{srv.server_address[1]}"
+
+        def get(url: str, **headers) -> int:
+            return self.hit(url, "GET", "/api/state", **headers)[0]
+
+        def post(url: str, **headers) -> int:
+            return self.hit(url, "POST", "/api/page", {"page": "end"}, **headers)[0]
+
+        url = serving(None)
+        self.assertEqual((get(url), get(url, Host=far), post(url, Host=far)), (200, 403, 403))
+        url = serving({"allow_hosts": [far]})
+        self.assertEqual((get(url), get(url, Host=far), get(url, Host="other.example.net")), (200, 200, 403))
+        self.assertEqual(post(url, Host=far, Origin=f"https://{far}"), 200)
+        for origin in ("https://other.example.net", "http://127.0.0.1:1"):
+            self.assertEqual(post(url, Host=far, Origin=origin), 403, origin)
+        self.assertEqual(post(url, Origin=f"https://{far}"), 403, "localhost 宛ての要求に、ほかの名前の出どころは通さない")
+        url = serving({"allow_hosts": [far], "user_header": "X-Example-User", "users": ["someone@example.com"]})
+        ok, ng = {"X_Example_User": "someone@example.com"}, {"X_Example_User": "another@example.com"}
+        self.assertEqual((get(url, Host=far, **ok), get(url, Host=far), get(url, Host=far, **ng)), (200, 403, 403))
+        self.assertEqual((post(url, Host=far, Origin=f"https://{far}", **ok), post(url, Host=far, **ng)), (200, 403))
+        self.assertEqual((get(url), post(url), get(url, **ng)), (200, 200, 403), "中継が名前を書き換えても、合わない人は通さない")
+        self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html", Host=far)[0], 403)
+        for bad in ({"allow_hosts": "x"}, {"users": ["a"]}, {"user_header": "X-Example-User"}, {"allowhosts": []}, ["x"]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Access(bad)
 
     def test_waiting_line(self) -> None:
         """変わったら、待っている口がすぐ返る。"""
