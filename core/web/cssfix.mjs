@@ -3,6 +3,7 @@
 // - 入れ子の数を数えて規則に分ける。閉じ忘れ（{・括弧・引用符）は閉じ、余った } と ) は捨てる（@scope の外へ抜けられない）
 // - 残りの規則は @scope（ページの外枠。フッタなどの枠は除く）の中へ。:scope・:root・html・body と一番外の & は、一番外の section の印に読み替える
 //   （@scope の中の選択子は「根の子孫」にしか当たらない。根を section にすると、section{…} や #id が section 自身に効かない）
+// - 段の印（.qs-page[data-qs-stop="2"]）も、同じ印の付いた section に読み替える
 // - @keyframes・@font-face・@property は外へ出し、名前（動き・字体・変数）はページごとに変える。@import・@page・@charset・@namespace は落とす
 // - #id と url(#id) はページごとの id（ctx.ids の対応）に、vw・vh は舞台の px に直す（画面の大きさで組みが変わらないように）
 // - url() と image-set() の参照は onUrl(参照) の返り値に置き換える
@@ -154,13 +155,14 @@ function fixPrelude(tokens, ctx, top = false, own = false) {
     const k = tokens[i], prev = tokens[i - 1] || "";
     if (k[0] === "#" && k.length > 1) s += "#" + (ctx.ids && ctx.ids.has(plain(k.slice(1))) ? ctx.ids.get(plain(k.slice(1))) : k.slice(1));
     else if (!own && /^(root|scope)$/i.test(k) && prev === ":" && tokens[i - 2] !== ":") s = s.slice(0, -1) + SECTION;
+    else if (!own && k === "qs-page" && prev === "." && tokens[i + 1] === "[" && tokens[i + 2] === "data-qs-stop") s = s.slice(0, -1) + SECTION;      // 外枠は範囲の根なので選べない。段の印は section にも付く
     else if (!own && /^(html|body)$/i.test(k) && !/[.\]:-]$/.test(prev)) s += SECTION;
     else if (top && !own && k === "&") s += SECTION;
     else if (ctx.fields && /^["']|^[-\w\u0080-\uffff]/.test(k) && field(s, unquote(k), ctx.fields)) s += JSON.stringify(ctx.prefix + unquote(k));      // [name="…"]
     else s += k;
   }
   // 「html body .x」は同じ印が 2 つ続くと何にも当たらないので 1 つにまとめる
-  return s.trim().replace(/(\[data-qs-section\])(?:\s*>?\s*\[data-qs-section\])+/g, "$1");
+  return s.trim().replace(/(\[data-qs-section\])(?:\s*>?\s*\[data-qs-section\])+/g, "$1").replace(/(\[data-qs-section\]\[data-qs-stop[^\]]*\])\s*>\s*section(?![-\w])/g, "$1");
 }
 
 /** 宣言の列（style="" の中身）。 */

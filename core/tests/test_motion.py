@@ -128,6 +128,21 @@ def t_motion_tempo():
     check(got["pitch"] < got["quiet"] == 1 < got["paper"], str(got))
 
 
+def t_motion_stop_css():
+    """ページの CSS が、いまの段の印で変わる（:scope[data-qs-stop]・.qs-page[data-qs-stop]）。戻すと戻り、ほかのページには効かず、段の検査はその形を見る"""
+    page = """<section><style>.b{position:absolute;left:0;top:300px;transform:translateX(100px);transition:transform .4s}
+:scope[data-qs-stop="1"] .a{transform:translateX(200px)}.qs-page[data-qs-stop="1"] .c,.qs-page[data-qs-stop="2"] .c{transform:translateX(300px)}
+.qs-page[data-qs-stop="2"] > section .d{transform:translateX(2500px)}</style><h2>印で動く</h2><i data-step="1" data-enter="none"></i><i data-step="2" data-enter="none"></i>
+<p class="b a">甲</p><p class="b c" style="top:500px">乙</p><p class="b d" style="top:700px">丙</p></section>"""
+    out = tmp()
+    cli("build", deck({"p1": page, "p2": '<section><h2>別のページ</h2><p class="b a">甲</p><p class="b c">乙</p></section>'}, mode="motion"), "--out", out, "--no-fill", "--format", "png", ok=2)
+    rep = json.loads((out / "inspect.json").read_text(encoding="utf-8"))
+    got = probe("motion_probe.mjs", out / "deck.html", "stop")
+    check(got["xs"] == [[100, 100, 100], [200, 300, 100], [100, 300, 2500]], str(got["xs"]))
+    check(got["back"] == got["xs"][1] and got["runs"] and got["other"] == [0, 0], str(got))
+    check("stage-overflow" in rules(rep, "p1") and not rules(rep, "p2"), str(rep))
+
+
 def t_motion_review():
     """review は、段のあるページの下に、段の順に画面と語りを並べる。段の番号が飛んでいても、画像は出る順。押すと大きな枠に映る。動かないページには出さない"""
     import re
