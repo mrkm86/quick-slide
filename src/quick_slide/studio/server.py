@@ -12,6 +12,7 @@ import hashlib
 import json
 import mimetypes
 import re
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -43,7 +44,24 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, desk: Desk, port: int) -> None:
         self.desk = desk
+        self.desks: dict[str, Desk] = {}                 # 資料ごとの机（URL の /slides/<名前>）
+        self.making = threading.Lock()
         super().__init__(("127.0.0.1", port), Handler)
+
+    def desk_for(self, key: str) -> Desk:
+        """key の資料を受け持つ机。無ければ作る。資料が無ければ DeckError。key が空なら、一覧の机。"""
+        with self.making:
+            hub = self.desk
+            if not key or (hub.root and hub.key(hub.root) == key):
+                return hub
+            if key not in self.desks:
+                self.desks[key] = hub.sibling(key)
+            return self.desks[key]
+
+    def server_close(self) -> None:
+        for d in getattr(self, "desks", {}).values():
+            d.close()
+        super().server_close()
 
     def server_bind(self) -> None:
         oscompat.bind_exclusively(self.socket)
@@ -81,12 +99,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ours():
             return self._json(403, {"error": "この画面は localhost でだけ開ける"})
         u = urlsplit(self.path)
-        if u.path in PAGES:
-            f = WEB / PAGES[u.path]
+        page = "/" if u.path == "/slides" or u.path.startswith("/slides/") else u.path          # どの資料かは、画面の側が URL から読む
+        if page in PAGES:
+            f = WEB / PAGES[page]
             return self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or "text/plain") + "; charset=utf-8", Content_Security_Policy=CSP)
         if u.path == "/api/state":
-            since = parse_qs(u.query).get("since", ["0"])[0]
-            return self._json(200, self.server.desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else self.server.desk.state())
+            q = parse_qs(u.query)
+            since = q.get("since", ["0"])[0]
+            try:
+                desk = self.server.desk_for(q.get("deck", [""])[0])
+            except deckio.DeckError as e:
+                return self._json(404, {"error": str(e)})
+            return self._json(200, desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else desk.state())
         if u.path.startswith("/d/"):
             return self._deck(unquote(u.path[3:]), bool({"frame", "show"} & set(parse_qs(u.query))))
         return self._json(404, {"error": "無い"})
@@ -137,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(200, {"ok": True, "n": n})                  # n は順番待ちの何件目か（待たせない頼みは null）
 
     def _do(self, path: str, a: dict) -> None:
-        desk = self.server.desk
+        desk = self.server.desk_for(unquote(self.headers.get("X-Deck") or ""))
         text = str(a.get("text") or "").strip()
         if path == "/api/say":
             if not text:
@@ -145,10 +169,6 @@ class Handler(BaseHTTPRequestHandler):
             if text.rstrip("。") in ("止めて", "止める", "中止"):
                 return desk.ask("stop")
             return desk.ask("say", text=text)
-        if path == "/api/new":
-            if not text:
-                raise deckio.DeckError("どんな資料かを 1 文で書く")
-            return desk.ask("new", text=text, material=str(a.get("material") or ""))
         if path == "/api/open":
             return desk.open(str(a["deck"]))
         if path == "/api/page":
