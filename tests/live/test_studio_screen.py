@@ -414,7 +414,8 @@ class StudioScreenTest(StudioCase):
         page.eval("document.querySelector('#decks a[href=\"/slides/other\"]').click()")
         page.until(f"location.pathname === '/slides/other' && {ready}", seconds=90, what="資料へ移る")
         self.assertEqual(page.eval("document.title"), "窓口をひとつに - Quick Slide")
-        self.assertEqual(page.eval("document.querySelector('#app-list a').getAttribute('href')"), "/")
+        self.assertEqual(page.eval("[...document.querySelectorAll('#app-list [role=menuitem]')].filter((x) => !x.closest('[hidden]:not(#app-list)')).map((x) => x.textContent)"),
+                         ["スライドショー（全画面）", "エクスポート", "操作の履歴"])      # 一覧へ戻るのは、帯の左端の ‹
         page.eval("history.back()")
         page.until("location.pathname === '/' && document.querySelectorAll('#decks a').length === 2", what="戻るで一覧")
         self.assertTrue(page.eval("document.getElementById('back').hidden && !document.getElementById('hero').hidden && document.querySelector('#hero svg').getBoundingClientRect().width > 200"), "一覧に挿絵が無い")
