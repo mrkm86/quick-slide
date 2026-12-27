@@ -438,3 +438,58 @@ def t_words_in_picture():
                        (("--op", json.dumps({"do": "words", "page": 1, "item": 2, "to": "x", "was": "別の文"})), "当てなかった")):
         check(word in cli("edit", root, *args, ok=2)[2], f"{args} を通した")
     check((root / "deck.json").read_bytes() == keep, "断ったのに書き換わった")
+
+
+def t_hidden_pages():
+    """隠したページは出力とページ番号から外れ、間に隠したページがあっても、直しは正しいページに当たる。undo で戻る。最後の 1 枚は隠せない"""
+    root = deck(THREE)
+    start = digest(root)
+    order = lambda: [s["id"] for s in json.loads((root / "deck.json").read_text(encoding="utf-8"))["pages"]]
+    shown = lambda: [(p.no, p.id) for p in D.load(root).pages]
+    E.apply(root, {"do": "page-set", "page": "fig", "key": "hidden", "value": True})
+    d = D.load(root)
+    check(shown() == [(1, "cover"), (2, "end")] and [p.id for p in d.hidden] == ["fig"], str(shown()))
+    check("隠してある" in refused(E.apply, root, {"do": "words", "page": "fig", "item": 1, "to": "x"}), "隠したページを直した")
+    E.apply(root, {"do": "words", "page": 2, "item": 1, "to": "五月に始める"})
+    check("五月に始める" in (root / "pages" / "end.html").read_text(encoding="utf-8"), "2 ページ目が、隠したページになった")
+    E.apply(root, {"do": "mode", "page": 2, "value": "motion"})
+    check(json.loads((root / "deck.json").read_text(encoding="utf-8"))["pages"][2]["mode"] == "motion", "描き方が別のページに当たった")
+    E.apply(root, {"do": "move", "page": 2, "to": 1})
+    check(shown() == [(1, "end"), (2, "cover")], str(order()))
+    E.apply(root, {"do": "move", "page": "fig", "after": "end"})
+    check(order() == ["end", "fig", "cover"], str(order()))
+    E.apply(root, {"do": "move", "page": "cover", "after": 0})
+    check(order() == ["cover", "end", "fig"], str(order()))
+    E.apply(root, {"do": "add", "id": "extra", "title": "足した", "html": "<section><h2>足した</h2></section>", "after": "cover"})
+    check(order() == ["cover", "extra", "end", "fig"], str(order()))
+    check("使えない" in refused(E.apply, root, {"do": "add", "id": "fig", "title": "t", "html": "<section></section>"}), "隠した id を使い回した")
+    E.apply(root, {"do": "remove", "page": "end"})
+    check(order() == ["cover", "extra", "fig"], str(order()))
+    E.apply(root, {"do": "remove", "page": "extra"})
+    check("隠せない" in refused(E.apply, root, {"do": "page-set", "page": 1, "key": "hidden", "value": True}), "全部隠した")
+    check("外せない" in refused(E.apply, root, {"do": "remove", "page": 1}), "出すページが無くなる")
+    E.apply(root, {"do": "page-set", "page": "fig", "key": "hidden", "value": False})
+    check(shown() == [(1, "cover"), (2, "fig")] and "hidden" not in (root / "deck.json").read_text(encoding="utf-8"), str(shown()))
+    while E.last(root):
+        E.undo(root)
+    check(digest(root) == start, "元に戻らない")
+
+
+def t_hidden_left_out_of_outputs():
+    """隠したページは deck.html・画像・PDF・PPTX・ページ番号に出ない。前の回の絵は、出力のフォルダの外に控える"""
+    root = deck(THREE)
+    cli("build", root, "--here", ok=0)
+    cli("edit", root, "--page", "fig", "--hide", ok=0)
+    _, out, err = cli("build", root, "--here", ok=0)
+    info = json.loads((root / "out" / "deck-info.json").read_text(encoding="utf-8"))
+    html = (root / "out" / "deck.html").read_text(encoding="utf-8")
+    check(info["pages"] == 2 and [s["id"] for s in info["scenes"]] == ["cover", "end"], out + err)
+    check("待ち時間" not in html and len(list((root / "out" / "slides").glob("slide-*.png"))) == 2, "隠した中身が出力にある")
+    check((root / ".slide" / "hidden" / "fig.png").is_file(), "一覧の絵の控えが無い")
+    (root / ".slide" / "hidden" / "fig.png").unlink()                 # 一度も描いていない隠したページ（資料を写してきた直後など）
+    cli("build", root, "--here", ok=0)
+    check((root / ".slide" / "hidden" / "fig.png").is_file(), "控えの無い隠したページを描いていない")
+    check(len(list((root / "out" / "slides").glob("slide-*.png"))) == 2 and "待ち時間" not in (root / "out" / "deck.html").read_text(encoding="utf-8"), "控えを描いて、出力に混ざった")
+    check("隠したページ fig" in cli("layers", root, ok=0)[1], "会話の側から id が分からない")
+    cli("edit", root, "--page", "fig", "--show", ok=0)
+    check(len(D.load(root).pages) == 3, "出せない")

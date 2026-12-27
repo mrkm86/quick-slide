@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.client
 import json
 import os
@@ -360,6 +362,33 @@ class EditByWordsTests(StudioCase):
         self.assertGreater(d.v, v)
         self.assertIn("当番を決める", (root / "out" / "deck.html").read_text(encoding="utf-8"))
 
+    def test_hide_and_move_keep_the_seen_page(self) -> None:
+        """画面で隠す・並べ替えるとき、見ているページは動かない。見ていたページを隠したら、隣を見せる。"""
+        make(self.work)
+        d = self.desk([])
+
+        def op(**x) -> dict:
+            d.ask("op", op=x, label="直す")
+            s = self.idle(d, len(d.told) + 1)
+            self.assertTrue(s["told"][-1]["ok"], s["told"][-1])
+            return s["deck"]
+        d.look("plan")
+        s = op(do="move", page="end", after=0)
+        self.assertEqual((s["page"], [p["id"] for p in s["pages"]]), ("plan", ["end", "cover", "plan"]))
+        s = op(do="page-set", page="plan", key="hidden", value=True)
+        self.assertEqual((s["page"], [(x["id"], x["hidden"]) for x in s["order"]]), ("cover", [("end", False), ("cover", False), ("plan", True)]))
+        self.assertTrue(s["order"][2]["image"], "隠したページの絵が無い")
+
+    def test_hide_by_words(self) -> None:
+        """言葉で「隠して」と頼んでも、成功と出て描き直し、見ていたページの隣を見せる。"""
+        make(self.work)
+        d = self.desk([one({"do": "page-set", "page": 3, "key": "hidden", "value": True})])
+        d.look("end")
+        told = self.say(d, "3 ページ目を隠して")
+        self.assertTrue(told["ok"], told)
+        s = self.idle(d)["deck"]
+        self.assertEqual((s["page"], [p["checked"] for p in s["pages"]], [x["hidden"] for x in s["order"]]), ("plan", [True, True], [False, False, True]))
+
     def test_hand_painter_says_where_the_order_is(self) -> None:
         root = make(self.work)
         d = self.desk([one({"do": "mode", "page": 1, "value": "image", "draw": {"words": ["窓口をひとつに"], "scene": "朝の受付"}})])
@@ -447,6 +476,18 @@ class ReadingTests(StudioCase):
 
 
 class DoorTests(StudioCase):
+    def test_frame_script_only_in_the_screen(self) -> None:
+        """直す画面の中の動きは、画面の枠で開くときだけ足す。資料の CSP には、その分のハッシュが入る。"""
+        root = make(self.work)
+        d = self.desk([])
+        url = self.serve(d)
+        disk = (root / "out" / "deck.html").read_bytes()
+        self.assertEqual(self.hit(url, "GET", "/d/desk/deck.html")[2], disk)
+        got = self.hit(url, "GET", "/d/desk/deck.html?frame=1")[2].decode("utf-8")
+        js = got.rsplit("<script>", 1)[1].split("</script>")[0]
+        self.assertIn('qs: "wheel"', js)
+        self.assertIn("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'", got.split("</head>")[0])
+
     def test_only_our_screen_can_write(self) -> None:
         make(self.work)
         (self.work / "secret.txt").write_text("外に出さない", encoding="utf-8")

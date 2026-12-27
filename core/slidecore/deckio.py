@@ -5,7 +5,9 @@ deck.json:
     logo・logo_white・logo_position（bottom-right 既定・bottom-left・top-right）・brand（色・ロゴ・字体。"#rrggbb"・YAML のパス・{primary, accent, …}。brands.py）・
     mode（描き方の既定。html 既定・image・motion）・draw（1 枚絵のページの {style, note, look}）・
     player（発表の部品の {notes, sound, guide, autoplay, dur, bgm, bgm_volume}。motion のページがある資料に効く。modes.py）・
-    pages（[{id, file, title, talk, mode, draw, _memo, _ok, _wish, _characters}]）
+    pages（[{id, file, title, talk, mode, draw, hidden, _memo, _ok, _wish, _characters}]）
+- hidden: true のページは隠したページ。消さずに、出力とページ番号から外す。外すのはここ（load）だけで、`Deck.pages` は見えるページ（no は 1 から詰める）、
+  隠したページは `Deck.hidden`（no は 0）。番号で呼べるのは見えるページだけ。`at` は deck.json の pages の中の位置（書き換えるときは no ではなくこれ）
 - mode を省けば、どのスキルの入口から呼んでも html（同じ資料は同じ結果になる）。使わない方の file・draw は書いたまま残してよい（描き方を戻せる）
 - パスは deck.json のあるフォルダから。資料のフォルダの外は、ロゴ・テイスト・キャラの絵だけ指せる（ページの中の参照は中だけ）
 - 知らないキーは誤り（書き間違いに気づけるように）。`_` で始まるキーは見ない
@@ -26,7 +28,7 @@ DEFAULT_TASTE = "quiet"
 LOGO_POSITIONS = {"bottom-right": ["bottom-right", "bottom-left"], "bottom-left": ["bottom-left", "bottom-right"],
                   "top-right": ["top-right", "bottom-right"]}
 DECK_KEYS = {"title", "taste", "footer", "page_numbers", "watermark", "logo", "logo_white", "logo_position", "brand", "mode", "draw", "player", "pages"}
-PAGE_KEYS = {"id", "file", "title", "talk", "mode", "draw"}
+PAGE_KEYS = {"id", "file", "title", "talk", "mode", "draw", "hidden"}
 ID = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?")
 
 
@@ -53,6 +55,7 @@ class Page:
     mode: str = M.DEFAULT
     drawn: list = field(default_factory=list)      # 1 枚絵の中に描かせた文字
     draw: object = None                            # 1 枚絵のページの注文（中身は image_page が読む）
+    at: int = 0                                    # deck.json の pages の中の位置（0 から）
 
 
 @dataclass
@@ -62,6 +65,7 @@ class Deck:
     title: str
     pages: list
     began: int = 0                                 # 読み始めた時刻（ns）。これより後に変わった元のファイルは、読んでいないかもしれない
+    hidden: list = field(default_factory=list)     # 隠したページ
 
 
 def bad(rule: str, target: str, detail: str, fix: str = "", level: str = "error") -> dict:
@@ -100,12 +104,19 @@ def _talk(v) -> list:
 
 
 def pick(deck: Deck, page) -> Page:
-    """id か番号（1 から）のページ。数で渡せば番号、文字なら id が先（id が「2」のページもありうる）。"""
+    """id か番号（1 から）の、見えるページ。数で渡せば番号、文字なら id が先（id が「2」のページもありうる）。"""
     by = (lambda p: p.no == page), (lambda p: p.id == str(page)), (lambda p: str(p.no) == str(page))
     got = next((p for f in (by if isinstance(page, int) else by[1:]) for p in deck.pages if f(p)), None)
     if got is None:
+        if any(p.id == str(page) for p in deck.hidden):
+            raise DeckError(f"ページ「{page}」は隠してある。先に出す")
         raise DeckError(f"ページ「{page}」が無い（1〜{len(deck.pages)} か、{' / '.join(p.id for p in deck.pages)}）")
     return got
+
+
+def pick_any(deck: Deck, page) -> Page:
+    """隠したページも id で選べる pick（出す・動かす・外すのため）。"""
+    return next((p for p in deck.hidden if p.id == str(page)), None) or pick(deck, page)
 
 
 def load(path) -> Deck:
@@ -149,10 +160,15 @@ def load(path) -> Deck:
     specs = raw.get("pages")
     if not isinstance(specs, list) or not specs:
         raise DeckError("deck.json の pages は [{id, file, title}] の配列で書く（1 ページ以上）")
-    pages, seen = [], set()
-    for no, s in enumerate(specs, 1):
-        pages.append(_page(root, no, s, seen, mode))
-    return Deck(root, raw, title, pages, began)
+    pages, hidden, seen = [], [], set()
+    for at, s in enumerate(specs):
+        off = isinstance(s, dict) and s.get("hidden") is True
+        p = _page(root, 0 if off else len(pages) + 1, s, seen, mode)
+        p.at = at
+        (hidden if off else pages).append(p)
+    if not pages:
+        raise DeckError("出すページが 1 つも無い（どれかの hidden を外す）")
+    return Deck(root, raw, title, pages, began, hidden)
 
 
 def _page(root: Path, no: int, s, seen: set, mode: str = M.DEFAULT) -> Page:
@@ -176,6 +192,8 @@ def _page(root: Path, no: int, s, seen: set, mode: str = M.DEFAULT) -> Page:
     while p.id in seen:
         p.id += "-x"
     seen.add(p.id)
+    if not isinstance(s.get("hidden", False), bool):
+        errs.append(bad("deck", f"{no}枚目", "hidden は true か false で書く", "出すならキーごと外す"))
     title = s.get("title")
     if isinstance(title, str) and title.strip():
         p.title = title.strip()

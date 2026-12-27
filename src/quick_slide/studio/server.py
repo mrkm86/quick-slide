@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import mimetypes
 import re
@@ -14,16 +16,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .desk import Busy, Desk
-from .engine import REPO, deckio, oscompat, out_of
+from .engine import REPO, deckio, oscompat, out_of, places
 from .writer import WriterFailed
 
 WEB = REPO / "web" / "studio"
 PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
-FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
+FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx|mp4)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
+HIDDEN = re.compile(r"hidden/([a-z0-9][a-z0-9_-]*\.png)")
 WAIT = 20                          # 変わるのを待つ長さ（秒）
 BODY = 2_000_000
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 mimetypes.add_type("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx")
+
+
+def framed(deck: bytes) -> bytes:
+    """画面の枠で開く資料に、直す画面の中での動き（frame.js）を足す。配る deck.html は変えない。資料の CSP は script をハッシュで絞るので、その分を足す。"""
+    js = (WEB / "frame.js").read_text(encoding="utf-8").encode("utf-8")
+    allow = f"script-src 'sha256-{base64.b64encode(hashlib.sha256(js).digest()).decode()}' ".encode()
+    head, end, tail = deck.replace(b"script-src ", allow, 1).rpartition(b"</body>")
+    return head + b"<script>" + js + b"</script>" + end + tail if end else deck
 
 
 class Server(ThreadingHTTPServer):
@@ -77,21 +88,25 @@ class Handler(BaseHTTPRequestHandler):
             since = parse_qs(u.query).get("since", ["0"])[0]
             return self._json(200, self.server.desk.wait(int(since), WAIT) if since.isdigit() and since != "0" else self.server.desk.state())
         if u.path.startswith("/d/"):
-            return self._deck(unquote(u.path[3:]))
+            return self._deck(unquote(u.path[3:]), bool({"frame", "show"} & set(parse_qs(u.query))))
         return self._json(404, {"error": "無い"})
 
     do_HEAD = do_GET
 
-    def _deck(self, path: str) -> None:
+    def _deck(self, path: str, frame: bool) -> None:
         for root in self.server.desk.decks():
             key = self.server.desk.key(root) + "/"
+            if path.startswith(key) and (m := HIDDEN.fullmatch(path[len(key):])):      # 隠したページの前の絵（出力の外にある）
+                f = places.work(root) / "hidden" / m[1]
+                return self._send(200, f.read_bytes(), "image/png") if f.is_file() else self._json(404, {"error": "無い"})
             if path.startswith(key) and FILES.fullmatch(path[len(key):]):
                 f = (out_of(root) / path[len(key):]).resolve()
                 if not f.is_relative_to(out_of(root).resolve()) or not f.is_file():
                     break
                 more = {"Content_Security_Policy": "sandbox allow-scripts allow-downloads"} if f.suffix == ".html" else {}
                 kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-                return self._send(200, f.read_bytes(), kind + ("; charset=utf-8" if f.suffix == ".html" else ""), **more)
+                body = f.read_bytes()
+                return self._send(200, framed(body) if frame and f.name == "deck.html" else body, kind + ("; charset=utf-8" if f.suffix == ".html" else ""), **more)
         return self._json(404, {"error": "無い"})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -112,14 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "JSON が読めない"})
         try:
-            self._do(self.path, a)
+            n = self._do(self.path, a)
         except (deckio.DeckError, WriterFailed) as e:
             return self._json(400, {"error": str(e)})
         except Busy as e:
             return self._json(409, {"error": str(e)})
         except (KeyError, TypeError, ValueError):
             return self._json(400, {"error": "頼みごとの形が違う"})
-        return self._json(200, {"ok": True})
+        return self._json(200, {"ok": True, "n": n})                  # n は順番待ちの何件目か（待たせない頼みは null）
 
     def _do(self, path: str, a: dict) -> None:
         desk = self.server.desk
