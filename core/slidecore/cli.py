@@ -99,10 +99,20 @@ def cmd_check(a) -> int:
     return 2 if rep["errors"] else 0
 
 
-def clean(out: Path) -> None:
-    """前の回の出力を消す（作れなかったものが、前の回のまま残って成功に見えないように）。"""
+def current(out: Path, of: str, fmts) -> list[str]:
+    """今回は頼まれていないが、いまの中身から作ってある PDF・PPTX・動画。消さずに残す（別の回が渡すために作った物を、描き直しで失わない）。"""
+    try:
+        made = json.loads((out / "deck-info.json").read_text(encoding="utf-8"))["of"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [n for n in ("deck.pdf", "deck.pptx", "deck.mp4") if n.split(".")[1] not in fmts and (out / n).is_file() and isinstance(made, dict) and made.get(n) == of]
+
+
+def clean(out: Path, keep=()) -> None:
+    """前の回の出力を消す（作れなかったものが、前の回のまま残って成功に見えないように）。keep は残す名前。"""
     for n in MADE:
-        OS.unlink(out / n)
+        if n not in keep:
+            OS.unlink(out / n)
     for p in out.glob("thumbs-[0-9][0-9].png"):
         p.unlink()
     OUT.prune_pages(out / "slides", 0)
@@ -221,14 +231,17 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
         if only is None:
             print("前の出力をそのまま使えないので、全部のページを描く", file=sys.stderr)
     job["only"] = only
-    gone = [n for n in ("deck.pdf", "deck.pptx", "deck.mp4") if (out / n).is_file() and n.split(".")[1] not in fmts] if wanted is not None else []
+    of = PA._sum(stamps)                               # いまの中身の印。PDF・PPTX・動画が何から作られたかを控える
+    keep = current(out, of, fmts)
+    gone = [n for n in ("deck.pdf", "deck.pptx", "deck.mp4") if (out / n).is_file() and n.split(".")[1] not in fmts and n not in keep] if wanted is not None else []
     if gone:
         print(f"前の回の {'・'.join(gone)} は古くなったので消した。渡す前に build --format {','.join(n.split('.')[1] for n in gone)} で出し直す", file=sys.stderr)
     if only is None:
-        clean(out)
+        clean(out, keep)
     else:                                              # 前の回の画像は使う。作り直さない出力は、古いまま残さない
         for n in ("deck.pdf", "deck.pptx", "deck.mp4", "review.html"):
-            (out / n).unlink(missing_ok=True)
+            if n not in keep:
+                (out / n).unlink(missing_ok=True)
         for i in only:
             for p in (shots / "steps").glob(f"slide-{i + 1:02d}-*.png"):
                 p.unlink()
@@ -271,7 +284,7 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
     embedded = bool(job["faces"]) and all(f["data"] for f in job["faces"]) and len(job["faces"]) == len(taste.fonts)
     info = {"from": PL.out_mark(deck.root), "title": deck.title, "taste": taste.name, "brand": {"primary": taste.brand.primary, "accent": taste.brand.accent, "font": taste.brand.font}, "colors": taste.colors, "pages": len(deck.pages), "outputs": made, "failed": failed,
             "errors": rep["errors"], "warnings": rep["warnings"], "fonts": {"embedded": embedded, "used": result.get("fonts"), "notes": notes},
-            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "seconds": round(time.monotonic() - started, 1)}
+            "chrome": result.get("chrome"), "scenes": [{"id": p.id, "title": p.title, "steps": r["steps"], "talk": p.talks} for p, r in zip(deck.pages, rep["pages"])], "began": deck.began, "drawn": [p.id for i, p in enumerate(deck.pages) if only is None or i in only], "stamps": stamps, "of": {n: of for n in ("deck.pdf", "deck.pptx", "deck.mp4") if n in keep or n in made.values()}, "seconds": round(time.monotonic() - started, 1)}
     (out / "deck-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     C.say(rep, sys.stderr)
     PR.say(f"できた。誤り {rep['errors']} 件・警告 {rep['warnings']} 件")

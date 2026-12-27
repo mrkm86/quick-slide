@@ -175,6 +175,22 @@ def t_changed_says_what_it_drops():
     check("deck.pdf" in said and "出し直す" in said and not (root / "out" / "deck.pdf").exists(), said)
 
 
+def t_rebuild_keeps_current_files():
+    """中身が同じなら、描き直しは、別の回が作った PDF を消さない（画面が、渡すために出した物を失わせない）"""
+    root = deck(THREE)
+    pdf = root / "out" / "deck.pdf"
+    cli("build", root, "--here", "--format", "pdf", ok=0)          # 画像を出さない回のあとは、次の回が全部を描く
+    was = pdf.read_bytes()
+    for _ in range(2):                                             # 全部を描く回と、変わったページだけを描く回
+        said = cli("build", root, "--here", "--changed", ok=0)[2]
+        check(pdf.is_file() and pdf.read_bytes() == was and "消した" not in said, said)
+    cli("build", root, "--here", "--format", "png,pptx", ok=0)     # 別の形を頼んだ回でも残る
+    check(pdf.is_file() and (root / "out" / "deck.pptx").is_file(), "頼んでいない PDF が消えた")
+    E.apply(root, {"do": "words", "page": 3, "item": 1, "to": "五月に始める"})
+    cli("build", root, "--here", "--changed", ok=0)
+    check(not pdf.exists() and not (root / "out" / "deck.pptx").exists(), "古くなった物が残った")
+
+
 def t_edit_title_follows():
     """見出しと同じ題を付けたページは、見出しを替えると題も替わる。別の題なら、そのまま"""
     root = deck({"a": ("<section><h2>長い見出しを書いた</h2></section>", {"title": "長い見出しを書いた"}), "b": "<section><h2>別の見出し</h2></section>"})

@@ -25,6 +25,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from helpers import runnable
 from studio_helpers import PAGES, WIDE, StudioCase, files, make, one, page_no
 
+from quick_slide.studio import shelf
 from quick_slide.studio import say as S
 from quick_slide.studio.desk import Busy, Desk
 from quick_slide.studio.engine import EngineFailed, deckio, edit
@@ -418,6 +419,105 @@ class NoNewDeckTests(StudioCase):
         url = self.serve(d)
         self.assertEqual(self.hit(url, "POST", "/api/new", {"text": "資料を作って"})[0], 400)
         self.assertEqual(self.hit(url, "GET", "/slides")[0], 200)
+
+
+class CardTests(StudioCase):
+    """一覧のカードの操作。資料のフォルダの中の印と、作業フォルダの中の控えだけで持つ。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = make(self.work, "組/2026-01-02_二冊目 #2")
+        self.d = self.desk()
+        self.url = self.serve(self.d)
+        self.key = "組/2026-01-02_二冊目 #2"
+
+    def card(self, do: str, key: str = "", value=None, **headers) -> tuple[int, dict]:
+        code, _, body = self.hit(self.url, "POST", "/api/card", {"do": do, "deck": key or self.key, "value": value}, **headers)
+        return code, json.loads(body)
+
+    def rows(self) -> dict[str, dict]:
+        return {r["key"]: r for r in self.d.state()["decks"]}
+
+    def test_marks_stay_inside_the_deck(self) -> None:
+        was = self.rows()[self.key]["updated"]
+        for do, field in (("pin", "pinned"), ("archive", "archived")):
+            self.assertEqual(self.card(do, value=True)[0], 200)
+            self.assertEqual((self.rows()[self.key][field], self.rows()[self.key]["updated"]), (True, was))
+        self.assertEqual(sorted(f.name for f in (self.root / ".slide").iterdir() if f.name in ("pinned", "archived")), ["archived", "pinned"])
+        self.assertEqual(self.d.find(self.key), self.root)                     # アーカイブしても、URL では開ける
+        self.card("pin", value=False)
+        self.card("archive", value=False)
+        self.assertEqual((self.rows()[self.key]["pinned"], self.rows()[self.key]["archived"]), (False, False))
+
+    def test_rename_keeps_folder_and_cover(self) -> None:
+        cover = (self.root / "pages" / "cover.html").read_bytes()
+        self.assertEqual(self.card("rename", value="  客先 A への  提案 ")[0], 200)
+        self.assertEqual((self.rows()[self.key]["title"], (self.root / "pages" / "cover.html").read_bytes()), ("客先 A への 提案", cover))
+        self.assertEqual(self.card("rename", value=" ")[0], 400)
+
+    def test_copy(self) -> None:
+        (self.root / "out").mkdir(exist_ok=True)
+        (self.root / "out" / "deck.pdf").write_bytes(b"x")
+        for rel in ("pictures/a.png", "hidden/end.png", "pinned", "proposals.json"):
+            f = self.root / ".slide" / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b"x")
+        first, second = self.card("copy")[1]["key"], self.card("copy")[1]["key"]
+        day = time.strftime("%Y-%m-%d")
+        self.assertEqual((first, second), (f"組/{day}_二冊目 #2", f"組/{day}_二冊目 #2-2"))
+        made = self.work / first
+        self.assertEqual(self.rows()[first]["title"], "窓口をひとつに（コピー）")
+        self.assertEqual(files(made).keys(), files(self.root).keys())
+        self.assertEqual(sorted(f.relative_to(made / ".slide").as_posix() for f in (made / ".slide").rglob("*") if f.is_file() and f.name != "edit.lock"), ["hidden/end.png", "pictures/a.png"])
+        self.assertFalse((made / "out").exists())
+        self.assertEqual([p.name for p in made.parent.iterdir() if p.name.startswith(".")], [])
+
+    def test_copy_reuses_painted_pictures(self) -> None:
+        """絵のページを持つ資料の複製は、開いて描き直しても、絵を描き直さない。"""
+        root = make(self.work, "ehon")
+        d = self.desk([one({"do": "mode", "page": 1, "value": "image", "draw": {"words": ["窓口をひとつに"], "scene": "朝の受付"}})], self.painter())
+        d.open("ehon")
+        self.say(d, "表紙だけ絵に")
+        self.assertEqual(len(self.painted()), 1)
+        made = shelf.apply(d.work, root, "copy", None)[1]
+        d.open(d.key(made))
+        rep = d.engine.build(made)
+        self.assertEqual((len(self.painted()), [f["rule"] for f in rep["pages"][0]["findings"] if f["rule"] == "empty-slot"]), (1, []))
+
+    def test_trash_keeps_the_folder(self) -> None:
+        before = files(self.root)
+        for _ in range(2):                                                     # 同じ名前を 2 回消しても、ぶつからない
+            self.assertEqual(self.card("trash")[0], 200)
+            self.assertFalse(self.root.exists())
+            self.assertEqual(self.rows(), {})
+            make(self.work, self.key)
+        kept = sorted((self.work / ".trash").glob("*/組/*"))
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(files(kept[0]), before)
+
+    def test_refused(self) -> None:
+        for key in ("..", "無い", "組/../組/2026-01-02_二冊目 #2"):
+            self.assertEqual(self.card("trash", key)[0], 400, key)
+        self.assertEqual(self.card("trash", Origin="http://example.com")[0], 403)
+        self.assertEqual(self.card("trash", Host="example.com")[0], 403)
+        self.assertEqual(self.card("nope")[0], 400)
+        self.d.open(self.key)
+        self.idle(self.d)
+        go = threading.Event()
+        self.d.do_slow = lambda: go.wait(60) and "待った"
+        self.d.ask("slow", label="待つ")
+        self.assertEqual(self.card("trash")[0], 409)                           # 頼みごとの途中は消さない
+        go.set()
+        self.idle(self.d)
+        self.assertTrue(self.root.is_dir())
+
+    def test_folder_that_is_a_deck_itself(self) -> None:
+        d = self.desk()
+        d.work = self.root
+        for do in ("trash", "copy"):
+            with self.assertRaises(deckio.DeckError):
+                shelf.apply(d.work, self.root, do, None)
+        self.assertTrue(self.root.is_dir())
 
 
 class ReadingTests(StudioCase):
