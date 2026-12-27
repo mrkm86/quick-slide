@@ -18,7 +18,7 @@ RULES = {
     "low-contrast": "コントラスト不足", "missing-asset": "読めない画像", "missing-font": "読めない字体", "external-ref": "外への参照",
     "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方", "draw": "1 枚絵の注文", "drawn-text": "絵の中のテキスト",
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
-    "too-much-text": "テキストが多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの数", "motion": "時間の指定",
+    "too-much-text": "テキストが多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの数", "motion": "時間の指定", "no-title": "題が無い", "no-motion": "動きが無い",
     "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 
