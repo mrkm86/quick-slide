@@ -24,6 +24,8 @@ from .writer import WriterFailed
 
 WEB = REPO / "web" / "studio"
 PAGES = {"/": "index.html", "/studio.css": "studio.css", "/studio.js": "studio.js"}
+# タブ・ブックマーク・ホーム画面の印。/favicon.ico は、頁の指定を読まずに取りに来るブラウザ向け（中身は PNG）
+ICONS = {"/icon.svg": ("icon.svg", "image/svg+xml"), "/favicon.ico": ("favicon.png", "image/png"), "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
 FILES = re.compile(r"(?:deck\.(?:html|pdf|pptx|mp4)|thumbs(?:-\d\d)?\.png|slides/slide-\d+\.png|slides/steps/slide-\d+-\d+\.png)")
 HIDDEN = re.compile(r"hidden/([a-z0-9][a-z0-9_-]*\.png)")
 WAIT = 20                          # 変わるのを待つ長さ（秒）
@@ -153,6 +155,9 @@ class Handler(BaseHTTPRequestHandler):
         if page in PAGES:
             f = WEB / PAGES[page]
             return self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or "text/plain") + "; charset=utf-8", Content_Security_Policy=CSP)
+        if u.path in ICONS:
+            name, kind = ICONS[u.path]
+            return self._send(200, (WEB / name).read_bytes(), kind)
         if u.path == "/api/state":
             q = parse_qs(u.query)
             since = q.get("since", ["0"])[0]
