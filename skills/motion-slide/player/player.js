@@ -127,9 +127,9 @@
     dots.replaceChildren();
     if (x.stops > 1) for (var i = 0; i < x.stops; i++) dots.append(make("i", i === P.stop ? "now" : i < P.stop ? "done" : ""));
     bar.style.width = (n + 1) / total * 100 + "%";
-    said.textContent = (P.page + 1) + " / " + info.length + (x.stops > 1 ? "（" + (P.stop + 1) + " / " + x.stops + " 段）" : "");
+    said.textContent = (P.page + 1) + " / " + info.length + (x.stops > 1 ? "（動き " + (P.stop + 1) + " / " + x.stops + "）" : "");
     var t = NOTES[P.page] || [];
-    notes.textContent = (t.length > 1 ? t[P.stop] : t[0]) || "（この段の台本は無い）";
+    notes.textContent = (t.length > 1 ? t[P.stop] : t[0]) || "（この動きの台本は無い）";
   }
 
   /** 一覧。ページの最後の形を縮めて並べる（絵は持たない。開いたときに写す）。 */
@@ -153,7 +153,7 @@
           var row = make("div", "qs-steps");
           for (var k = 0; k < x.stops; k++) (function (k) {
             var b = make("button", "", String(k + 1));
-            b.type = "button"; b.setAttribute("aria-label", (i + 1) + "枚目の " + (k + 1) + " 段目を開く");
+            b.type = "button"; b.setAttribute("aria-label", (i + 1) + "枚目の " + (k + 1) + " 番目の動きを開く");
             b.addEventListener("click", function () { jump(i, k); });
             row.append(b);
           })(k);

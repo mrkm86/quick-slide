@@ -18,7 +18,7 @@ RULES = {
     "low-contrast": "コントラスト不足", "missing-asset": "読めない画像", "missing-font": "読めない字体", "external-ref": "外への参照",
     "script": "スクリプト", "page-root": "ページの外側", "page-file": "ページのファイル", "deck": "deck.json", "slot": "絵の枠の書き方", "draw": "1 枚絵の注文", "drawn-text": "絵の中の文字",
     "off-taste-color": "テイストに無い色", "off-taste-font": "テイストに無い字体", "off-taste-size": "テイストに無い字の大きさ",
-    "too-much-text": "文字が多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの段の数", "motion": "時間の指定",
+    "too-much-text": "文字が多い", "media": "動画・音声", "empty-slot": "まだ描いていない絵", "part-cropped": "舞台の端で切れた部品", "talk-steps": "語りの数", "motion": "時間の指定",
     "css-dropped": "使わない CSS", "image-size": "粗い画像", "logo": "ロゴ", "brand": "ブランドの色", "font-fallback": "代わりの字体", "font-embed": "字体の埋め込み",
 }
 
@@ -36,7 +36,7 @@ def collect(deck, result: dict, notes: list[str], brand_notes: list[str] = ()) -
                     fs.append({"level": "warn", "rule": rule, "target": ls[0]["where"], "detail": f"テイストの変数から来ていない{what}が {len(ls)} か所: " + " ／ ".join(x["text"] for x in ls[:3]), "fix": fix})
             screens = len(r.get("steps", [])) + 1
             if p.staged and len(p.talks) != screens and (p.talks or screens > 1):
-                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 段ぶんあるのに、画面は {screens} 段（最初の画面＋data-step の {screens - 1} 段）", "fix": "talk の配列を段の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
+                fs.append({"level": "warn", "rule": "talk-steps", "target": "talk", "detail": f"語りが {len(p.talks)} 個あるのに、画面は {screens} 個（最初の画面＋data-step の {screens - 1} 個）", "fix": "talk の配列を画面の数にそろえるか、1 つの文にまとめる（語らない段は空の文字にする）"})
             if p.drawn:
                 fs.append({"level": "info", "rule": "drawn-text", "target": "", "detail": "文字は絵の中に描いてあるので、検査では読めない。描かせた文字: " + " ／ ".join(p.drawn), "fix": "画像を見て、一字一句見比べる"})
         pages.append({"no": p.no, "mode": p.mode, "id": p.id, "title": p.title, "findings": fs, "chars": r.get("chars"), "said": p.drawn or r.get("said") or [], "steps": r.get("steps") or [], "talk": p.talks})

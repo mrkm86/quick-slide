@@ -230,7 +230,7 @@
         if (!ok) bad(el, raw(el, k) + " が読めない", ranged ? "段の番号（1 から）で書く。2・2-4（2 から 4 まで）・2-（2 から最後まで）" : "段の番号（1 からの整数）で書く");
       });
       var until = one(el, "data-until"), from = Math.max(one(el, "data-step") || 0, one(el, "data-count") || 0, one(el, "data-wire") || 0, one(el, "data-fly") || 0);
-      if (until !== null && until < from) bad(el, "出る段（" + from + "）より前の段（" + until + "）で消えるので、一度も見えない", "data-until を " + from + " 以上にする");
+      if (until !== null && until < from) bad(el, "出る順番（" + from + "）より前（" + until + "）で消えるので、一度も見えない", "data-until を " + from + " 以上にする");
       else if (until !== null && until >= end) bad(el, raw(el, "data-until") + " の後に段が無いので、消えない（最後の段は " + end + "）", "消すなら後の段を作る。残すなら data-until を外す", "warn");
       [["data-wire", ["data-from", "data-to"]], ["data-fly", ["data-from"]]].forEach(function (q) {
         if (el.hasAttribute(q[0])) q[1].forEach(function (k) { if (!find(page, el.getAttribute(k))) bad(el, q[0] + " の相手が無い: " + raw(el, k), "同じページにある要素の id を #名前 で書く"); });

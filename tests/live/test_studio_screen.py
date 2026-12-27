@@ -95,7 +95,7 @@ class StudioScreenTest(StudioCase):
 
         step = "sheets.get('steps').img.getAttribute('src')"
         first = page.eval(step)
-        by.press("次の段を出す（1 / 3）")
+        by.press("次の動きへ")
         page.until(f"{step} !== {json.dumps(first)} && state.deck.page === 'steps'", what="次の段")
         self.assertIn("slides/steps/", page.eval(step))
         # 段の値が飛んでいても（1 と 3）、指摘は何番目の画像かで合わせる。作業が無いのに絵が無ければ、古い絵を残さない

@@ -74,7 +74,8 @@ main > section > * + *, form > * + * { margin-top: 12px; }
 .marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .marks i { position: absolute; border: 3px solid var(--warn); }
 .marks i.error { border-color: var(--bad); }
-.step { display: block; margin: 8px auto 0; }
+.step { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 8px; }
+.step[hidden] { display: none; }
 #where { position: fixed; right: 12px; bottom: 8px; z-index: 2; margin: 0; padding: 2px 10px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 13px; }
 #alerts { min-height: 28px; margin-block: 2px; padding: 0 10px; border-color: var(--bad); color: var(--bad); font-size: 13px; }
 #list-open { display: none; color: var(--ink); background: #fff; min-height: 36px; min-width: 44px; padding: 0 10px; font-size: 20px; line-height: 1; }

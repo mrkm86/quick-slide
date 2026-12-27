@@ -486,7 +486,7 @@ function stages(last, early) {
   for (const { stop, findings } of early) for (const f of findings) {
     if (f.level !== "error" || known.has(key(f))) continue;
     known.add(key(f));
-    out.push({ ...f, stop, detail: `${stop ? `${stop} 段目` : "最初の画面"}で: ${f.detail}` });
+    out.push({ ...f, stop, detail: `${stop ? `${stop} 番目の動き` : "最初の画面"}で: ${f.detail}` });
   }
   return out;
 }
