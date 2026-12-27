@@ -1,6 +1,6 @@
 # 時間の書き方
 
-ページの組み方は html-slide の [authoring.md](../../html-slide/references/authoring.md) のとおり。ここは、時間の分だけ。
+ページの組み方は html-slide の [authoring.md](../../html-slide/references/authoring.md) のとおり。ここは、時間の分だけ。変わっていく途中を見せて分からせるページは、[motion.md](motion.md) で作る。
 
 ## 考え方
 
