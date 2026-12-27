@@ -170,7 +170,7 @@ def check(deck, option: dict, how: dict, text: str) -> list[dict]:
             raise ValueError(f"頼まれていない {page.no} ページ目を直そうとしている")
         if op.get("do") == "page" and op.get("layer") == "look":
             op |= {"layer": "text", "look": True}
-        elif not (op.get("do") == "page" and op.get("layer") == "text"):      # 見た目だけの直しは、文字の層の差し替えにしか無い
+        elif not (op.get("do") == "page" and op.get("layer") == "text"):      # 見た目だけの直しは、テキストの層の差し替えにしか無い
             op.pop("look", None)
         if page:                                             # 番号でなく id で持つ（前の直しや、外の並べ替えで番号がずれても、同じページに当たる）
             op["page"] = page.id

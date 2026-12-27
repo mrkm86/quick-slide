@@ -39,29 +39,29 @@
 
 | 何 | 変数 |
 |---|---|
-| 地と字 | `--bg` 地・`--ink` 字・`--sub` 補足の字・`--surface` 薄い面 |
+| 背景と字 | `--bg` 背景・`--ink` 字・`--sub` 補足の字・`--surface` 薄い面 |
 | 主役の色 | `--key` 面・`--key-text` 字・`--key-edge` 線と面の縁・`--on-key` その面に載せる字・`--key-strong` 濃い・`--key-soft` 淡い |
 | 差し色 | `--accent` 面・`--accent-text` 字・`--accent-edge` 線・`--on-accent` 載せる字 |
-| 図の系列 | `--series-1`〜`--series-4`（1 が主役） |
+| 図形の系列 | `--series-1`〜`--series-4`（1 が主役） |
 | 罫の色 | `--rule-color` 太い罫・`--hair-color` 細い罫 |
-| 線の太さ（色ではない） | `--rule`・`--hair` 罫／`--line`・`--line-strong` 図の線。例: `border-top: var(--rule) solid var(--rule-color)`・`stroke-width="var(--line)"` |
+| 線の太さ（色ではない） | `--rule`・`--hair` 罫／`--line`・`--line-strong` 図形の線。例: `border-top: var(--rule) solid var(--rule-color)`・`stroke-width="var(--line)"` |
 | 字体 | `--font-head`・`--font-body`・`--font-num`（数字）／`--weight-head`・`--weight-num` |
 | 字の大きさ | `--t-giant` 特大の数字・`--t-cover` 表紙・`--t-figure` 数字・`--t-head` 見出し・`--t-lead` 導入・`--t-body` 本文・`--t-note` 注記（注記・出典・単位だけ。`<small>` か `data-note` を付けた要素で使う。付けない字は、下限より小さいと誤りになる） |
 | 余白 | `--space-1`（小）〜`--space-4`（大）・`--gap` 段の間 |
 
-- **字には `--key-text`、線には `--key-edge`、面には `--key`。** 明るい色のブランドでも読めるように、エンジンが濃さを変えて渡す。面には `box-shadow: inset 0 0 0 var(--line) var(--key-edge)` か、SVG の `stroke="var(--key-edge)"` を付けておくと、地に近い色でも形が残る
+- **字には `--key-text`、線には `--key-edge`、面には `--key`。** 明るい色のブランドでも読めるように、エンジンが濃さを変えて渡す。面には `box-shadow: inset 0 0 0 var(--line) var(--key-edge)` か、SVG の `stroke="var(--key-edge)"` を付けておくと、背景に近い色でも形が残る
 - 主役の色は 1 ページに 1〜2 か所。全部に使うと、どこも目立たない
 - 大きさを足したいときは段から計算する: `font-size: calc(var(--t-lead) * 1.2)`。薄めるなら `color-mix(in srgb, var(--sub) 30%, var(--bg))`
 
-## 図（SVG）
+## 図形（SVG）
 
 - **形は SVG、長さの変わる文字は HTML。** SVG は折り返さないので、`<text>` は短い語と数字だけにする。長いラベルは、SVG に重ねた HTML（`position: absolute; left: 63%; top: 12%`）か、CSS のグリッドで置く
 - `viewBox` を舞台の px と同じ寸法にすると、座標がそのまま px になる
-- 線の上に字を置かない。字の下を通るなら、線を切るか、字に地の色の板（`background: var(--bg)`）を敷く
+- 線の上に字を置かない。字の下を通るなら、線を切るか、字に背景の色の板（`background: var(--bg)`）を敷く
 - 欧文の飾り字体で数字の高さがそろわないときは `font-variant-numeric: lining-nums` を付ける
 - 数字の比は計算して書く。面積で見せるなら、一辺は比の平方根
-- 図の中の名前は `--t-lead` を目安に大きくする。図だけ大きくて字が小さいと、後ろの席から読めず、空いて見える。矢印は矢じりの根元で線を止める
-- 図には `role="img"` と `aria-label` を付ける
+- 図形の中の名前は `--t-lead` を目安に大きくする。図形だけ大きくて字が小さいと、後ろの席から読めず、空いて見える。矢印は矢じりの根元で線を止める
+- 図形には `role="img"` と `aria-label` を付ける
 - 座標を手で置いたら、必ず `check` を流す
 
 ## 属性

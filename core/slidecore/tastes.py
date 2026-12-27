@@ -78,7 +78,7 @@ def _colors(css: str, meta: dict, name: str, brand: BR.Brand | None) -> tuple[BR
         brand = BR.load(d, Path()) if d else BR.Brand(exprs["--key"]) if P.HEX.fullmatch(exprs.get("--key", "")) else PLAIN
     colors, notes = P.derive(exprs, brand.primary, brand.accent, brand.primary_ground)
     if given and P.HEX.fullmatch(exprs.get("--key", "")):
-        notes.insert(0, f"テイスト「{name}」は主役の色を {exprs['--key']} に決めているので、ブランドの色 {brand.primary} を図や字に使っていない")
+        notes.insert(0, f"テイスト「{name}」は主役の色を {exprs['--key']} に決めているので、ブランドの色 {brand.primary} を図形や字に使っていない")
     return brand, colors, notes
 
 

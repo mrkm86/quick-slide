@@ -300,7 +300,7 @@ function measure(L, last = true) {
     if (!visible(el) || el.closest("[data-overlap-ok]") || el.hasAttribute("data-qs-lost")) continue;
     const r = el.getBoundingClientRect(), empty = el.hasAttribute("data-qs-empty"), name = el.getAttribute("data-slot") || el.getAttribute("alt") || "部品";
     const out = { 左: -r.left, 上: -r.top, 右: r.right - 1920, 下: r.bottom - 1080 }, far = Object.keys(out).filter((k) => out[k] > 8);
-    if (far.length) add("warn", "part-cropped", el, `絵の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
+    if (far.length) add("warn", "part-cropped", el, `画像の部品「${name}」が舞台の外へ ${far.map((k) => `${k} ${Math.round(out[k])}px`).join("・")} 出て切れている`,
       "絵の縦横比は描いてから決まる。下をそろえるなら top でなく bottom で置くか、width を縮める（わざと切るなら data-overlap-ok）", [r.left, r.top, r.width, r.height]);
     let px = null;
     if (r.width < 1 || r.height < 1) continue;
@@ -329,7 +329,7 @@ function measure(L, last = true) {
         if (!plate) on++;
       }
       if (on < 2 || on / n < 0.04) continue;
-      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `絵の部品「${name}」${empty ? "の枠" : ""}の上に、テキストの ${Math.round((on / n) * 100)}% が載っている`,
+      add(empty ? "warn" : "error", "part-overlap", [run.el, el], `画像の部品「${name}」${empty ? "の枠" : ""}の上に、テキストの ${Math.round((on / n) * 100)}% が載っている`,
         `部品を動かすか縮める（位置は CSS の left・top・width だけで変わる。絵は描き直さない）か、テキストを空いた側へ動かす。わざと重ねるなら data-overlap-ok`, run.box, { share: +(on / n).toFixed(2) });
     }
     wide.back();
