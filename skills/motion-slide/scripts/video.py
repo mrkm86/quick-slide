@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import html
 import json
 import re
@@ -23,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from slidecore import browser as B
+from slidecore import cli
 from slidecore import deckio as D
 from slidecore import modes as M
 from slidecore import places as PL
@@ -48,7 +50,8 @@ def source(arg: str) -> Path:
     return made[0]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], locked: bool = False) -> int:
+    """locked は、呼ぶ側（build）が出力の順番を取っているとき。"""
     ap = argparse.ArgumentParser(prog="motion_slide.py video", description="自動再生を動画（mp4）にする")
     ap.add_argument("deck", help="build した deck.html か、資料のフォルダ")
     ap.add_argument("--out")
@@ -80,6 +83,17 @@ def main(argv: list[str]) -> int:
     if a.out and out.exists() and not a.overwrite and not a.times:
         err(f"NG: 同じ名前のファイルがある: {out.name}（置き換えるなら --overwrite）")
         return 2
+    # build の出力を撮るときは、同じ順番待ちに並ぶ（撮っている間に、描き直しが deck.html を書き換えない・同じ mp4 を 2 つで書かない）
+    mine = not locked and not a.times and (src.parent / "deck-info.json").is_file()
+    try:
+        with cli.alone(src.parent) if mine else contextlib.nullcontext():
+            return _record(a, m, src, out)
+    except R.RenderError as e:
+        err(f"NG: {e}")
+        return 1
+
+
+def _record(a, m, src: Path, out: Path) -> int:
     node, _ = B.node(B.core_cfg())
     with tempfile.TemporaryDirectory(prefix="slide-video-") as tmp:
         t = Path(tmp)

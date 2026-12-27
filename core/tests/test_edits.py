@@ -2,13 +2,16 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from common import CORE, ROOT, check, cli, deck, png, tmp
+from common import CLI, CORE, ROOT, check, cli, deck, png, tmp
 from test_pictures import Studio, runnable
+from slidecore import cli as C
 from slidecore import deckio as D
 from slidecore import edit as E
 from slidecore import layers as L
@@ -189,6 +192,69 @@ def t_rebuild_keeps_current_files():
     E.apply(root, {"do": "words", "page": 3, "item": 1, "to": "五月に始める"})
     cli("build", root, "--here", "--changed", ok=0)
     check(not pdf.exists() and not (root / "out" / "deck.pptx").exists(), "古くなった物が残った")
+
+
+def t_rebuild_keeps_files_made_by_another_copy():
+    """画面の常駐と会話の側が別の写しの芯を使っていても、同じ中身の PDF は「古い」にしない"""
+    root = deck(THREE)
+    pdf = root / "out" / "deck.pdf"
+    other = tmp() / "web"                                        # 中身は同じで、日時だけ違う芯の web/
+    shutil.copytree(CORE / "web", other, copy_function=shutil.copyfile)
+    code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from slidecore import cli, partial; "
+            "partial.WEB = Path(sys.argv[2]); sys.exit(cli.run('html-slide', sys.argv[3:]))")
+    subprocess.run([sys.executable, "-c", code, str(CORE), str(other), "build", str(root), "--here", "--format", "png,pdf"], check=True, capture_output=True, timeout=300)
+    was = pdf.read_bytes()
+    said = cli("build", root, "--here", "--changed", ok=0)[2]
+    check(pdf.is_file() and pdf.read_bytes() == was, f"別の写しが作った PDF が消えた: {said}")
+
+
+def t_rebuild_keeps_files_it_cannot_judge():
+    """控えの無い物（motion_slide.py video の mp4 など）と、控えた後で作り直された物は、資料より古いと分かるまで残す"""
+    root = deck(THREE)
+    out = root / "out"
+    cli("build", root, "--here", "--format", "png,pdf", ok=0)
+    (out / "deck.mp4").write_bytes(b"made elsewhere")            # 控えの無い動画
+    (out / "deck.pdf").write_bytes(b"made again elsewhere")      # 控えた後で作り直した PDF
+    for _ in range(2):
+        cli("build", root, "--here", "--changed", ok=0)
+        check((out / "deck.mp4").is_file() and (out / "deck.pdf").is_file(), "分からない物が消えた")
+    time.sleep(0.05)
+    E.apply(root, {"do": "words", "page": 3, "item": 1, "to": "五月に始める"})
+    cli("build", root, "--here", "--changed", ok=0)
+    check(not (out / "deck.mp4").exists() and not (out / "deck.pdf").exists(), "資料より古い物が残った")
+
+
+def t_waiting_build_reads_the_newest():
+    """順番を待っていた描き直しは、順番が来た時の資料を描く（古い中身で上書きして、新しい PDF を消さない）"""
+    root = deck(THREE)
+    out = root / "out"
+    cli("build", root, "--here", "--format", "png", ok=0)
+    with C.alone(out):
+        waiting = subprocess.Popen([sys.executable, str(CLI), "build", str(root), "--here", "--changed", "--progress"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        for line in waiting.stderr:
+            if "待っている" in line:
+                break
+        E.apply(root, {"do": "words", "page": 3, "item": 1, "to": "五月に始める"})
+    rest = waiting.communicate(timeout=300)
+    check(waiting.returncode == 0 and "五月に始める" in (out / "deck.html").read_text(encoding="utf-8"), f"待つ前に読んだ中身で描いた: {rest}")
+
+
+def t_video_waits_for_the_build():
+    """motion_slide.py video は、同じ出力の描き直しと順番を取り合う"""
+    if not shutil.which("ffmpeg"):
+        return
+    root = deck(THREE)
+    cli("build", root, "--here", "--format", "png", ok=0)
+    with C.alone(root / "out"):
+        video = subprocess.Popen([sys.executable, str(ROOT / "skills" / "motion-slide" / "scripts" / "motion_slide.py"), "video", str(root / "out" / "deck.html")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            video.wait(4)
+            check(False, f"順番を待たずに終わった: {video.communicate()}")
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            video.kill()
+            video.communicate()
 
 
 def t_edit_title_follows():
