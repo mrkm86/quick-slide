@@ -225,6 +225,7 @@ class Browser:
                  "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
                  "--disable-extensions", "--disable-background-timer-throttling",
                  "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                 "--force-prefers-no-reduced-motion",           # Windows のサーバは「動きを減らす」設定。動きを見る試験が落ちる
                  f"--window-size={width},{height}", "about:blank"],
                 stdout=subprocess.DEVNULL, stderr=stderr)
         try:
