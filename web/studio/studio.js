@@ -86,8 +86,22 @@ function line() {
   document.querySelector('[data-format="mp4"]').hidden = !(d && d.video);
 }
 
+/** きらめきの印（待てば AI が作る所に添える）。 */
+function spark() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", "M10 4c.8 5 2 6.2 7 7-5 .8-6.2 2-7 7-.8-5-2-6.2-7-7 5-.8 6.2-2 7-7zM18.5 3v5M16 5.5h5");
+  svg.append(path);
+  return svg;
+}
+/** 絵の無い所の中身。待てば出るとき（drawing）だけ、印を添えて「生成中」。出ないものは、そう言わない。 */
+const blankParts = (drawing, said) => (drawing ? [spark(), el("span", {}, said || "生成中")] : [said || "プレビューなし"]);
+const blankOf = (drawing, said) => el("span", { class: drawing ? "blank making" : "blank" }, ...blankParts(drawing, said));
+
 function thumb(x) {
-  if (!x.image && !thumbs.has(x.id)) return el("span", { class: "blank" }, x.hidden ? "非表示スライド" : "まだ描いていない");
+  const drawing = state.deck.drawing;
+  if (!x.image && !thumbs.has(x.id)) return blankOf(drawing, x.hidden && !drawing ? "非表示スライド" : "");
   if (!thumbs.has(x.id)) thumbs.set(x.id, el("img", { alt: "", draggable: "false", loading: "lazy" }));
   const img = thumbs.get(x.id);
   if (x.image && img.getAttribute("src") !== x.image) img.src = x.image;
@@ -120,7 +134,7 @@ const entry = (id) => state.deck.order.find((x) => x.id === id);
 function sheet(id) {
   let x = sheets.get(id);
   if (x) return x;
-  const img = el("img", { loading: "lazy", draggable: "false" }), blank = el("span", { class: "blank" }, "まだ描いていない"), marks = el("div", { class: "marks", "aria-hidden": "true" });
+  const img = el("img", { loading: "lazy", draggable: "false" }), blank = blankOf(false), marks = el("div", { class: "marks", "aria-hidden": "true" });
   const tag = el("span", { class: "tag" }, "非表示スライド");
   const more = el("button", { type: "button", class: "more", "aria-haspopup": "menu", onclick: () => openPageMenu(more, ...below(more), true) }, "⋮");
   const row = Live.row(id);
@@ -134,9 +148,14 @@ function fill(x, item, no) {
   const src = (steps.length ? steps[stop] : p ? p.image : item.image) || "";
   if (Live.holds(item.id) && x.img.getAttribute("src")) { /* 枠の用意ができるまで、押す前の絵のまま */ }
   else if (src && x.img.getAttribute("src") !== src) x.img.src = src;
-  else if (!src && !state.busy && !state.waiting) x.img.removeAttribute("src");      // 描き直しの間だけ前の絵を残す。止めた・失敗したあとは、古い絵を正しい絵に見せない
+  else if (!src && !state.busy && !state.waiting && !state.deck.drawing) x.img.removeAttribute("src");      // 描き直しの間だけ前の絵を残す。止めた・失敗したあとは、古い絵を正しい絵に見せない
   x.img.hidden = !x.img.getAttribute("src");
   x.blank.hidden = !x.img.hidden;
+  const drawing = Boolean(state.deck.drawing);
+  if (x.blank.classList.contains("making") !== drawing) {      // 同じ間は書き直さない（明滅を頭に戻さない）
+    x.blank.classList.toggle("making", drawing);
+    x.blank.replaceChildren(...blankParts(drawing));
+  }
   x.img.alt = item.hidden ? `非表示スライド: ${item.title}` : `${no} ページ目: ${item.title}`;
   x.more.setAttribute("aria-label", item.hidden ? `非表示スライド「${item.title}」の操作` : `${no} ページ目の操作`);
   x.li.classList.toggle("off", item.hidden);
@@ -193,7 +212,7 @@ function follow() {
   for (const [id, x] of sheets) x.li.classList.toggle("on", id === cur);
   if (!drag?.on) {
     const moved = shown.at !== cur;                    // 見ているページが、一覧の見えない所にあれば、そこだけ追いかける
-    part("pages", { order: d.order, page: cur }, pagesList);
+    part("pages", { order: d.order, page: cur, drawing: d.drawing }, pagesList);
     shown.at = cur;
     if (moved) { const li = $("pages").querySelector("[aria-current]")?.closest("li"), box = $("pages"); if (li && (li.offsetTop < box.scrollTop || li.offsetTop + li.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = li.offsetTop - box.clientHeight / 3; }
   }
@@ -457,7 +476,7 @@ function remove(k) {
 
 function cards(list, rows) {
   list.replaceChildren(...rows.map((k) => el("li", {}, el("a", { href: address(k.key) },
-    k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : el("span", { class: "blank" }, "絵はまだ無い"),
+    k.image ? el("img", { src: k.image, alt: "", loading: "lazy" }) : blankOf(k.drawing),
     el("b", {}, k.title), el("span", { class: "foot" }, el("span", {}, `${day(k.updated)}・${k.pages} ページ${k.archived ? "・アーカイブ" : ""}`),
       KINDS[k.kind] ? el("span", { class: "kind", "data-kind": k.kind }, KINDS[k.kind]) : null)), ...cardMenu(k))));
 }
@@ -622,7 +641,7 @@ function picture() {
   const d = state.deck, item = entry(marked), p = visible(marked);
   closePageMenu(true);
   const url = p ? p.image : item?.image;
-  if (!url || (p && !p.checked)) { tell(p ? "描き直しの途中なので、終わってからもう一度選ぶ" : "このページの画像はまだ無い"); return null; }
+  if (!url || (p && !p.checked)) { tell(p ? "描き直しの途中なので、終わってからもう一度選ぶ" : "このページの画像が無い"); return null; }
   return { url, label: p ? `${p.no} ページ目` : "非表示スライド", file: `${d.title}-${p?.no || item.id}.png` };
 }
 const download = (href, name) => el("a", { href, download: name }).click();

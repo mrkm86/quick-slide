@@ -25,27 +25,33 @@ const Live = (() => {
   /** そのページの、いま何番目か。動きが減ったら最後にする。 */
   const at = (id, stops) => Math.max(0, Math.min(stopAt.get(id) || 0, stops - 1));
 
+  /** 止まる所の数。描き直しの途中は絵がそろわないので、枠のあるページは枠が知っている数を使う。 */
+  const count = (id, p) => (now?.id === id && (state.deck.drawing || now.stamp !== state.deck.stamp) ? now.stops : p ? p.steps.length : 0);      // 古い枠を出している間も同じ
+
   function row(id) {
     const make = (what) => el("button", { type: "button", onclick: () => press(id, what) });
-    const prev = make("prev"), play = make("play"), next = make("next"), count = el("small");
+    const prev = make("prev"), play = make("play"), next = make("next"), place = el("small"), note = blankOf(true, "描き直し中");
     name(prev, "前の動きへ", "prev");
     name(next, "次の動きへ", "next");
-    return { box: el("div", { class: "step", role: "group" }, prev, play, next, count), prev, play, next, count };
+    return { box: el("div", { class: "step", role: "group" }, prev, play, next, place, note), prev, play, next, place, note };
   }
 
   function fill(x, id, p, no) {
-    const stops = p ? p.steps.length : 0, r = x.row;
-    if (!stops && (state.busy || state.waiting) && x.li.classList.contains("moving")) return;      // 描き直しの途中は絵がそろわない。列と枠はそのまま
-    r.box.hidden = !stops;
-    x.li.classList.toggle("moving", Boolean(stops));
+    const stops = count(id, p), r = x.row;
+    const redrawing = Boolean(state.deck.drawing && p?.mode === "motion" && !p.steps.length);      // 動きの列が出ない理由を出す
+    r.box.hidden = !stops && !redrawing;
+    x.li.classList.toggle("moving", !r.box.hidden);
+    r.note.hidden = !redrawing;
+    for (const part of [r.prev, r.play, r.next, r.place]) part.hidden = !stops;
+    if (r.box.hidden) return;
+    r.box.setAttribute("aria-label", `${no} ページ目の動き`);
     if (!stops) return;
     const k = at(id, stops), mine = now?.id === id, playing = mine && now.playing;
-    r.box.setAttribute("aria-label", `${no} ページ目の動き`);
     name(r.play, playing ? "動きを止める" : "動きを再生", playing ? "pause" : "play");
     r.play.hidden = p.mode !== "motion" || (mine && now.can === false);      // 発表の部品の無い資料では、前後だけ
     r.prev.setAttribute("aria-disabled", String(k === 0));                   // disabled にすると焦点が落ちて、キーが続かない
     r.next.setAttribute("aria-disabled", String(k === stops - 1));
-    r.count.textContent = `${k + 1} / ${stops}`;
+    r.place.textContent = `${k + 1} / ${stops}`;
   }
 
   function frame(p, stop) {
@@ -70,10 +76,10 @@ const Live = (() => {
   const post = (cmd) => now.frame.contentWindow.postMessage({ qs: "live", ...cmd }, "*");      // 砂場の枠は出どころが無いので、宛て先は指定できない
 
   function press(id, what) {
-    const p = state.deck && visible(id);
-    if (!p || p.steps.length < 2 || !state.deck.url || (what === "play" && p.mode !== "motion")) return;
-    const k = at(id, p.steps.length), to = what === "prev" ? k - 1 : what === "next" ? k + 1 : k;
-    if (to < 0 || to >= p.steps.length) return;
+    const p = state.deck && visible(id), stops = p ? count(id, p) : 0;
+    if (!p || stops < 2 || (!state.deck.url && now?.id !== id) || (what === "play" && p.mode !== "motion")) return;
+    const k = at(id, stops), to = what === "prev" ? k - 1 : what === "next" ? k + 1 : k;
+    if (to < 0 || to >= stops) return;
     choose(id, false);
     sheets.get(id).li.scrollIntoView({ block: "nearest" });      // 画面の外のままだと、置いた枠をすぐ外すことになる
     jumped = scrollY;
@@ -81,7 +87,7 @@ const Live = (() => {
     if (now?.id !== id) {
       drop();
       render();                                        // 前の枠のページを、画像に戻す
-      now = { id, stamp: state.deck.stamp, playing: false, fresh: frame(p, k), frame: null };
+      now = { id, stops, stamp: state.deck.stamp, playing: false, fresh: frame(p, k), frame: null };
       watcher.observe(sheets.get(id).li.querySelector(".paper"));
     }
     const cmd = what === "play" ? { do: now.playing ? "pause" : "play" } : { do: "seek", stop: to };
@@ -92,15 +98,19 @@ const Live = (() => {
     follow();
   }
 
-  /** 画面を書き直すたびに呼ぶ。描き直されていたら、同じ位置のまま新しい中身に替える（用意ができるまで、前の枠を出しておく）。 */
+  /** 画面を書き直すたびに呼ぶ。描き直されていたら、同じ位置のまま新しい中身に替える（再生中は待つ。用意ができるまで、前の枠を出しておく）。 */
   function sync() {
-    if (!now || state.busy || state.waiting) return;
-    const d = state.deck, p = d && entry(now.id) && !entry(now.id).hidden && visible(now.id);
+    const d = state.deck;
+    if (!now) return;
+    if (!d || !entry(now.id) || entry(now.id).hidden) return drop();
+    if (state.busy || state.waiting || d.drawing) return;      // 描き直し（画面でも、ほかの書き出しでも）の間は、枠をそのまま
+    const p = visible(now.id);
     if (!p || p.steps.length < 2) return drop();
-    if (d.stamp === now.stamp || !d.url) return;
+    if (d.stamp === now.stamp || now.playing || !d.url) return;      // 再生中は、終わるか止めるまで取り替えない
     now.stamp = d.stamp;
     now.fresh?.remove();
-    now.fresh = frame(p, at(now.id, p.steps.length));
+    now.stops = p.steps.length;
+    now.fresh = frame(p, at(now.id, now.stops));
     now.want = now.playing ? { do: "play" } : null;
   }
 
@@ -120,9 +130,11 @@ const Live = (() => {
     }
     if (!now.frame || e.source !== now.frame.contentWindow || now.fresh) return;
     stopAt.set(now.id, m.stop);
+    now.stops = m.stops;
     now.playing = m.playing;
     render();
     follow();
+    if (!m.playing) sync();              // 再生が終わった。待たせていた描き直しがあれば、ここで取り替える
   });
 
   // ページを選んでいるときの ← → は 1 つ戻す・進める、Space は再生／止める。入力欄・メニュー・引き出しと、ボタンの Space（押す）は奪わない
@@ -132,7 +144,7 @@ const Live = (() => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog, [role=menu], #bar")) return;
     if (what === "play" && e.target.closest?.("button:not(.thumb), a, summary")) return;
     const p = cur && visible(cur);
-    if (!p || p.steps.length < 2 || (what === "play" && p.mode !== "motion")) return;
+    if (!p || count(cur, p) < 2 || (what === "play" && p.mode !== "motion")) return;
     e.preventDefault();
     if (what !== "play" || !e.repeat) press(cur, what);
   });
