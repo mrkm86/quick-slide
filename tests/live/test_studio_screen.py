@@ -226,8 +226,8 @@ class StudioScreenTest(StudioCase):
         f.write_text(f.read_text(encoding="utf-8").replace("直したページ", "もう一度直したページ"), encoding="utf-8", newline="\n")
         page.until(f"!state.busy && !state.deck.drawing && !{json.dumps(old)}.includes('v=' + state.deck.stamp)", seconds=90, what="再生中の描き直し")
         self.assertEqual(page.eval(f"[{frames}, document.querySelector('iframe.live').src]"), [1, old], "再生中に枠を取り替えた")
-        by.press("動きを止める")
-        page.until(f"document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && {frames} === 1", seconds=30, what="止めたら取り替える")
+        page.eval("document.querySelector('iframe.live').contentWindow.postMessage({ qs: 'live', do: 'seek', stop: 3 }, '*')")   # 枠の側で再生が終わる
+        page.until(f"document.querySelector('iframe.live.on')?.src.includes('v=' + state.deck.stamp) && {frames} === 1", seconds=8, what="終わったら取り替える")
 
         page.eval("scrollTo(0, 0)")
         page.until(f"{frames} === 0", what="離れたら画像に戻す")

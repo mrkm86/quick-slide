@@ -134,6 +134,7 @@ const Live = (() => {
     now.playing = m.playing;
     render();
     follow();
+    if (!m.playing) sync();              // 再生が終わった。待たせていた描き直しがあれば、ここで取り替える
   });
 
   // ページを選んでいるときの ← → は 1 つ戻す・進める、Space は再生／止める。入力欄・メニュー・引き出しと、ボタンの Space（押す）は奪わない
