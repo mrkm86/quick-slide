@@ -55,7 +55,8 @@ def t_partial_checks_are_not_lost():
 
 def t_image_skip_accounting():
     """image-slide: 2 つの入口が終了コードで skip を伝え、run.sh が別に数える（写しに小さな試験を足して流す）"""
-    if not shutil.which("bash"):
+    bash = shutil.which("bash")          # 名前で呼ぶと、Windows は WSL の bash に当たる
+    if not bash:
         isolated.skip("bash が無い")
     root = tmp()
     _copy(root, "core/slidecore", "core/tests/isolated.py", "skills/image-slide/scripts")
@@ -75,10 +76,10 @@ def t_image_skip_accounting():
     lines = [f'run "{file} {name}" {name} {file}' for file in ("test_logic.py", "test_open_slide.py") for name in CASES]
     tail = rest[rest.index('echo "=== pass'):]
     (tests / "run.sh").write_text("\n".join([head, *lines, tail]), encoding="utf-8", newline="\n")
-    rc, out = _run(["bash", tests / "run.sh"])
+    rc, out = _run([bash, tests / "run.sh"])
     check(rc == 1 and "=== pass 2 / skip 2 / fail 6 ===" in out and out.count("skip: 試験の理由") == 2, out)
     for file in ("test_logic.py", "test_open_slide.py"):          # 失敗の無い回は 0
         lines = [f'run "{name}" {name} {file}' for name in ("ok", "skipped")]
         (tests / "run.sh").write_text("\n".join([head, *lines, tail]), encoding="utf-8", newline="\n")
-        rc, out = _run(["bash", tests / "run.sh"])
+        rc, out = _run([bash, tests / "run.sh"])
         check(rc == 0 and "=== pass 1 / skip 1 / fail 0 ===" in out, out)

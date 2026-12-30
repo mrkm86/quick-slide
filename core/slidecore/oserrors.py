@@ -146,10 +146,10 @@ def _say_stopped() -> None:
         print("動画の書き出しを中断しました。", file=sys.stderr, flush=True)
 
 
-def say_stopped(run, *args, **kwargs):
+def say_stopped(run, *args):
     """入口の外側で呼ぶ。動画の書き出し中の SIGTERM（SystemExit は excepthook を通らない）を 1 行で言い、同じ例外を投げ直す。"""
     try:
-        return run(*args, **kwargs)
+        return run(*args)
     except SystemExit as e:
         if getattr(e, STOPPED_MARK, False):
             _say_stopped()
