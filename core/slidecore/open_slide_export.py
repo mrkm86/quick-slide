@@ -404,6 +404,9 @@ def export(root: Path, core: Path, node: str, deck_id: str, out: Path, formats: 
             if run.wait("export", p, slack=2.0) != 0:          # 猶予は、失敗の文を受け取るため
                 raise Stop(f"書き出せなかった\n{run.said('export')}", 1)
             run.left()                                         # 締め切りを過ぎた成功は公開しない。止める時間は含めない
+            for line in run.said("export", lines=20).splitlines():
+                if line.startswith("警告: "):
+                    log(line)
             if not all(t.stat().st_size for t in temps.values()):
                 raise Stop("書き出した中身が空", 1)
             with deferred():          # 途中で中断すると、後片付けが回収済みの番号にもう一度シグナルを送る
