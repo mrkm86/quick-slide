@@ -65,11 +65,14 @@ async function main() {
     const printed = new Promise((ok, no) => { saved = ok; failed = no; });
     printed.catch(() => {});
     await page.exposeFunction('__qsSavePdf', async () => {
+      const limit = Math.min(left(), PDF_LIMIT);
       try {
-        await page.pdf({ path: out, preferCSSPageSize: true, printBackground: true, timeout: Math.min(left(), PDF_LIMIT) });
+        await page.pdf({ path: out, preferCSSPageSize: true, printBackground: true, timeout: limit });
         saved();
       } catch (e) {
-        failed(e);
+        // 55 秒の上限で切れたときは、--timeout を延ばしても変わらないと分かる文にする
+        failed(e.name === 'TimeoutError' && limit === PDF_LIMIT
+          ? new Error(`PDF の生成が上限の ${PDF_LIMIT / 1000} 秒を超えた（--timeout を延ばしても変わらない）`) : e);
       }
     });
     let download = null;

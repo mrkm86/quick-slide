@@ -7,10 +7,12 @@
 | `--format` | `pdf`・`pptx`（編集できる形）・`image-pptx`（ページを画像にした形）。繰り返せる。省けば 3 つ全部 |
 | `--timeout` | 締め切りの秒数（既定 600。子プロセスを止める時間は含まない） |
 
+**PDF の生成そのものは 55 秒が上限で、`--timeout` を延ばしても変わらない**（open-slide が印刷の終わりを 60 秒で打ち切るため）。
+
 出るファイルは `<id>.pdf`・`<id>.pptx`・`<id>.image.pptx`。同じ名前があれば、全部の形式がそろってから 1 つずつ置き換える（失敗・時間切れでは前のファイルが残る）。置き換えている最中に中断の合図が来たときは、最後まで置き換えてから終了コード 1 になる。
 終了コードは 0=成功／1=書き出せなかった・時間切れ／2=入力の誤り／4=道具が足りない（Node・puppeteer-core・Chrome・作業場所の `@open-slide/core`）。
 
-`slide.py open-slide` で作る既定の作業場所は、Quick Slide の置き場（`QUICK_SLIDE_HOME`・既定 `~/.quick-slide/`）の `open-slide/workspace`。`--workspace` にはそれを渡す。
+`slide.py open-slide` で作る既定の作業場所のパスは、`quick_slide_setup.py --doctor` の「open-slide の作業場所」の行に出る。`--workspace` にはそれを渡す（置き場の決まりは `core/slidecore/places.py`・[ADR 0063](../../../docs/adr/0063-open-slide-workspace.md)）。
 画面の Download メニューからも書き出せる（HTML はそちらだけ）。
 
 利用者が画面を開いたままでも使える。作業場所は読むだけで、写し（`package.json`・`open-slide.config.ts`・`slides/`・あれば `themes/`・`assets/`。`node_modules/` はリンク）の側でサーバと Chrome を起こし、終わったら止めて写しを消す。

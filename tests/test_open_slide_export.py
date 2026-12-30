@@ -118,6 +118,54 @@ def listening(port: int) -> bool:
     return True
 
 
+# 書き出しの Node の側だけを動かすための偽の puppeteer-core。PDF の生成は、時間切れで失敗する
+FAKE_PUPPETEER = """
+let print;
+const locator = (selector) => ({ setTimeout: () => ({
+  wait: async () => {},
+  click: async () => { if (selector.includes('Export as PDF')) print(); },
+}) });
+const page = {
+  setDefaultTimeout() {}, async evaluateOnNewDocument() {}, async goto() {}, async close() {}, locator,
+  async exposeFunction(name, fn) { print = fn; },
+  async pdf({ timeout }) {
+    process.stdout.write(`pdf timeout=${timeout}\\n`);
+    throw Object.assign(new Error(`Timed out after waiting ${timeout}ms`), { name: 'TimeoutError' });
+  },
+};
+exports.connect = async () => ({
+  target: () => ({ createCDPSession: async () => ({ on() {}, async send() {} }) }),
+  newPage: async () => page,
+  async close() {},
+});
+"""
+
+
+class PdfLimitTests(unittest.TestCase):
+    def run_exporter(self, timeout_ms: int) -> subprocess.CompletedProcess:
+        tmp = temp_dir(self, "qs-pdf-limit-")
+        (tmp / "puppeteer-core").mkdir()
+        (tmp / "puppeteer-core" / "index.js").write_text(FAKE_PUPPETEER, encoding="utf-8")
+        job = tmp / "job.json"
+        job.write_text(json.dumps({"endpoint": "ws://fake", "url": "http://fake/", "timeoutMs": timeout_ms,
+                                   "downloads": str(tmp / "downloads"),
+                                   "outputs": [{"format": "pdf", "path": str(tmp / "out.pdf")}]}), encoding="utf-8")
+        return subprocess.run([shutil.which("node"), str(X.EXPORTER), str(job)], capture_output=True, encoding="utf-8",
+                              timeout=30, env={**os.environ, "HTML_SLIDE_NODE_MODULES": str(tmp)})
+
+    def test_pdf_cap_says_timeout_option_does_not_help(self) -> None:
+        got = self.run_exporter(600_000)
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn("pdf timeout=55000", got.stdout)
+        self.assertIn("上限の 55 秒を超えた（--timeout を延ばしても変わらない）", got.stderr)
+        self.assertNotIn("延ばせる", got.stderr)
+
+    def test_pdf_timeout_within_the_deadline_is_not_called_the_cap(self) -> None:
+        got = self.run_exporter(20_000)
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertNotIn("上限の 55 秒", got.stderr)
+
+
 @unittest.skipIf(os.name == "nt", "偽の Chrome は shebang で起こす。Windows の停止とリンクは未確認（次の Issue）")
 class OpenSlideExportTests(unittest.TestCase):
     def setUp(self) -> None:
