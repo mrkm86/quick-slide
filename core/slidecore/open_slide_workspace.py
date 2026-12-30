@@ -53,10 +53,12 @@ ATTEMPTS = 3                # ポートを替えて起こし直す回数
 HOSTS = ("127.0.0.1", "::1")
 
 NODE_MESSAGE = "Node.js 20.19 以降の 20 系、または 22.12 以降を入れてください。"
+NODE_MISSING = f"Node.js が見つかりません。{NODE_MESSAGE}"
 NPM_MESSAGE = "npm を含む Node.js を入れてください。"
-AGENT_NOTE = "画面の中のエージェント（ボタンとパネル）は設定で止めてあります。使わないでください。"
 RESTART_MESSAGE = "起動中のサーバを確認できません。`--stop` で止めてから開き直してください。"
 NOT_RUNNING = "動いていません"
+STAGING_PREFIX = "creating-"
+STAGING_NAME = re.compile(STAGING_PREFIX + r"[a-z0-9_]{8}")     # tempfile.mkdtemp が付ける形
 CONFIG_AT = re.compile(r"(OpenSlideConfig\s*=\s*\{)")
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # localhost はプロキシを通さない
@@ -85,14 +87,15 @@ def node_ok(version: str) -> bool:
 def check_node() -> str:
     node = CLI.which("node")
     if not node:
-        raise Problem(NODE_MESSAGE, 4)
+        raise Problem(NODE_MISSING, 4)
     try:
         r = subprocess.run([node, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
                            errors="replace", timeout=30, env=_env())
+        version = r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
-        raise Problem(NODE_MESSAGE, 4)
-    if r.returncode != 0 or not node_ok(r.stdout):
-        raise Problem(NODE_MESSAGE, 4)
+        version = ""
+    if not node_ok(version):
+        raise Problem(f"この Node.js（{version or '版が分かりません'}）では動きません。{NODE_MESSAGE}", 4)
     return node
 
 
@@ -173,21 +176,34 @@ def _run_step(cmd: list[str], cwd: Path, log: Path, timeout: float) -> None:
         raise failed
 
 
-def _disable_agent(config: Path) -> None:
-    """標準の init の設定に `agent.enabled: false` を足す。入れる場所が 1 つに決まらなければ失敗。"""
-    failed = Problem("open-slide.config.ts に agent.enabled: false を入れる場所が見つかりません。")
+def _configure(config: Path) -> None:
+    """標準の init の設定に、日本語の画面（`locale: ja`）を足す。入れる場所が 1 つに決まらなければ失敗。
+    ほかの設定は触らない（画面のエージェント欄は open-slide のまま）。"""
+    failed = Problem("open-slide.config.ts に locale を入れる場所が見つかりません。")
     try:
         text = config.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError):
         raise failed
-    if len(CONFIG_AT.findall(text)) != 1 or re.search(r"\bagent\s*:", text):
+    if len(CONFIG_AT.findall(text)) != 1 or re.search(r"\blocale\s*:|\bja\b", text):
         raise failed
+    added = "\n  locale: ja,"
     empty = re.compile(CONFIG_AT.pattern + r"\s*\}")
     if empty.search(text):
-        text = empty.sub(lambda m: m.group(1) + "\n  agent: { enabled: false },\n}", text)
+        text = empty.sub(lambda m: m.group(1) + added + "\n}", text)
     else:
-        text = CONFIG_AT.sub(lambda m: m.group(1) + "\n  agent: { enabled: false },", text)
-    config.write_bytes(text.encode("utf-8"))
+        text = CONFIG_AT.sub(lambda m: m.group(1) + added, text)
+    line = "import { ja } from '@open-slide/core/locale';\n"
+    imports = list(re.finditer(r"^import [^\n]*;\r?\n", text, re.M))
+    at = imports[-1].end() if imports else 0
+    config.write_bytes((text[:at] + line + text[at:]).encode("utf-8"))
+
+
+def _remove_sample(stage: Path) -> None:
+    """作ったばかりの（確定前の）一時の場所から、init の見本のデッキを消す。slides/ は残す。"""
+    sample = stage / "slides" / "getting-started"
+    if sample.is_dir() and not sample.is_symlink():
+        shutil.rmtree(sample)
+    (stage / "slides").mkdir(exist_ok=True)
 
 
 def _verify(ws: Path) -> None:
@@ -219,7 +235,18 @@ def _commit(stage: Path, ws: Path) -> bool:
     return True
 
 
+def _sweep(base: Path | None) -> None:
+    """途中で終わった導入の一時のフォルダを消す。ロックの中で呼ぶ（いま作っている実行は無い）。
+    open-slide/ の直下の、自分が付けた形の名前の本物のフォルダだけ。消せなくても続ける。"""
+    junction = getattr(os.path, "isjunction", lambda p: False)
+    with contextlib.suppress(OSError):
+        for path in PL.open_slide_root(base).iterdir():
+            if STAGING_NAME.fullmatch(path.name) and not path.is_symlink() and not junction(path) and path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+
+
 def _ensure_locked(base: Path | None) -> Path:
+    _sweep(base)
     ws = PL.open_slide_workspace(base)
     status, detail = workspace_status(base)
     if status == "ok":
@@ -232,13 +259,14 @@ def _ensure_locked(base: Path | None) -> Path:
     say(f"open-slide を {ws} に導入します（数十秒〜数分かかります）。")
     log = root / "install.log"
     log.write_bytes(b"")
-    staging = Path(tempfile.mkdtemp(prefix="creating-", dir=root))
+    staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=root))
     try:
         stage = staging / "workspace"
         _run_step([npx, "--yes", CLI_SPEC, "init", stage.name, "--no-install", "--no-git"], staging, log, INIT_TIMEOUT)
         if not (stage / "package.json").is_file():
             raise Problem(f"open-slide の導入に失敗しました。（ログ: {log}）")
-        _disable_agent(stage / "open-slide.config.ts")
+        _configure(stage / "open-slide.config.ts")
+        _remove_sample(stage)
         _run_step([npm, "install", "--no-audit", "--no-fund", "--save-exact", CORE_SPEC], stage, log, INSTALL_TIMEOUT)
         _verify(stage)
         if not _commit(stage, ws):                # 待っている間に、ほかが置いた
@@ -247,7 +275,6 @@ def _ensure_locked(base: Path | None) -> Path:
                 raise _incomplete(ws, detail)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    say(AGENT_NOTE)
     return ws
 
 
@@ -553,16 +580,19 @@ def start_server(base: Path | None, ws: Path, node: str, port: int) -> int:
 
 
 def _show(port: int, no_open: bool) -> None:
+    """そのまま利用者に伝えられる 1 文。URL の後ろには何も付けない（起こしたときも、すでに動いていたときも同じ文）。"""
     url = f"http://localhost:{port}/"
-    if not no_open:
-        try:
-            opened = webbrowser.open(url)
-        except (OSError, webbrowser.Error):
-            opened = False
-        if not opened:
-            say(f"ブラウザを開けませんでした。{url} を開いてください。")
-            return
-    say(url)
+    if no_open:
+        say(f"画面の用意ができました。ブラウザで次の URL を開いてください: {url}")
+        return
+    try:
+        opened = webbrowser.open(url)
+    except (OSError, webbrowser.Error):
+        opened = False
+    if opened:
+        say(f"ブラウザで画面を開きました。表示されないときは、次の URL を開いてください: {url}")
+    else:
+        say(f"ブラウザを開けませんでした。次の URL を開いてください: {url}")
 
 
 def _by_hand(label: str) -> str:

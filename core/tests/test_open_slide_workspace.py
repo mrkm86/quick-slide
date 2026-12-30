@@ -88,6 +88,9 @@ ws = Path(sys.argv[sys.argv.index("init") + 1])
 ws.mkdir()
 (ws / "package.json").write_text(json.dumps({"dependencies": {"@open-slide/core": "^2.6.0"}}), encoding="utf-8")
 (ws / "open-slide.config.ts").write_text(os.environ["FAKE_CONFIG"], encoding="utf-8")
+(ws / "slides" / "getting-started").mkdir(parents=True)
+(ws / "slides" / "getting-started" / "index.tsx").write_text("export default [];\n", encoding="utf-8")
+(ws / "slides" / ".folders.json").write_text("{}\n", encoding="utf-8")
 '''
 
 FAKE_NPM = r'''
@@ -237,18 +240,21 @@ def t_places():
     check(PL.open_slide_workspace() == PL.home() / "open-slide" / "workspace", "既定")
 
 
-def t_agent_config():
-    """agent.enabled を入れる場所が 1 つに決まらなければ失敗し、入れた設定は空でも中身があっても残りを保つ"""
+def t_locale_config():
+    """locale を入れる場所が 1 つに決まらなければ失敗し、入れた設定は空でも中身があっても、ほかの設定を保つ"""
     f = tmp() / "open-slide.config.ts"
-    for before in (CONFIG, CONFIG.replace("= {}", "= {\n  slidesDir: 'slides',\n}")):
+    line = "import { ja } from '@open-slide/core/locale';\n"
+    for before in (CONFIG, CONFIG.replace("= {}", "= {\n  slidesDir: 'slides',\n}"), CONFIG.replace("= {}", "= {\n  agent: {},\n}")):
         f.write_text(before, encoding="utf-8")
-        W._disable_agent(f)
+        W._configure(f)
         after = f.read_text(encoding="utf-8")
-        check("agent: { enabled: false }," in after and ("slidesDir" in after) == ("slidesDir" in before), after)
-    for bad in ("export default {};\n", CONFIG + CONFIG, CONFIG.replace("= {}", "= { agent: {} }")):
+        check("\n  locale: ja," in after and after.count(line) == 1, after)
+        rest = after.replace(line, "").replace("\n  locale: ja,", "")
+        check(rest == before.replace("= {}", "= {\n}"), f"ほかの所が変わった: {after}")
+    for bad in ("export default {};\n", CONFIG + CONFIG, CONFIG.replace("= {}", "= { locale: en }"), "import { ja } from './my';\n" + CONFIG):
         f.write_text(bad, encoding="utf-8")
         try:
-            W._disable_agent(f)
+            W._configure(f)
         except W.Problem as e:
             check(e.rc == 1 and f.read_text(encoding="utf-8") == bad, "書き換えた")
         else:
@@ -262,12 +268,12 @@ def t_create_open_reuse_stop():
     with box() as b:
         rc, out, err = b.up()
         check(rc == 0, out + err)
-        check("に導入します（数十秒〜数分かかります）" in out and "使わないでください" in out, out)
+        check("に導入します（数十秒〜数分かかります）" in out and "エージェント" not in out, out)
         port, pid = url_port(out), b.info()["pid"]
         check(b.calls("npx")[0].endswith("--yes @open-slide/cli@2.0.1 init workspace --no-install --no-git ''"), str(b.calls("npx")))
         check(b.calls("npm")[0].endswith("install --no-audit --no-fund --save-exact @open-slide/core@2.6.0 ''"), str(b.calls("npm")))
         check(b.calls("dev")[0].endswith(" ''"), "dev の標準入力が閉じていない")
-        check("agent: { enabled: false }" in (b.ws / "open-slide.config.ts").read_text(encoding="utf-8"), "agent")
+        check("agent" not in (b.ws / "open-slide.config.ts").read_text(encoding="utf-8"), "agent の設定を足した")
         check(not list((b.qs / "open-slide").glob("creating-*")), "一時フォルダが残った")
         check(OS.pid_alive(pid), "命令が終わるとサーバも終わった")
         before = snapshot(b.ws)
@@ -790,6 +796,95 @@ def t_rename_unsupported():
             check(False, "確定した")
 
 
+def t_new_workspace_has_no_sample_and_is_japanese():
+    """新しく作る作業場所は、空の slides/ と日本語の設定。すでにある作業場所の見本は消さない"""
+    if not posix_only():
+        return
+    with box() as b:
+        check(b.up()[0] == 0, "初回")
+        check([p.name for p in (b.ws / "slides").iterdir()] == [".folders.json"], "見本が残ったか、ほかを消した")
+        config = (b.ws / "open-slide.config.ts").read_text(encoding="utf-8")
+        check("locale: ja," in config and "@open-slide/core/locale" in config, config)
+        mine = b.ws / "slides" / "getting-started" / "index.tsx"
+        mine.parent.mkdir()
+        mine.write_text("自分の", encoding="utf-8")
+        b.run("--stop")
+        before = snapshot(b.ws)
+        check(b.up()[0] == 0 and snapshot(b.ws) == before, "すでにある作業場所を変えた")
+
+
+def t_success_sentences():
+    """成功の出力は 1 文で、URL の後ろに何も付けない。起こしたときも再利用も同じ"""
+    for opened, no_open, head in ((True, False, "ブラウザで画面を開きました。"), (True, True, "画面の用意ができました。"),
+                                  (False, False, "ブラウザを開けませんでした。")):
+        with patched(W.webbrowser, open=lambda url: opened), contextlib.redirect_stdout(io.StringIO()) as out:
+            W._show(5000, no_open)
+        said = out.getvalue()
+        check(said.startswith(head) and said.endswith(" http://localhost:5000/\n") and said.count("\n") == 1, said)
+    if not posix_only():
+        return
+    with box() as b:
+        first, second = b.up()[1], b.up()[1]
+        check(first.splitlines()[-1] == second.splitlines()[-1] and "画面の用意ができました。" in second, first + second)
+
+
+def t_node_messages():
+    """Node が無いのと、今の版では動かないのを、別の 1 行で言う"""
+    if not posix_only():
+        return
+    with box(FAKE_NODE_VERSION="v21.7.0") as b:
+        err = b.up()[2]
+        check("この Node.js（v21.7.0）では動きません。" in err and "古い" not in err and err.count("\n") == 1, err)
+        (b.bin / "node").unlink()
+        b.env["PATH"] = str(b.bin)
+        err = b.up()[2]
+        check("Node.js が見つかりません。" in err and err.count("\n") == 1, err)
+
+
+def t_leftover_staging_is_swept():
+    """途中で終わった導入の一時のフォルダは開くたびに消す。似た名前・リンクの先・workspace/ は残る"""
+    if not posix_only():
+        return
+    with box() as b:
+        check(b.up()[0] == 0, "初回")
+        root = b.qs / "open-slide"
+        outside = tmp() / "outside"
+        outside.mkdir()
+        (outside / "keep").write_text("k", encoding="utf-8")
+        gone = root / "creating-ab12_xyz"
+        (gone / "workspace").mkdir(parents=True)
+        (gone / "inner-link").symlink_to(outside)
+        kept = [root / name for name in ("creating-mine", "creating-ab12_xyz-old", "my-creating-ab12_xyz")]
+        for folder in kept:
+            folder.mkdir()
+        (root / "creating-link1234").symlink_to(outside)
+        (root / "creating-file1234").write_text("f", encoding="utf-8")
+        check(b.up()[0] == 0, "2 回目")                       # 作業場所がすでにあっても片付ける
+        check(not gone.exists() and all(f.is_dir() for f in kept), sorted(p.name for p in root.iterdir()))
+        check((root / "creating-link1234").is_symlink() and (root / "creating-file1234").is_file(), "リンクかファイルを消した")
+        check((outside / "keep").is_file() and (b.ws / "package.json").is_file(), "外か workspace/ を消した")
+        stuck = root / "creating-stuck123"
+        (stuck / "locked").mkdir(parents=True)
+        (stuck / "locked" / "file").write_text("x", encoding="utf-8")
+        (stuck / "locked").chmod(0o500)                        # 中のファイルを消せない
+        try:
+            rc, out, err = b.up()                              # 消せなくても開ける
+            check(rc == 0 and (stuck / "locked" / "file").is_file(), out + err)
+        finally:
+            (stuck / "locked").chmod(0o700)
+
+
+def t_screen_guide():
+    """画面の選び方と、開いた後に言うことが、案内にそろっている"""
+    entry = (ROOT / "skills" / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
+    for words in ("画面を開くとき", "聞き返さずに", "open-slide の画面に今までの形の資料は出ない", "まだ資料はありません",
+                  "CLI の言葉は利用者に見せない", "`screen` の画面だけの話"):
+        check(words in entry, words)
+    for path in ("skills/quick-slide/references/setup.md", "docs/adr/0062-open-slide-workspace.md", "skills/image-slide/SKILL.md"):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        check("今までの形の資料" in text, path)
+
+
 def t_install_failures():
     """導入の失敗は rc=1 で何も残さず、不完全な作業場所は消さず直さず rc=4"""
     if not posix_only():
@@ -857,7 +952,7 @@ def t_browser_cannot_open():
             W._show(5000, no_open=False)
     finally:
         W.webbrowser.open = old
-    check("ブラウザを開けませんでした。http://localhost:5000/ を開いてください。" in out.getvalue(), out.getvalue())
+    check(out.getvalue() == "ブラウザを開けませんでした。次の URL を開いてください: http://localhost:5000/\n", out.getvalue())
 
 
 def t_arguments():

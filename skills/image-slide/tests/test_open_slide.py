@@ -1326,17 +1326,19 @@ def t_e2e_workspace():
         check(doctor().startswith("ok"), "導入後の doctor")
         server = ws / "node_modules" / ".open-slide" / "server.json"
         info = json.loads(server.read_text(encoding="utf-8"))
-        url = first.stdout.strip().splitlines()[-1]
+        url = re.search(r"http://localhost:\d+/$", first.stdout.strip()).group(0)
         core = json.loads((ws / "node_modules/@open-slide/core/package.json").read_text(encoding="utf-8"))
         check(core["version"] == "2.6.0", core["version"])
-        check("agent: { enabled: false }" in (ws / "open-slide.config.ts").read_text(encoding="utf-8"), "agent")
+        config = (ws / "open-slide.config.ts").read_text(encoding="utf-8")
+        check("locale: ja" in config and "agent" not in config, config)
+        check((ws / "slides").is_dir() and not [p for p in (ws / "slides").iterdir() if p.is_dir()], "見本のデッキが残っている")
         with urllib.request.urlopen(url, timeout=30) as r:
             check(r.status == 200, "命令の後にサーバが動いていない")
         check(info["port"] != port and f":{info['port']}/" in url, f"ほかのサーバが居るポートを使った: {url}")
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10) as r:
             check(r.read() == b"other", "無関係のサーバが止まった")
         second = run("--port", str(port), "--no-open")
-        check(second.returncode == 0 and second.stdout.strip() == url, second.stdout + second.stderr)
+        check(second.returncode == 0 and second.stdout.strip() == first.stdout.strip().splitlines()[-1], second.stdout + second.stderr)
         check(json.loads(server.read_text(encoding="utf-8"))["pid"] == info["pid"], "二重に起こした")
         os.environ["QUICK_SLIDE_HOME"] = str(root / ".quick-slide")
         rc, out, err = call("--deck", "from-default", "--script", script(root), "--retries", "0")
