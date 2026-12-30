@@ -195,6 +195,11 @@ class OpenSlideExportTests(unittest.TestCase):
         modules = json.loads(Path(f"{self.pids}.modules").read_text(encoding="utf-8"))
         self.assertEqual(sorted(modules), ["@open-slide", "vite"])          # ドットで始まるものは持ち込まない
 
+    def test_default_timeout(self) -> None:
+        self.assertEqual(X.TIMEOUT, 600.0)
+        self.assertEqual(X.parser().parse_args(["--workspace", "w", "--deck", "d", "--out", "o"]).timeout, 600.0)
+        self.assertIn("既定 600", X.parser().format_help())
+
     def test_selected_formats_without_duplicates(self) -> None:
         rc, err = self.export("--format", "image-pptx", "--format", "pdf", "--format", "pdf")
         self.assertEqual(rc, 0, err)
