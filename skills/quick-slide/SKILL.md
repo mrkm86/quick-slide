@@ -112,7 +112,7 @@ open-slide の画面は `slide.py open-slide` で開く（[`setup.md`](reference
 開いたら、**開いたこと・URL・見えるもの**を伝える。見えるものは画面ごとに違う。コマンド名・引数・終了コードなど CLI の言葉は利用者に見せない。
 
 - open-slide の画面: open-slide に出したデッキの一覧（まだ無ければ「まだ資料はありません」）
-- `screen` の画面: その資料のページ（URL に `slides/<資料のフォルダ名>` を足して伝える）
+- `screen` の画面: その資料のページ（URL は [`references/screen.md`](references/screen.md) のとおりに伝える）
 
 **「このページ」「今見ているやつ」と言われたら**（`screen` の画面だけの話。open-slide の画面には、この記録が無い）、画面で見ているページの記録を、直す前に読む。資料のフォルダの `.slide/view.json`（`{"page": "ページの id", "at": "時刻"}`。画面を開いたときと、ページを切り替えたときに書かれる）。
 
