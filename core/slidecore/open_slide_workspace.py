@@ -220,7 +220,7 @@ def _add_check_note(stage: Path) -> bool:
     AGENTS.md はリンクを追わない。CLAUDE.md のリンクは、行き先が一時の場所の中の通常のファイルのときだけ追う。
     """
     agents, claude = stage / "AGENTS.md", stage / "CLAUDE.md"
-    skipped = False
+    skipped = noted = False                               # noted: AGENTS.md の実体に 1 行がある
     for note in (agents, claude):
         try:
             if note == claude:
@@ -230,8 +230,8 @@ def _add_check_note(stage: Path) -> bool:
                 if not (target.is_relative_to(stage.resolve()) and target.is_file()):
                     skipped = True
                     continue
-                if agents.exists() and os.path.samefile(agents, target):
-                    continue                              # 同じ実体は、AGENTS.md の回で扱った
+                if noted and os.path.samefile(agents, target):
+                    continue                              # 同じ実体に、もう 1 行がある
             elif agents.is_symlink() or not agents.is_file():
                 skipped = True
                 continue
@@ -242,6 +242,7 @@ def _add_check_note(stage: Path) -> bool:
                 gap = b"" if not data or data.endswith(b"\n") else b"\n"
                 with target.open("ab") as out:
                     out.write(gap + f"\n{CHECK_NOTE}\n".encode("utf-8"))
+            noted = noted or note == agents
         except (OSError, RuntimeError):                   # RuntimeError は、輪になったリンクの resolve()
             skipped = True
     return skipped

@@ -306,10 +306,19 @@ def t_cannot_measure():
 
 
 def t_missing_deck_reason():
-    """デッキが無いときの英語の文だけを日本語にする。ほかの文はそのまま"""
-    with site({"gone": [("missing", "Slide not found: gone")], "other": [("missing", "Slide not found: elsewhere")]}) as s:
-        check(run("gone", "--url", s.url).strip() == "測れなかった: そのデッキがありません（gone）", "日本語にならない")
-        check(run("other", "--url", s.url).strip() == "測れなかった: Slide not found: elsewhere", "ほかの文を変えた")
+    """デッキが無いときの英語の文だけを日本語にする（長い id で文が切れても）。ほかの文はそのまま"""
+    long = "long-" * 36                                    # 180 字
+    unrelated = "このページは描けない " + "x" * 200
+    decks = {name: [("missing", text)] for name, text in (
+        ("gone", "Slide not found: gone"), (long, f"Slide not found: {long}"), ("broken", unrelated),
+        ("other", "Slide not found: elsewhere"), ("oth", "Slide not found: other"))}
+    with site(decks) as s:
+        said = {name: run(name, "--url", s.url).strip() for name in decks}
+    for name in ("gone", long):
+        check(said[name] == f"測れなかった: そのデッキがありません（{name}）", said[name])
+    check(said["broken"] == f"測れなかった: {unrelated[:160]}", said["broken"])
+    check(said["other"] == "測れなかった: Slide not found: elsewhere", said["other"])
+    check(said["oth"] == "測れなかった: Slide not found: other", said["oth"])       # 短い文は、先頭が合うだけでは替えない
 
 
 def t_out_keeps_old_files():

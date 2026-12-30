@@ -1171,6 +1171,51 @@ def t_check_note_io_failures():
         check((stage / broken).read_text(encoding="utf-8") == ("a\n" if broken == "AGENTS.md" else "c\n"), "元の中身が変わった")
 
 
+def t_check_note_same_file():
+    """同じ実体でも、AGENTS.md の回で足せなければ CLAUDE.md の側で 1 回だけ足し、知らせは 1 行"""
+    if not posix_only():
+        return
+
+    def links(s):
+        (s / "docs").mkdir()
+        (s / "docs" / "guide.md").write_text("案内\n", encoding="utf-8")
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            (s / name).symlink_to("docs/guide.md")
+
+    stage, said = noted(links)
+    check(said and note_lines(stage / "docs" / "guide.md") == 1, str(said))
+    for method in ("read_bytes", "open"):                  # AGENTS.md の回の読み・書きだけが失敗する
+        stage = tmp()
+        (stage / "AGENTS.md").write_text("a\n", encoding="utf-8")
+        (stage / "CLAUDE.md").symlink_to("AGENTS.md")
+        real, failed = getattr(Path, method), []
+
+        def fail(path, *a, **k):
+            if not failed and path.name == "AGENTS.md" and (method != "open" or (a[0] if a else k.get("mode")) == "ab"):
+                failed.append(path)
+                raise PermissionError("注入した失敗")
+            return real(path, *a, **k)
+
+        with patched(Path, **{method: fail}):
+            said = W._add_check_note(stage)
+        check(said and failed and note_lines(stage / "AGENTS.md") == 1, f"{method}: {said}")
+
+
+def t_check_note_same_file_setup():
+    """2 つのリンクが同じファイルを指す作業場所でも、導入は成功し、1 行が 1 回・知らせが 1 行"""
+    if not posix_only():
+        return
+    with box() as b:
+        npx = b.bin / "npx"
+        text = npx.read_text(encoding="utf-8")
+        changed = text.replace('(ws / "AGENTS.md").write_text', '(ws / "guide.md").write_text').replace(
+            '(ws / "CLAUDE.md").symlink_to("AGENTS.md")', '(ws / "CLAUDE.md").symlink_to("guide.md"); (ws / "AGENTS.md").symlink_to("guide.md")')
+        check(changed != text, "偽の init を変えられない")
+        npx.write_text(changed, encoding="utf-8")
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc == 0 and err.splitlines() == [W.CHECK_SKIPPED] and note_lines(b.ws / "guide.md") == 1, f"{rc} {out} {err}")
+
+
 def without_agents(b) -> None:
     """偽の init が AGENTS.md を作らないようにする（CLAUDE.md は行き先の無いリンクになる）。"""
     npx = b.bin / "npx"

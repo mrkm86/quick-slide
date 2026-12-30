@@ -45,7 +45,12 @@ def _one_line(text: object) -> str:
 
 def _reason(text: str, deck: str) -> str:
     """測れない理由を出す形にする。デッキが無いときの open-slide の英語の文だけ、日本語にする。"""
-    return f"そのデッキがありません（{deck}）" if text.strip() == f"Slide not found: {deck}" else text
+    head = "Slide not found: "
+    if not text.startswith(head):
+        return text
+    named = text[len(head):].strip()
+    cut = len(text.encode("utf-16-le")) // 2 >= 160       # node の側が 160 字で切る（長い id は途中まで）
+    return f"そのデッキがありません（{deck}）" if named == deck or (cut and deck.startswith(named)) else text
 
 
 def _given_url(url: str) -> str:
