@@ -59,7 +59,10 @@ git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 
 `-m` はマージのコミットにだけ付く。squash のコミットの本文（`git-subtree-split` の行）は直さない。
 最後の行は、上流の根の `LICENSE`（切り出しに含まれない）が変わっていないかを見る。差が出たら写し直し、
-`THIRD-PARTY-NOTICES.md` の版と著作権表示も直す。
+`THIRD-PARTY-NOTICES.md` の著作権表示も直す。
+
+差の有無にかかわらず、毎回 `THIRD-PARTY-NOTICES.md` の版・タグ・コミットと、このファイルの冒頭の
+「いま入っているのは」を直す。
 
 ### 4. ぶつかったとき
 
@@ -96,6 +99,9 @@ git diff --name-status --diff-filter=A HEAD^1 HEAD -- open-slide/src
 git grep -niE "adapted (from|by)|copied from|based on|ported from|marks from|copyright" -- open-slide/src open-slide/skills open-slide/e2e
 ```
 
+表示の無い由来は、この grep には出ない（shadcn/ui 由来の部品にも表示は無かった）。`components/ui/` に増えた物と、
+`data-slot` を持つ新しい部品は、shadcn/ui の原典と比べる。ロゴや SVG は出どころを確かめる。
+
 増えた部品・素材に第三者由来のものがあれば、`open-slide/LICENSE.third-party.md` に表示を足し、
 `THIRD-PARTY-NOTICES.md` の置き場所も直す。
 
@@ -113,6 +119,9 @@ QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist
 `tools/open_slide_dist.py` の `TOOLS` を合わせる（直した道具と通知も一緒にコミットする）。
 
 ### 8. コミットして、全体を確かめる
+
+手順 3・6 で直した `THIRD-PARTY-NOTICES.md`・`docs/UPSTREAM.md`（ほかに直したファイルがあればそれも）は、
+先に `git add` して、一緒にコミットする。
 
 ```bash
 git commit -m "open-slide の dist を ${ref} で作り直す"
@@ -132,8 +141,8 @@ git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パ�
   `gh` は役の名義を指定する呼び方に置き換えた。流す前に、複製の `origin` を GitHub の URL にした
 - push 先は `DISABLED`。切り出しは `5adbbc78b380018c05eb6e2f86b802f272cf5075` で、前の切り出しの先にあった
 - `git subtree merge` に**衝突は無かった**（こちらは上流の中身を直していないため）。上流の根の `LICENSE` に差は無い
-- 切り出した物との差の確認は「上流と一致」。第三者の表示の見直しでは、`src/` に増えたファイルは上流が書いた部品と
-  試験で、由来の表示は増えていなかった（出るのは `provider-logo.tsx` の 1 行だけ）
+- 切り出した物との差の確認は「上流と一致」。第三者の表示の見直しでは、`src/` に増えたファイルは 12 個。
+  由来の表示は grep では増えていなかった（出るのは `provider-logo.tsx` の 1 行だけ）。原典との比較はしていない
 - `update` と `check` は成功し、E2E は 8 件すべて通った（`dist` はファイル名が入れ替わる）。道具の版は変えずに作れた
 - 追跡しているパスの最長は 64 文字。`public_check.py`（tree・pre-push）は当たりなし
 - 流していないもの: 「4. ぶつかったとき」（衝突が無かった）、`AGENTS.md` の全部の試験と `core/audit`、
