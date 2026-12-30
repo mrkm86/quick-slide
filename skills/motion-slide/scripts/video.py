@@ -104,11 +104,7 @@ def _record(a, m, src: Path, out: Path) -> int:
         job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
                "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
         (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
-        try:
-            r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
-        except OSError as e:
-            e.launch = True                      # 起こせなかった失敗。文は入口の describe が作る
-            raise
+        r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
         if r.returncode or not (t / "result.json").is_file():
             err("NG: 動画にできなかった")
             return 1

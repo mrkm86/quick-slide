@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from . import oserrors
+
 WINDOWS = os.name == "nt"
 
 if WINDOWS:
@@ -478,7 +480,9 @@ def stop_own(proc: subprocess.Popen, *, grace: float = 5.0) -> tuple[str, str]:
             return STOPPED, ""
         return FAILED, f"起こした子の組を止められなかった（PID {proc.pid}）"
     except Exception as e:          # noqa: BLE001 - 失敗は呼び側が伝える
-        return FAILED, f"起こした子の組を止められなかった（PID {proc.pid}）: {e}"
+        # OS の英語の文と番号は出さない（oserrors）。ほかの例外は、入口（cli）と同じく型と文
+        why = oserrors.reason(e) if isinstance(e, OSError) else f"{type(e).__name__}: {e}"
+        return FAILED, f"起こした子の組を止められなかった（PID {proc.pid}）: {why}"
     finally:
         end_group(proc)
 
@@ -542,7 +546,11 @@ def run_group(cmd: list[str], *, timeout: float | None = None, grace: float = 5.
     if kwargs.pop("capture_output", False):
         kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     kwargs.setdefault("stdin", subprocess.DEVNULL)
-    proc = popen_group(cmd, **kwargs)          # with にしない。生きている子が残ると、抜ける所の wait() で固まる
+    try:
+        proc = popen_group(cmd, **kwargs)          # with にしない。生きている子が残ると、抜ける所の wait() で固まる
+    except OSError as e:
+        e.launch = True                            # 起こせなかった失敗だけ。文は入口の describe が作る
+        raise
     done = False
     try:
         out, err = proc.communicate(timeout=timeout)
