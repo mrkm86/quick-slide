@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""`image_slide.py open-slide` のテスト。`python3 test_open_slide.py <名前>` で 1 つ走らせる（run.sh が全部回す）。
+"""`image_slide.py open-slide` のテスト。run.sh が 1 件ずつ起こして全部回す（直接は起こせない。置き場の確かめで止まる）。
 
 ネットワークにも本物の Codex にも触らない。解析は、本物の @babel/parser が返した JSON（fixtures/open-slide.json）を
-差し替えて使う。書き直すときと、本物の open-slide で確かめるときは、次の環境変数を使う:
+差し替えて使う。書き直すときと、本物の open-slide で確かめるときは、次の環境変数を付けて run.sh を流す:
 
     QUICK_SLIDE_OPEN_SLIDE_RECORD=<open-slide を入れた作業場所>   解析を本物に流して、fixtures の JSON を作り直す
     QUICK_SLIDE_OPEN_SLIDE_E2E=1   `e2e`・`e2e_workspace` の試験: 標準の init で使い捨ての作業場所を作り、本物の parser・dev・build で通す
@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.server
+import errno
 import io
 import json
 import os
@@ -29,7 +30,7 @@ import urllib.request
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from test_logic import SKILL, check, fake_home, runnable, tmpdir  # noqa: E402
+from test_logic import ENTRY, SKILL, check, fake_home, runnable, tmpdir  # noqa: E402
 
 sys.path.insert(0, str(SKILL / "scripts"))
 import image_slide as HOST  # noqa: E402
@@ -715,6 +716,50 @@ def t_deck_created_before_resume():
     check(rc == 0 and "--open-slide-theme は使わない" in out2 and alts(index.read_text(encoding="utf-8")) == ALTS, out2 + err)
 
 
+def t_hard_link_failure_at_the_call():
+    """置く所に番号を注入しても、止まり方は rc=1 のままで、理由は番号に合う。"""
+    stub()
+    real = os.link
+    for code, word in ((errno.ENOTSUP, "ハードリンクを使えないので"), (errno.EPERM, "使えないか、権限がないので"),
+                       (errno.EDQUOT, "空き容量が足りない"), (errno.EIO, "操作に失敗した"),
+                       (errno.EACCES, "権限がない")):
+        def link(src, dst, _code=code):
+            raise OSError(_code, "injected", str(src), None, str(dst))
+
+        folder = tmpdir()
+        os.link = link
+        try:
+            O.create(folder / "a.png", b"x")
+        except O.Stop as e:
+            check(e.rc == 1 and word in str(e) and "injected" not in str(e), f"{code}: {e}")
+            check(".qs-" not in str(e) and f"元 {folder}、先 {folder}）" not in str(e), f"{code}: {e}")
+            if code == errno.EACCES:           # 権限は、元も先も直すのは同じフォルダ。1 回だけ言う
+                check(str(e).count(str(folder)) == 1, f"{code}: {e}")
+        else:
+            check(False, "止まらない")
+        finally:
+            os.link = real
+        check(list(folder.iterdir()) == [], f"{code}: 残った")
+
+
+def t_parser_launch_failure():
+    """解析の node を起こせないときは、PATH を案内する。"""
+    real = T.subprocess.run
+
+    def refuse(*a, **k):
+        raise PermissionError(errno.EACCES, "Permission denied", "node")
+
+    T.subprocess.run = refuse
+    try:
+        T.run_parser("node", pathlib.Path("core"), b"x")
+    except T.Refused as e:
+        check("権限がない: node）。PATH と実行の権限" in str(e) and "denied" not in str(e), str(e))
+    else:
+        check(False, "失敗していない")
+    finally:
+        T.subprocess.run = real
+
+
 def t_without_hard_links():
     """ハードリンクを使えない場所では、画像も index.tsx も作らずに止まる（途中の内容が見える書き方はしない）。"""
     stub()
@@ -735,7 +780,7 @@ def t_without_hard_links():
             os.link = real
             folder = ws / "slides" / "demo"
             files = [p for p in folder.rglob("*") if p.is_file()]
-            check(rc == 1 and "ハードリンクを使えないので、安全に置けない" in err and f"--resume {run_id(out)}" in err, f"{blocked}: {rc} {err}")
+            check(rc == 1 and "ハードリンクを使えないか、権限がないので、安全に置けない" in err and f"--resume {run_id(out)}" in err, f"{blocked}: {rc} {err}")
             check(not list(folder.rglob(".qs-*")), f"{blocked}: 一時ファイルが残った {files}")
             if blocked == "index.tsx":        # 先に置いた画像は残る。index.tsx は作らない
                 check(not (folder / "index.tsx").exists() and len(files) == 3, f"{files}")
@@ -1356,6 +1401,96 @@ def t_e2e_workspace():
             run("--stop")
         other.shutdown()
         other.server_close()
+
+
+def t_calls_are_announced_and_capped():
+    """描く前に呼び出しの上限を言う。実際の回数はそれを超えない。"""
+    def announced(n, r):
+        return f"描く {n} 枚は、失敗すると 1 枚につき最大 {r} 回描き直す（描き手の呼び出しは最大 {n * (1 + r)} 回）"
+
+    stub()
+    for retries, per_page in ((0, 1), (1, 2), (2, 3), (-1, 1)):
+        root = env(tmpdir())
+        ws = workspace(root)
+        os.environ["FAIL_PAGES"] = "1,2,3"
+        rc, out, err = call("--workspace", ws, "--deck", "demo", "--script", script(root), "--retries", str(retries))
+        count = len(set(painted(root)))
+        check(count > 0 and announced(count, max(0, retries)) in err, err)
+        check(len(painted(root)) == count * per_page, f"{retries}: {painted(root)}")
+    root = env(tmpdir())
+    ws = workspace(root)
+    rc, out, err = add(ws, root)
+    count = len(painted(root))
+    check(rc == 0 and announced(count, 0) in err, err)
+    rc, out, err = call("--resume", run_id(out))
+    check(len(painted(root)) == count, "追記済みの続きは描かない")
+    rc, out, err = add(ws, root, "--page", "1")
+    check(rc == 0 and announced(1, 0) in err and len(painted(root)) == count + 1, err)
+    root = env(tmpdir(), "hand")
+    rc, out, err = add(workspace(root), root)
+    check("呼び出し 0 回" in err and not painted(root), err)
+
+
+# 本物の入口をそのまま走らせる。解析だけは、ほかの試験と同じ保存した結果に差し替える（node_modules が要らないように）
+UNWRITABLE = """
+import runpy, sys
+sys.path.insert(0, sys.argv[1])
+import test_open_slide as t
+t.stub()
+t.O.secrets.token_hex = lambda n: "00000000000a"
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def t_unwritable_place_is_said_in_japanese():
+    """書けない場所では、日本語の 1 行で止まる（OS の英語も traceback も出さない）。"""
+    if os.name == "nt" or os.geteuid() == 0:
+        return                                  # 権限の外し方が違う・管理者は権限を無視する
+    stub()
+    for name in ("workspace", "slides", "deck"):
+        root = env(tmpdir())
+        ws = workspace(root)
+        if name == "slides":
+            (ws / "slides").mkdir()
+        if name == "deck":
+            rc, out, err = add(ws, root)
+            check(rc == 0, err)
+        target = {"workspace": ws, "slides": ws / "slides", "deck": ws / "slides" / "demo"}[name]
+        source = script(root)
+        mode = target.stat().st_mode
+        try:
+            target.chmod(0o555)
+            r = subprocess.run([sys.executable, "-B", "-c", UNWRITABLE, str(HERE), str(ENTRY), "open-slide", "--workspace", str(ws),
+                                "--deck", "demo", "--script", str(source), "--retries", "0"],
+                               capture_output=True, encoding="utf-8", env={**os.environ, "IMAGE_SLIDE_CONFIG": ""}, timeout=300)   # 子が読む試験の確かめは外の設定を断る。config.yaml は作っていないので同じ動き
+        finally:
+            target.chmod(mode)
+        said = r.stdout + r.stderr
+        check(r.returncode != 0, f"{name}: {said}")
+        for english in ("Errno", "Permission denied", "Traceback", "Operation not permitted"):
+            check(english not in said, f"{name}: {said}")
+        ng = [line for line in r.stderr.splitlines() if line.startswith("NG:")]
+        where = str(target.resolve())
+        check(len(ng) == 1 and "権限がない" in ng[0] and (f": {where}）" in ng[0] or f": {where}{os.sep}" in ng[0]) and "権限を直して" in ng[0],
+              f"{name}: {said}")
+
+
+def t_os_errors_in_japanese():
+    from slidecore.oserrors import describe
+    folder = tmpdir()
+    path = str(folder / ".a.tmp")
+    for code, word in ((errno.EACCES, "権限がない"), (errno.EPERM, "権限がない"), (errno.ENOSPC, "空き容量"),
+                       (errno.ENOENT, "無い"), (errno.EIO, "操作に失敗した")):
+        line = describe(OSError(code, os.strerror(code), path), "書けなかった")
+        check(word in line and os.strerror(code) not in line and "Errno" not in line and "\n" not in line, line)
+        check(f": {folder}）" in line and ".a.tmp" not in line, line)
+    line = describe(PermissionError(errno.EACCES, "Permission denied", str(folder / "none" / "deeper")), "書けなかった")
+    check(f": {folder}）" in line, line)
+    line = describe(OSError("cannot identify image file 'x'"), "ロゴが読めない", "x.png", unknown="画像として読めない")
+    check(line.startswith("ロゴが読めない（画像として読めない: x.png）") and "identify" not in line, line)
+    line = describe(shutil.Error([("a", "b", "[Errno 13] Permission denied: 'a'")]), "写せない")
+    check("Errno" not in line and "denied" not in line and "元 a、先 b）" in line, line)
 
 
 def t_skill_text():

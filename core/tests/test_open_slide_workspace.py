@@ -286,7 +286,7 @@ def t_create_open_reuse_stop():
     with box() as b:
         rc, out, err = b.up()
         check(rc == 0, out + err)
-        check("に導入します（数十秒〜数分かかります）" in out and "エージェント" not in out, out)
+        check("に導入します（初回は 20〜30 秒ほど。回線しだいでは数分かかります）" in out and "エージェント" not in out, out)
         port, pid = url_port(out), b.info()["pid"]
         check(b.calls("npx")[0].endswith("--yes @open-slide/cli@2.0.1 init workspace --no-install --no-git ''"), str(b.calls("npx")))
         pack, install = b.calls("npm")          # 同梱の open-slide を作業場所の中で pack してから、その相対の指定で入れる

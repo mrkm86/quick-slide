@@ -23,6 +23,7 @@ from . import browser as B
 from . import open_slide_workspace as WS
 from . import oscompat as OS
 from . import places as PL
+from .oserrors import describe, reason
 
 DRIVER = Path(__file__).resolve().parents[1] / "web" / "open-slide-check.mjs"
 # 字の下限 22px は、open-slide の同梱スキル（slide-authoring）の字の尺度の、注記の下限。コントラストは 4.5:1（大きい字は 3:1）
@@ -40,6 +41,8 @@ class Unmeasured(Exception):
 
 
 def _one_line(text: object) -> str:
+    if isinstance(text, OSError):
+        text = describe(text, "処理に失敗した")
     return " ".join(str(text).split())[:300]
 
 
@@ -78,8 +81,12 @@ def _events(job: dict, env: dict, node: str, log: list[str]):
 
     node の標準入力は開いたままにする。閉じる（この呼び出しを抜ける・この Python が落ちる）と、node は Chrome を閉じて終わる。
     """
-    proc = OS.popen_group([node, str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          encoding="utf-8", errors="replace", env=env)
+    try:
+        proc = OS.popen_group([node, str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              encoding="utf-8", errors="replace", env=env)
+    except OSError as e:
+        e.launch = True                          # 起こせなかった失敗。文は受ける側の describe が作る
+        raise
     lines: queue.Queue = queue.Queue()
 
     def read() -> None:
@@ -138,7 +145,7 @@ def _remove_profile(profile: str, chromes: list[int]) -> str:
         except FileNotFoundError:
             pass
         except OSError as e:
-            why = _one_line(e)
+            why = reason(e)
         time.sleep(0.1)
         if not os.path.lexists(profile):
             return ""
@@ -174,7 +181,7 @@ def _measure(base: str, deck: str, out: Path, left: list[str]) -> tuple[int, dic
             elif "exit" in event:
                 rc = event["exit"]
     except (Unmeasured, OSError, ValueError) as e:
-        why = str(e)
+        why = _one_line(e) if isinstance(e, OSError) else str(e)
     finally:
         remains = _remove_profile(job["profile"], chromes)    # この回に作った物だけ。node が消せなかったときの分
         if remains:

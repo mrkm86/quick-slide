@@ -11,9 +11,10 @@ CORE = Path(__file__).resolve().parents[3] / "core"
 if not (CORE / "slidecore" / "cli.py").is_file():
     sys.exit(print(f"NG: 共通の芯が無い（{CORE}）。このスキルは、リポジトリを丸ごと置いて使う", file=sys.stderr) or 4)
 sys.path.insert(0, str(CORE))
-from slidecore import cli  # noqa: E402
+from slidecore import cli, oserrors  # noqa: E402
 
 if __name__ == "__main__":
+    oserrors.close_uncaught()
     if sys.argv[1:2] == ["video"]:
         for _out in (sys.stdout, sys.stderr):
             _out.reconfigure(encoding="utf-8", newline="\n")

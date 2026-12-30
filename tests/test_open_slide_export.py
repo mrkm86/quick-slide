@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -141,6 +142,19 @@ exports.connect = async () => ({
 """
 
 
+class LaunchFailureTests(unittest.TestCase):
+    def test_a_command_that_cannot_start_points_at_path(self) -> None:
+        def refuse(*args, **kwargs):
+            raise PermissionError(errno.EACCES, "Permission denied", "node")
+
+        run = X.Run(30, temp_dir(self, "qs-spawn-"))
+        with mock.patch.object(X.OS, "popen_group", refuse), self.assertRaises(X.Stop) as caught:
+            run.spawn("config", ["node"], run.scratch, {})
+        said = str(caught.exception)
+        self.assertIn("config を起こせない（権限がない: node）。PATH と実行の権限", said)
+        self.assertNotIn("denied", said)
+
+
 class PdfLimitTests(unittest.TestCase):
     def run_exporter(self, timeout_ms: int) -> subprocess.CompletedProcess:
         tmp = temp_dir(self, "qs-pdf-limit-")
@@ -243,6 +257,34 @@ class OpenSlideExportTests(unittest.TestCase):
         self.assert_clean(3)
         modules = json.loads(Path(f"{self.pids}.modules").read_text(encoding="utf-8"))
         self.assertEqual(sorted(modules), ["@open-slide", "vite"])          # ドットで始まるものは持ち込まない
+
+    def omitted(self) -> tuple[int, str]:
+        """--workspace なしで流す。"""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = X.main(["--deck", "demo", "--out", str(self.out), "--timeout", "30"])
+        return rc, err.getvalue()
+
+    def test_omitted_workspace_uses_the_default_place(self) -> None:
+        shutil.copytree(self.ws, self.tmp / "home" / "open-slide" / "workspace")
+        rc, err = self.omitted()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(sorted(self.outputs()), ["demo.image.pptx", "demo.pdf", "demo.pptx"])
+
+    def test_omitted_workspace_without_a_default_says_how_to_make_one(self) -> None:
+        # Chrome も無くても、先に作業場所を言う
+        with mock.patch.dict(os.environ, {"HTML_SLIDE_CHROME": str(self.tmp / "no-chrome")}):
+            rc, err = self.omitted()
+        self.assertEqual(rc, 4, err)
+        self.assertEqual(err.strip().splitlines(), ["NG: open-slide の作業場所がありません。slide.py open-slide で作ってください。"])
+        self.assertFalse(self.out.exists())
+        self.assertFalse((self.tmp / "home" / "open-slide").exists(), "作らない")
+
+    def test_omitted_workspace_that_is_incomplete_is_checked_as_before(self) -> None:
+        (self.tmp / "home" / "open-slide" / "workspace").mkdir(parents=True)
+        rc, err = self.omitted()
+        self.assertEqual(rc, 2, err)
+        self.assertIn("作業場所ではない", err)
 
     def test_default_timeout(self) -> None:
         self.assertEqual(X.TIMEOUT, 600.0)
@@ -364,6 +406,20 @@ class OpenSlideExportTests(unittest.TestCase):
         self.assertEqual(rc, 1, err)
         self.assertRegex(err, r"置き換え済み: .*demo\.pdf")
         self.assertEqual(self.outputs(), {"demo.pdf": "new pdf", "demo.pptx": "old", "demo.image.pptx": "old"})
+
+    def test_replace_without_its_source_names_both_sides(self) -> None:
+        self.old_outputs()
+
+        def gone(src, dst):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(src), None, str(dst))
+
+        with mock.patch.object(X.OS, "replace", gone):
+            rc, err = self.export("--format", "pdf")
+        self.assertEqual(rc, 1, err)
+        out = self.out.resolve()
+        self.assertIn(f"NG: demo.pdf を置き換えられない（元か先が無い: 元 {out}、先 {out / 'demo.pdf'}）。", err)
+        self.assertIn("置き換え済み: なし", err)
+        self.assertNotRegex(err, r"\.tmp|Errno|No such")
 
     def test_input_errors(self) -> None:
         for name, call in (("deck id", lambda: self.export(deck="../x")), ("no deck", lambda: self.export(deck="none")),

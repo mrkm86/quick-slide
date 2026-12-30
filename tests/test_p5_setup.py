@@ -116,6 +116,35 @@ class DoctorTests(SetupBase):
         self.assertIn("codex login", c["codex_login"]["fix"])
         self.assertEqual((rc, out["ready"]), (0, {"pages": True, "images": False}), text)
 
+    def last_line(self, **env: str) -> tuple[str, dict]:
+        rc, text, out = self.run_tool("--doctor", **env)
+        return next(line for line in text.splitlines() if line.startswith("使えるもの:")), out["ready"]
+
+    def test_last_line_names_what_is_missing(self) -> None:
+        nm = self.tmp / "nm" / "node_modules"
+        (nm / "puppeteer-core").mkdir(parents=True)
+        chrome = self.tmp / "chrome-bin"
+        chrome.write_text("", encoding="utf-8")
+        ok = {"HTML_SLIDE_NODE_MODULES": str(nm), "HTML_SLIDE_CHROME": str(chrome)}
+        no_chrome = {**ok, "HTML_SLIDE_CHROME": str(self.tmp / "none")}
+        no_codex = {"IMAGE_SLIDE_CODEX": str(self.tmp / "no-codex")}
+        head = "使えるもの: 図解・動きのページ"
+        login = "ChatGPT のログイン（codex）"
+        cases = [
+            (ok, f"{head}（使える）・絵のページ（使える）", (True, True)),
+            (no_chrome, f"{head}（まだ: Chrome（headless shell）が必要）・絵のページ（まだ: Chrome（headless shell）が必要）",
+             (False, False)),
+            ({**ok, **no_codex}, f"{head}（使える）・絵のページ（まだ: codex CLI（絵を描く）が必要。ChatGPT のログインは未確認）",
+             (True, False)),
+            ({**ok, "FAKE_CODEX_LOGGEDOUT": "1"}, f"{head}（使える）・絵のページ（まだ: {login}が必要）", (True, False)),
+            ({**no_chrome, "FAKE_CODEX_LOGGEDOUT": "1"},
+             f"{head}（まだ: Chrome（headless shell）が必要）・絵のページ（まだ: Chrome（headless shell）・{login}が必要）",
+             (False, False)),
+        ]
+        for env, line, (pages, images) in cases:
+            with self.subTest(line=line):
+                self.assertEqual(self.last_line(**env), (line, {"pages": pages, "images": images}))
+
     def test_inside_codex_it_does_not_tell_to_install_what_may_only_be_hidden(self) -> None:
         """Codex の砂場の中では、入っている codex・claude が見えないことがある。入れる案内の前にターミナルで確かめてもらう。"""
         for marker in ("CODEX_SANDBOX", "CODEX_THREAD_ID"):

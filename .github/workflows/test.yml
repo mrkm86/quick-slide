@@ -30,7 +30,7 @@ on:
       - ".claude-plugin/plugin.json"
       - ".codex-plugin/plugin.json"
   # 手で起こすときは、回す 1 行を渡せる（Windows でだけ起きる失敗を、全部を回さずに確かめる。全部だと 20 分あまり）
-  #   gh workflow run test.yml --ref <ブランチ> -f only='python3 core/tests/test_build.py doc_links'
+  #   gh workflow run test.yml --ref <ブランチ> -f only='bash core/tests/run.sh doc_links'
   workflow_dispatch:
     inputs:
       only:

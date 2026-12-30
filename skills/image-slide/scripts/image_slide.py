@@ -36,6 +36,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 
 from slidecore import cache as K  # noqa: E402
+from slidecore.oserrors import close_uncaught, describe  # noqa: E402
 from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -279,6 +280,13 @@ def cmd_auth(a) -> int:
     return 0
 
 
+def redraw_note(drawing: int, retries: int) -> str:
+    """描く前の見積もり。drawing 枚を描くとき、失敗の描き直しを足した呼び出しの上限。"""
+    again = max(0, retries)
+    return (f"描く {drawing} 枚は、失敗すると 1 枚につき最大 {again} 回描き直す"
+            f"（描き手の呼び出しは最大 {drawing * (1 + again)} 回）")
+
+
 def cmd_deck(a) -> int:
     cfg = S.load_config()
     t0 = time.monotonic()
@@ -342,6 +350,7 @@ def cmd_deck(a) -> int:
         what = {"minor": "微修正（今の絵を土台に渡す）", "remake": "作り直し（今の絵は渡さない）"}[a.mode]
         log(f"{target['no']}枚目を{what}" + (f"。前の絵は {target['revision']['previous']}" if target["revision"]["previous"] else ""))
     log(f"{len(pages)}枚（描く {len(todo)}・使い回す {len(pages) - len(todo)}）→ {out}")
+    log(redraw_note(len(todo), a.retries))
 
     auth_report, results = None, []
     if todo:
@@ -398,7 +407,7 @@ def cmd_deck(a) -> int:
                 meta_tmp.replace(pg["meta"])
                 return meta
             except OSError as e:
-                raise X.CodexError("gen", f"絵か鍵を書けなかった: {e}")
+                raise X.CodexError("gen", describe(e, "絵か鍵を書けなかった"))
             finally:
                 cand.unlink(missing_ok=True)
                 pg["meta"].with_suffix(".json.tmp").unlink(missing_ok=True)
@@ -709,6 +718,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    close_uncaught()
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
     sys.exit(main())

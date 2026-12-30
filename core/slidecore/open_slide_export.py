@@ -27,7 +27,9 @@ from pathlib import Path
 from slidecore import browser as B
 from slidecore import open_slide_workspace as WS
 from slidecore import oscompat as OS
+from slidecore import places as PL
 from slidecore.open_slide_workspace import Stop
+from slidecore.oserrors import describe
 
 VERIFIED = WS.CORE_VERSION
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -132,7 +134,7 @@ class Run:
                 try:
                     p = OS.popen_group(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
                 except OSError as e:
-                    raise Stop(f"{name} を起こせない: {e}", 1)
+                    raise Stop(describe(e, f"{name} を起こせない", command=True), 1)
                 self.procs.append((name, p))
         return p
 
@@ -284,7 +286,7 @@ def copy_workspace(run: Run, root: Path, core: Path, node: str, deck_id: str, en
         for source in (root / "node_modules", core.parents[2]):
             link_modules(run, source, modules)
     except OSError as e:
-        raise Stop(f"作業場所を写せない: {e}", 1)
+        raise Stop(describe(e, "作業場所を写せない"), 1)
 
     result = run.scratch / "dirs.json"
     p = run.spawn("config", [node, str(CONFIG_READER), str(core), str(copy), str(result)], copy, env)
@@ -300,7 +302,7 @@ def copy_workspace(run: Run, root: Path, core: Path, node: str, deck_id: str, en
         for rel in dirs.values():
             copy_tree(run, root, root / rel, copy / rel)
     except (OSError, shutil.Error) as e:
-        raise Stop(f"作業場所を写せない: {e}", 1)
+        raise Stop(describe(e, "作業場所を写せない"), 1)
     return copy
 
 
@@ -447,14 +449,15 @@ def replace(temps: dict[str, Path], final: dict[str, Path]) -> None:
             OS.replace(temps[f], to)
         except OSError as e:
             already = "・".join(done) or "なし"
-            raise Stop(f"{to} を置き換えられない: {e}\n置き換え済み: {already}", 1)
+            why = describe(e, f"{to.name} を置き換えられない")
+            raise Stop(f"{why}\n置き換え済み: {already}", 1)
         done.append(str(to))
 
 
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="slide.py export-open-slide",
                                  description="open-slide のデッキを PDF・PPTX に書き出す（作業場所の写しから。作業場所には書かない）")
-    ap.add_argument("--workspace", required=True, help="open-slide の作業場所（package.json と open-slide.config.ts のあるフォルダ）")
+    ap.add_argument("--workspace", help="open-slide の作業場所（package.json と open-slide.config.ts のあるフォルダ。省けば Quick Slide の既定の場所）")
     ap.add_argument("--deck", required=True, help="デッキの ID")
     ap.add_argument("--out", required=True, help="出力先のフォルダ（無ければ作る）")
     ap.add_argument("--format", action="append", choices=list(FORMATS),
@@ -475,21 +478,27 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not (math.isfinite(a.timeout) and a.timeout > 0):
             raise Stop("--timeout は 0 より大きい秒数")
-        root, core, node = WS.check(a.workspace, a.deck)
+        workspace = a.workspace
+        if workspace is None:
+            default = PL.open_slide_workspace()
+            if not default.is_dir():
+                raise Stop("open-slide の作業場所がありません。slide.py open-slide で作ってください。", 4)
+            workspace = str(default)
+        root, core, node = WS.check(workspace, a.deck)
         out = Path(a.out).expanduser().resolve()
         if out.is_relative_to(root / "node_modules"):
             raise Stop("出力先を node_modules の中にはできない")
         try:
             out.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            raise Stop(f"出力先のフォルダを作れない: {out}（{e.strerror or e}）")
+            raise Stop(describe(e, "出力先のフォルダを作れない", out))
         with signals_raise():
             export(root, core, node, a.deck, out, formats, a.timeout)
     except Stop as e:
         log(f"NG: {e}")
         return e.rc
     except OSError as e:
-        log(f"NG: {e}")
+        log(f"NG: {describe(e, '書き出せなかった')}")
         return 1
     except (KeyboardInterrupt, Terminated):
         log("NG: 中断した")

@@ -42,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from . import oscompat as OS
+from .oserrors import describe, is_network_or_timeout
 
 REFRESH_DAYS = 7          # 期限が読めないトークンだけの予備。codex はそのとき最後の更新から8日で更新しに行く（manager.rs の TOKEN_REFRESH_INTERVAL）
 MIN_LEFT_HOURS = 3        # 期限までこれより短ければ、先に更新する（ワーカーの中で期限が来ると、並列で同じ refresh token を奪い合う）
@@ -145,7 +146,7 @@ def _run_auth_cmd(cmd: list, timeout: int, what: str) -> subprocess.CompletedPro
     except subprocess.TimeoutExpired:
         raise CodexError("auth", f"{what}が {timeout} 秒で終わらなかった")
     except OSError as e:
-        raise CodexError("auth", f"{what}で codex を起動できなかった: {e}")
+        raise CodexError("auth", describe(e, f"{what}で codex を起動できなかった", cmd[0], command=True))
 
 
 def _read_auth(path: pathlib.Path) -> bytes:
@@ -336,7 +337,10 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
         cmd.append("-")   # -i は値を複数取るので、指示は stdin で渡す（位置引数だと画像のパスとして読まれる）
         timed_out = False
         with open(prompt_file, "rb") as inp, open(priv_out, "w", encoding="utf-8") as out, open(priv_err, "w", encoding="utf-8") as err:
-            p = OS.popen_group(cmd, stdin=inp, stdout=out, stderr=err, env=_env(home), cwd=work)
+            try:
+                p = OS.popen_group(cmd, stdin=inp, stdout=out, stderr=err, env=_env(home), cwd=work)
+            except OSError as e:
+                raise CodexError("gen", describe(e, "codex を起動できなかった", command=True))
             try:
                 while p.poll() is None:
                     if should_stop():
@@ -371,7 +375,7 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
         return {"seconds": round(time.monotonic() - started, 1), "worker_refreshed": refreshed,
                 "extra_images": len(pngs) - 1}
     except OSError as e:
-        raise CodexError("gen", f"準備か後始末で失敗した: {e}")
+        raise CodexError("gen", describe(e, "準備か後始末で失敗した"))
     finally:
         if home is not None:
             _publish_logs(home, out_log, err_log, secrets)
@@ -398,7 +402,13 @@ def _verify_image(path: pathlib.Path) -> None:
             im.verify()
     except Exception as e:
         path.unlink(missing_ok=True)
-        raise CodexError("gen", f"返った絵が壊れている: {e}")
+        if not isinstance(e, OSError):
+            why = f"返った絵が壊れている: {e}"
+        elif e.errno is None and not is_network_or_timeout(e):
+            why = "返った絵が壊れている（画像として読めない）"
+        else:                        # 読み出しの失敗（通信・時間切れ・権限・I/O）。絵が壊れているとは言わない
+            why = describe(e, "返った絵を読めない", path)
+        raise CodexError("gen", why)
 
 
 # --- 並列 ------------------------------------------------------------------------------

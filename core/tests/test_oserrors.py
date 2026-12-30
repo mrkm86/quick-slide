@@ -1,0 +1,343 @@
+"""OS の失敗を日本語の 1 行にする（`slidecore/oserrors.py`）。例外と期待する文の表と、呼び出し箇所への注入。"""
+import contextlib
+import errno
+import io
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import urllib.error
+from pathlib import Path
+
+from common import EXAMPLE, ROOT, check, tmp
+from slidecore import codex_run as X
+from slidecore import open_slide_check as C
+from slidecore import open_slide_workspace as W
+from slidecore import painter as PT
+from slidecore.oserrors import describe, describe_link, reason
+
+NETWORK = "何をした（通信できない）。通信の状態を確かめて、もう一度実行してください"
+TIMEOUT = "何をした（時間切れ）。しばらく待ってから、もう一度実行してください"
+ENGLISH = ("Errno", "denied", "No such", "timed out", "refused", "Name or service", "cannot identify", "quota")
+
+
+def clean(line: str) -> None:
+    check("\n" not in line and not any(w in line for w in ENGLISH), line)
+
+
+def t_network_and_timeout():
+    """通信と時間切れは型で分け、ファイルの確認を案内しない。番号が errno と重なっても表を引かない"""
+    table = (
+        (urllib.error.URLError(ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")), NETWORK),
+        (urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known")), NETWORK),
+        (urllib.error.URLError(TimeoutError("timed out")), TIMEOUT),
+        (urllib.error.URLError("unknown url type"), NETWORK),
+        (urllib.error.HTTPError("http://example.invalid/x", 404, "Not Found", None, None), NETWORK),
+        (socket.gaierror(errno.EACCES, "Name or service not known"), NETWORK),
+        (socket.herror(errno.ENOENT, "Unknown host"), NETWORK),
+        (ssl.SSLError(errno.EPERM, "bad handshake"), NETWORK),
+        (ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"), NETWORK),
+        (ConnectionResetError("reset"), NETWORK),
+        (OSError(errno.ENETUNREACH, "Network is unreachable"), NETWORK),
+        (TimeoutError("timed out"), TIMEOUT),
+        (socket.timeout("timed out"), TIMEOUT),
+        (OSError(errno.ETIMEDOUT, "Operation timed out"), TIMEOUT),
+        (BrokenPipeError(errno.EPIPE, "Broken pipe"), "何をした（操作に失敗した: /somewhere/file）。場所と状態を確かめて、もう一度実行してください"),
+    )
+    for e, want in table:
+        line = describe(e, "何をした", "/somewhere/file")
+        check(line == want, f"{e!r}: {line}")
+        check(reason(e) in want, f"{e!r}: {reason(e)}")
+
+
+def t_source_and_destination():
+    """元と先を持つ失敗は両方を出し、どちらが無いかを言い切らない。元が .tmp ならフォルダで言う"""
+    d = tmp()
+    src, dst, temp = d / "source", d / "destination", d / ".qs-1.tmp"
+    then = "。場所を確かめて、もう一度実行してください"
+    full = "。空きを作ってから、もう一度実行してください"
+    table = (
+        (FileNotFoundError(errno.ENOENT, "No such file", str(src), None, str(dst)),
+         f"何をした（元か先が無い: 元 {src}、先 {dst}）{then}"),
+        (OSError(errno.ENOSPC, "No space", str(temp), None, str(dst)), f"何をした（空き容量が足りない: 元 {d}、先 {dst}）{full}"),
+        (shutil.Error([(str(src), str(dst), "[Errno 13] Permission denied")]),
+         f"何をした（読み書きできないものがある: 元 {src}、先 {dst}）。権限と空き容量を確かめてから、もう一度実行してください"),
+    )
+    for e, want in table:
+        line = describe(e, "何をした", dst)
+        check(line == want, f"{e!r}: {line}")
+        clean(line)
+
+
+def t_bare_command_names():
+    """フォルダを含まない名前は親をたどらない。命令を起こせなかった所は PATH を案内する"""
+    path_then = "。PATH と実行の権限を確かめてから、もう一度実行してください"
+    for code, why in ((errno.EACCES, "権限がない"), (errno.ENOENT, "ファイルかフォルダが無い")):
+        e = OSError(code, "x", "codex")
+        line = describe(e, "何をした", "codex", command=True)
+        check(line == f"何をした（{why}: codex）{path_then}", line)
+        line = describe(e, "何をした")
+        check(line.startswith(f"何をした（{why}: codex）。") and "PATH" not in line, line)
+
+
+def t_launch_sites():
+    """codex と描き手の起動の失敗"""
+    def refuse(*a, **k):
+        raise PermissionError(errno.EACCES, "Permission denied", "codex")
+
+    real = subprocess.run, PT.shutil.which, PT.OS.popen_group
+    try:
+        subprocess.run = refuse
+        PT.shutil.which, PT.OS.popen_group = (lambda name: "codex"), refuse
+        for call in (lambda: X._run_auth_cmd(["codex", "login", "status"], 1, "ログインの確認"),
+                     lambda: PT.command("codex", "t", [], tmp() / "a.png", shape="1:1", timeout=1)):
+            try:
+                call()
+            except X.CodexError as e:
+                check("権限がない: codex）。PATH と実行の権限" in e.detail, e.detail)
+                clean(e.detail)
+            else:
+                check(False, "失敗していない")
+    finally:
+        subprocess.run, PT.shutil.which, PT.OS.popen_group = real
+
+
+def t_launch_in_generate_and_check_and_server():
+    """絵を描く codex・検査の node・画面のサーバの起動の失敗も、名前のまま PATH を案内する。例外の扱いは変えない"""
+    def refuse(*a, **k):
+        raise PermissionError(errno.EACCES, "Permission denied", "tool")
+
+    want = "権限がない: tool）。PATH と実行の権限"
+    d = tmp()
+    real = X.OS.popen_group, W.subprocess.Popen
+    try:
+        X.OS.popen_group = refuse                 # oscompat は 1 つ。検査の _events も同じ所を呼ぶ
+        try:
+            X.generate("tool", b"{}", "t", [], d / "slide.png", d / "logs", timeout=1)
+        except X.CodexError as e:
+            check(e.kind == "gen" and want in e.detail, f"{e.kind}: {e.detail}")
+            clean(e.detail)
+        else:
+            check(False, "失敗していない")
+        try:
+            list(C._events({}, {}, "tool", []))
+        except PermissionError as e:
+            line = C._one_line(e)
+            check(want in line, line)
+            clean(line)
+        else:
+            check(False, "失敗していない")
+        W.subprocess.Popen = refuse
+        W.PL.open_slide_root(d).mkdir(parents=True)
+        real_server = W.identify_server, W._write_record
+        W.identify_server, W._write_record = (lambda *a: None), (lambda *a: None)
+        try:
+            W.start_server(d, d, "tool", 1)
+        except PermissionError as e:
+            line = describe(e, "画面の操作に失敗した")
+            check(want in line, line)
+            clean(line)
+        else:
+            check(False, "失敗していない")
+        finally:
+            W.identify_server, W._write_record = real_server
+    finally:
+        X.OS.popen_group, W.subprocess.Popen = real
+
+
+def t_returned_picture():
+    """返った絵の検査: OSError 以外は元の文。通信と時間切れは errno が無くても壊れた絵にしない。消せない失敗はそのまま外へ"""
+    from PIL import Image, UnidentifiedImageError
+    d = tmp()
+    broken = "返った絵が壊れている（画像として読めない）"
+    denied = f"返った絵を読めない（権限がない: {d}）。フォルダとファイルの権限を直してから、もう一度実行してください"
+    io_error = f"返った絵を読めない（操作に失敗した: {d}）。場所と状態を確かめて、もう一度実行してください"
+    table = (
+        (UnidentifiedImageError("cannot identify image file 'x'"), broken),
+        (OSError("image file is truncated"), broken),
+        (SyntaxError("broken PNG file"), "返った絵が壊れている: broken PNG file"),
+        (ValueError("bad value"), "返った絵が壊れている: bad value"),
+        (RuntimeError("library failed"), "返った絵が壊れている: library failed"),
+        (PermissionError(errno.EACCES, "Permission denied"), denied),
+        (OSError(errno.EIO, "I/O error"), io_error),
+        (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください"),
+        (urllib.error.URLError("unreachable"), "返った絵を読めない（通信できない）。通信の状態を確かめて、もう一度実行してください"),
+    )
+    real_open, real_unlink = Image.open, Path.unlink
+    for raised, want in table:
+        def fail(*a, _e=raised, **k):
+            raise _e
+
+        def keep(self, *a, **k):
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+
+        path = d / "slide.tmp"
+        path.write_bytes(b"x")
+        Image.open = fail
+        try:
+            X._verify_image(path)
+        except X.CodexError as e:
+            check(e.kind == "gen" and e.detail == want and not path.exists(), f"{e.kind}: {e.detail}")
+        else:
+            check(False, "失敗していない")
+        finally:
+            Image.open = real_open
+
+        path.write_bytes(b"x")
+        Image.open, Path.unlink = fail, keep
+        try:
+            X._verify_image(path)
+        except PermissionError as e:            # 消せない失敗は、前からどおり呼び出し元へ出る
+            check(e.filename == str(path), str(e))
+        else:
+            check(False, "消せない失敗が出ていない")
+        finally:
+            Image.open, Path.unlink = real_open, real_unlink
+
+
+def t_really_broken_pictures():
+    """本物の Pillow に、途中で切った画像と画像でないファイルを読ませる（途中切れは、専用の型でない OSError で来る）"""
+    from PIL import Image
+    d = tmp()
+    whole = io.BytesIO()
+    Image.effect_noise((200, 200), 50).convert("RGB").save(whole, "PNG")
+    for data in (whole.getvalue()[:len(whole.getvalue()) // 2], b"not a picture"):
+        path = d / "slide.tmp"
+        path.write_bytes(data)
+        try:
+            X._verify_image(path)
+        except X.CodexError as e:
+            check(e.kind == "gen" and e.detail == "返った絵が壊れている（画像として読めない）" and not path.exists(), e.detail)
+        else:
+            check(False, "壊れた絵が通った")
+
+
+def t_check_catch_all():
+    """open-slide-check の包括の捕捉は、通信と時間切れをファイルの失敗にしない。終了コードは 0 のまま"""
+    table = (
+        (urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known")), "通信できない"),
+        (TimeoutError("timed out"), "時間切れ"),
+        (ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"), "通信できない"),
+    )
+    real = C._run
+    try:
+        for raised, why in table:
+            def fail(*a, _e=raised, **k):
+                raise _e
+
+            C._run = fail
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = C.main(["deck"])
+            line = out.getvalue().strip()
+            check(rc == 0 and line.startswith(f"測れなかった: 処理に失敗した（{why}）。") and "ファイル" not in line, line)
+            clean(line)
+    finally:
+        C._run = real
+
+
+def t_hard_link_reasons():
+    """非対応と言い切るのは番号がそう示すときだけ。EPERM は両方を言い、ほかは共通の分類"""
+    d = tmp()
+    to = d / "a.png"
+    unsupported = f"この場所はハードリンクを使えないので、安全に置けない（{to}）。ハードリンクを使える場所を指してください"
+    both = (f"この場所はハードリンクを使えないか、権限がないので、安全に置けない（{to}）。"
+            "フォルダの権限を直すか、ハードリンクを使える場所を指してください")
+    unsure = f"ハードリンクで置けないので、安全に置けない（{to}）。ハードリンクを使えない場所のこともあるので、場所を確かめてください"
+    table = [(errno.ENOTSUP, unsupported), (errno.EOPNOTSUPP, unsupported),
+             (errno.ENOSYS, unsupported), (errno.EPERM, both), (errno.EINVAL, unsure)]
+    table.append((errno.EXDEV, f"元と先が別のディスク（ファイルシステム）にあるので、ハードリンクを作れず、安全に置けない（{to}）。"
+                               "元と先が同じディスクになる場所を指してください"))
+    line = describe(OSError(errno.EXDEV, "Invalid cross-device link", str(d / "a"), None, str(d / "b")), "何をした")
+    check(line == f"何をした（元と先が別のディスク（ファイルシステム）にある: 元 {d / 'a'}、先 {d / 'b'}）。元と先が同じディスクになる場所を指してください", line)
+    for code, want in table:
+        line = describe_link(OSError(code, "x"), to)
+        check(line == want, f"{errno.errorcode[code]}: {line}")
+    for code, why in ((errno.EACCES, "権限がない"), (errno.EDQUOT, "空き容量が足りない"), (errno.ENOSPC, "空き容量が足りない"),
+                      (errno.ENOENT, "ファイルかフォルダが無い"), (errno.EIO, "操作に失敗した"), (errno.EROFS, "読み取り専用の場所")):
+        line = describe_link(OSError(code, "x"), to)
+        check(line.startswith(f"安全に置けない（{why}: ") and "ハードリンク" not in line, f"{errno.errorcode[code]}: {line}")
+
+
+# --- 入口から起こす --------------------------------------------------------------------
+
+def _start(d: Path, script: str, args: list, **env) -> subprocess.CompletedProcess:
+    """入口を本物のプロセスで起こす。置き場と一時フォルダは使い捨て。"""
+    (d / "scratch").mkdir(exist_ok=True)
+    return subprocess.run([sys.executable, "-B", str(ROOT / "skills" / script), *map(str, args)], capture_output=True,
+                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "TMPDIR": str(d / "scratch"), "QUICK_SLIDE_HOME": str(d / "home"),
+                               "SLIDE_CACHE": str(d / "cache"), "PYTHONIOENCODING": "utf-8", **env})
+
+
+def _refused(done: subprocess.CompletedProcess, want: str, d: Path) -> None:
+    said = done.stdout + done.stderr
+    check(done.returncode == 1, f"rc={done.returncode}: {said}")
+    ng = [line for line in done.stderr.splitlines() if line.startswith("NG:")]
+    check(len(ng) == 1 and want in ng[0], said)
+    for english in ("Traceback", "Errno", "Permission denied"):
+        check(english not in said, said)
+    left = list((d / "scratch").iterdir())
+    check(not left, f"一時フォルダが残った: {left}")
+
+
+def _tools(d: Path) -> dict:
+    """道具がそろって見える使い捨ての場所。node は実行の権限が無い。"""
+    node, chrome, modules = d / "node", d / "chrome", d / "modules"
+    node.write_text("", encoding="utf-8")
+    node.chmod(0o644)
+    chrome.write_text("", encoding="utf-8")
+    (modules / "puppeteer-core").mkdir(parents=True)
+    return {"HTML_SLIDE_NODE": str(node), "HTML_SLIDE_CHROME": str(chrome), "HTML_SLIDE_NODE_MODULES": str(modules)}
+
+
+def t_every_entry_closes_uncaught():
+    """利用者が起こす入口の __main__ は、どれも受け口を入れる（足した入口の入れ忘れを見つける）"""
+    entries = [p for p in [*ROOT.glob("skills/*/scripts/*.py"), *ROOT.glob("core/slidecore/*.py")]
+               if '\nif __name__ == "__main__":' in p.read_text(encoding="utf-8")]
+    check(len(entries) == 7, str(entries))
+    for p in entries:
+        main = p.read_text(encoding="utf-8").split('\nif __name__ == "__main__":')[1]
+        check("close_uncaught()" in main, str(p))
+
+
+def t_entries_say_node_could_not_start():
+    """html・image・motion・quick-slide の入口で node を起こせないと、日本語 1 行・rc=1・一時フォルダは残らない"""
+    if os.name == "nt" or os.geteuid() == 0:
+        return                                  # 実行の権限の外し方が違う・管理者は権限を無視する
+    for script, command in (("html-slide/scripts/html_slide.py", "check"), ("image-slide/scripts/image_slide.py", "check"),
+                            ("motion-slide/scripts/motion_slide.py", "check"), ("quick-slide/scripts/slide.py", "check"),
+                            ("quick-slide/scripts/slide.py", "video")):
+        d = tmp()
+        env = _tools(d)
+        if command == "video":
+            (d / "deck.html").write_text("<html></html>", encoding="utf-8")
+            args = ["video", d / "deck.html", "--times"]
+        else:
+            shutil.copytree(EXAMPLE, d / "deck")
+            args = ["check", d / "deck"]
+        _refused(_start(d, script, args, **env), f"権限がない: {Path(env['HTML_SLIDE_NODE'])}）", d)
+
+
+def t_entries_say_ffmpeg_could_not_start():
+    """動画の音を重ねる ffmpeg を起こせないときも同じ（motion と quick-slide の入口）"""
+    if os.name == "nt" or os.geteuid() == 0:
+        return
+    for script in ("motion-slide/scripts/motion_slide.py", "quick-slide/scripts/slide.py"):
+        d = tmp()
+        env = _tools(d)
+        node = d / "node"                       # 撮った物を置くだけの偽物
+        node.write_text(f"#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n"
+                        "job = json.loads(Path(sys.argv[2]).read_text())\n"
+                        "Path(job['video']).write_bytes(b'v'); Path(job['wav']).write_bytes(b'a')\n"
+                        "Path(sys.argv[3]).write_text(json.dumps({'seconds': 1, 'start': 0, 'sounds': 1}))\n", encoding="utf-8")
+        node.chmod(0o755)
+        (d / "bin").mkdir()
+        (d / "noexec").write_text("", encoding="utf-8")
+        (d / "bin" / "ffmpeg").write_text(f"#!{d / 'noexec'}\n", encoding="utf-8")   # 見つかるが、起こせない
+        (d / "bin" / "ffmpeg").chmod(0o755)
+        (d / "deck.html").write_text("<html></html>", encoding="utf-8")
+        done = _start(d, script, ["video", d / "deck.html", "--out", d / "out.mp4"], PATH=str(d / "bin"), **env)
+        _refused(done, "権限がない: ffmpeg）。PATH と実行の権限", d)
+        check(not (d / "out.mp4").exists(), "出力が残った")

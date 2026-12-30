@@ -20,6 +20,7 @@ from pathlib import Path
 from . import codex_run as X
 from . import oscompat as OS
 from . import places as PL
+from .oserrors import describe
 
 CODEX, HAND = "codex", "hand"
 
@@ -56,7 +57,7 @@ def command(exe: str, text: str, refs: list[Path], to: Path, *, shape: str, time
         try:
             p = OS.popen_group([found], stdin=inp, stdout=subprocess.DEVNULL, stderr=err)
         except OSError as e:
-            raise X.CodexError("gen", f"起動できない: {e}")
+            raise X.CodexError("gen", describe(e, "起動できない", found, command=True))
         try:
             while p.poll() is None:
                 if should_stop():
