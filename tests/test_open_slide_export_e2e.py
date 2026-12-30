@@ -114,6 +114,9 @@ class FontHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/report?"):
             self.server.reports.append(self.path.split("?", 1)[1])
             body, kind = b"ok", "text/plain"
+        elif self.path == "/slow.woff2":            # 使い始めてから、書き出しが終わるより後に届く
+            self.server.release.wait(5)
+            body, kind = self.server.font, "font/woff2"
         elif self.path.startswith("/big.woff2"):
             body, kind = self.server.big, "font/woff2"
         elif self.path == "/stuck.css":
@@ -186,7 +189,7 @@ def late_deck(css: str, families: list, when: str, extra: str = "") -> str:
     lines = "".join(f"<div style={{{{ fontFamily: \"'{family}'\", fontWeight: 700 }}}}>{LATE_LINE}</div>" for family in families)
     body = (row(FICTION, LINE) + "    <span ref={at} />\n" + (f"    <style>{{`{extra}`}}</style>\n" if extra else "")
             + f"    {{late && <div>{lines}</div>}}\n")
-    return font_source(css, [font_page("P1", body, effect), *[font_page(f"P{i}", row(FICTION, LINE)) for i in range(2, 13)]])
+    return font_source(css, [*[font_page(f"P{i}", row(FICTION, LINE)) for i in range(1, 12)], font_page("P12", body, effect)])
 
 
 @unittest.skipUnless(os.environ.get("QUICK_SLIDE_FRESH_E2E") == "1", "QUICK_SLIDE_FRESH_E2E=1 のときだけ（ネットワークを使う）")
@@ -456,7 +459,10 @@ class OpenSlideExportEndToEndTests(unittest.TestCase):
         css = f"{origin.url}/fonts.css"
         bigs = [f"Qs Big{i}" for i in (1, 2, 3)]
         big = "".join(f"@font-face{{font-family:'{name}';font-weight:700;src:url({origin.url}/big.woff2?{i})}}" for i, name in enumerate(bigs))
-        cases = (("leak", late_deck(css, [FICTION], "document.querySelector<HTMLStyleElement>('style[data-qs-fonts]')?.sheet?.cssRules.length"), "埋め込んでいない"),
+        slow = "@font-face{font-family:'Qs Slow';font-weight:700;src:url(" + origin.url + "/slow.woff2)}"
+        imaging = "document.querySelector<HTMLStyleElement>('style[data-qs-fonts]')?.sheet?.cssRules.length"
+        cases = (("inline", late_deck(css, ["Qs Slow"], imaging, slow), "埋め込んでいない"),
+                 ("leak", late_deck(css, [FICTION], "document.querySelector<HTMLStyleElement>('style[data-qs-fonts]')?.sheet?.cssRules.length"), "埋め込んでいない"),
                  ("big", late_deck(css, bigs, "true", big), "上限の 64 MB"))
         for name, source, words in cases:
             out = self.tmp / "out" / name
