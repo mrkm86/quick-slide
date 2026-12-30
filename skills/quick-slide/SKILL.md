@@ -101,7 +101,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 「画面を開いて」「画面で見ながら直したい」と言われたら、**聞き返さずに**、上から順に決める。open-slide に出したデッキを「見せて」と言われたときも、open-slide の画面を開く。
 
 1. 利用者が画面の名前を言えば、それ
-2. 話している資料が open-slide のデッキ（絵のデッキを open-slide に出した物）なら open-slide の画面、今までの形（`deck.json` のフォルダ。html-slide など）なら `screen <作業フォルダ>`（資料のフォルダが入っている場所を渡す。[`references/screen.md`](references/screen.md)）
+2. 話している資料が open-slide のデッキ（絵のデッキを open-slide に出した物）なら open-slide の画面、今までの形（`deck.json` のフォルダ。html-slide など）なら `screen <作業フォルダ>`（[`references/screen.md`](references/screen.md)）
 3. 両方あれば、会話で最後に作った・直した方
 4. 資料が無ければ open-slide の画面
 

@@ -246,13 +246,18 @@ def _real_dir(path: Path) -> bool:
 
 
 def _remove_staging(path: Path) -> None:
-    """導入の一時のフォルダを消す。名前の形が合う本物のフォルダで、中身の一致する印があり、直下に印と workspace/ の
-    ほかに何も無いときだけ（利用者の同じ名前のフォルダは消さない）。workspace/ → 印 → フォルダの順に消すので、
-    途中で失敗しても印が残り、次の回にやり直せる。消せなくても例外にしない。"""
+    """導入の一時のフォルダを消す。名前の形が合う本物のフォルダだけ。中身があるときは、中身の一致する印があり、
+    直下に印と workspace/ のほかに何も無いときに限る（利用者の同じ名前のフォルダは、中身があれば消さない）。
+    空なら印が無くても rmdir する（失われる物が無い）。workspace/ → 印 → フォルダの順なので、途中で失敗しても
+    残るのは印のあるフォルダか空のフォルダで、次の回にやり直せる。消せなくても例外にしない。"""
     mark, stage = path / STAGING_MARK, path / "workspace"
     with contextlib.suppress(OSError):
-        if not (STAGING_NAME.fullmatch(path.name) and _real_dir(path) and not mark.is_symlink() and mark.is_file()
-                and mark.read_bytes() == _mark(path.name)
+        if not (STAGING_NAME.fullmatch(path.name) and _real_dir(path)):
+            return
+        if not any(path.iterdir()):
+            path.rmdir()
+            return
+        if not (not mark.is_symlink() and mark.is_file() and mark.read_bytes() == _mark(path.name)
                 and {p.name for p in path.iterdir()} <= {STAGING_MARK, stage.name}):
             return
         if os.path.lexists(stage):
@@ -260,11 +265,7 @@ def _remove_staging(path: Path) -> None:
                 return
             shutil.rmtree(stage)
         mark.unlink()
-        try:
-            path.rmdir()
-        except OSError:
-            mark.write_bytes(_mark(path.name))
-            raise
+        path.rmdir()
 
 
 def _sweep(base: Path | None) -> None:

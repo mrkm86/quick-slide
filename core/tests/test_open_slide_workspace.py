@@ -866,8 +866,11 @@ def t_leftover_staging_is_swept():
         (outside / "keep").write_text("k", encoding="utf-8")
         gone = staging(root, "creating-ab12_xyz")
         (gone / "workspace" / "inner-link").symlink_to(outside)
-        empty = root / "creating-empty123"
+        empty = root / "creating-empty123"                     # 空なら印が無くても消える
         empty.mkdir()
+        unmarked = root / "creating-nomark12"                  # 中身があって印が無ければ残る
+        unmarked.mkdir()
+        (unmarked / "memo.txt").write_text("m", encoding="utf-8")
         extra = staging(root, "creating-extra123")
         (extra / "memo.txt").write_text("m", encoding="utf-8")
         linked = staging(root, "creating-marklink", b"")
@@ -884,7 +887,8 @@ def t_leftover_staging_is_swept():
         (inner / W.STAGING_MARK).write_bytes(W._mark(inner.name))
         (inner / "workspace").symlink_to(outside)
         check(b.up()[0] == 0, "2 回目")                       # 作業場所がすでにあっても片付ける
-        check(not gone.exists() and empty.is_dir(), sorted(p.name for p in root.iterdir()))
+        check(not gone.exists() and not empty.exists(), sorted(p.name for p in root.iterdir()))
+        check((unmarked / "memo.txt").is_file(), "印の無いフォルダの中身を消した")
         check(all((f / "workspace" / "file").is_file() for f in [*kept, away]), "中身を消した")
         check((root / "creating-link1234").is_symlink() and (root / "creating-file1234").is_file()
               and (inner / "workspace").is_symlink(), "リンクかファイルを消した")
@@ -898,6 +902,15 @@ def t_leftover_staging_is_swept():
         finally:
             (stuck / "workspace").chmod(0o700)
         check(b.up()[0] == 0 and not stuck.exists(), "次の回に消えない")
+
+        stuck = staging(root, "creating-rmdir123")
+        def refuse(self):
+            raise OSError("使用中")
+        with patched(W.Path, rmdir=refuse):                   # 最後の rmdir だけが失敗する
+            W._sweep(b.qs)
+        check(stuck.is_dir() and not list(stuck.iterdir()), "空のフォルダが残るはず")
+        W._sweep(b.qs)
+        check(not stuck.exists(), "次の回に消えない")
 
 
 def t_interrupted_install_is_swept():
