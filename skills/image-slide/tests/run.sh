@@ -81,7 +81,7 @@ run "同じ中身は描き直さない（codex も認証も呼ばない）・変
 run "--keep: 置いてある絵は鍵が変わっても描き直さない・鍵は前のまま・--redo が勝つ（ADR 0017）" deck_keep
 run "描いた絵はキャッシュの区画・出力フォルダに raw/・base/ を残さない・前の形の raw/ は移して使い回す（ADR 0015）" cache_area
 run "キャッシュの上限: 古い区画から消す・今の区画・少し前の区画・印の無いフォルダは消さない・0 は消さない" cache_trim
-run "置き場: 根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）・設定と出力は engines/<スキル>/・キャッシュは ~/Library/Caches/quick-slide/・環境変数と設定が優先" places
+run "置き場: 根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）・設定と出力は engines/<スキル>/・環境変数と設定が優先" places
 run "macOS のキャッシュの既定は ~/Library/Caches/quick-slide/<スキル>（macOS のとき）" places_mac_cache
 run "認証の失効で残りを止めて rc=4・PPTX を書かない" auth_dead_stops
 run "並列で走っている最中の失効でも、ほかのワーカーを止めて隔離ホームを消す" auth_stops_running_workers
@@ -132,7 +132,7 @@ run "codex は image-slide の設定と IMAGE_SLIDE_CODEX を使う・失効は 
 run "index.tsx の置き換えに失敗: 元のまま・同じ絵で再開し、描き直しも上書きもしない" write_failure_resumes_with_the_same_picture test_open_slide.py
 run "書いた後で止まっても、続きで二重に足さない" stop_after_write_does_not_add_twice test_open_slide.py
 run "直前の保存から 1.5 秒待つ・読んでから書くまでの保存を消さない・書き換わり続けたらやめる" waits_and_rereads test_open_slide.py
-run "書けない作業場所（形・ID・外を指す・シンボリックリンク）は、描く前に断る" refuses_before_drawing test_open_slide.py
+run "書けない作業場所（形・ID・外を指す）は、描く前に断る" refuses_before_drawing test_open_slide.py
 run "シンボリックリンクの index.tsx・外を指す assets は、描く前に断る" refuses_symlinks test_open_slide.py
 run "続きは、入力が変わっていれば断る・実行 ID の形" resume_rejects_changed_input test_open_slide.py
 run "確かめた後に同じ名前の画像が現れたら、上書きしない（同じ中身なら使う）" asset_created_by_someone_else test_open_slide.py

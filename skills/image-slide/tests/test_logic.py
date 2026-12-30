@@ -811,7 +811,7 @@ def t_cache_trim():
 
 def t_places():
     """置き場の根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）。設定・--out を省いた出力はその下の engines/<スキル>/。
-    キャッシュは ~/Library/Caches/quick-slide/<スキル>（macOS）。環境変数と設定が優先する。places.py は芯の 1 本。"""
+    環境変数と設定が優先する。places.py は芯の 1 本。"""
     from slidecore import places as PL
     keys = ("QUICK_SLIDE_HOME", "IMAGE_SLIDE_CONFIG", "IMAGE_SLIDE_CACHE")
     old_env = {k: os.environ.get(k) for k in keys}
