@@ -23,7 +23,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 置き場所 | `open-slide/src/app/components/ui/`（部品）と、それが使う `open-slide/src/app/lib/utils.ts` の `cn`（上流が手を入れたもの） |
+| 置き場所 | `open-slide/src/app/components/ui/`（部品）と `components/command/command.tsx`、それらが使う `open-slide/src/app/lib/utils.ts` の `cn`、`open-slide/src/app/styles.css` の `data-*` の variant と角丸の段階（上流が手を入れたもの） |
 | 出どころ | <https://github.com/shadcn-ui/ui> |
 | ライセンス | MIT |
 

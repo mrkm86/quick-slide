@@ -125,5 +125,6 @@ git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1
 - 取り込んだ直後の `check` は「入力が記録と違う」で落ち、`update` のあとは通った。道具の版は変えずに作れた。
   dist はファイルの名前（内容のハッシュ入り）が入れ替わる
 - `public_check.py`（tree・pre-push）は当たりなし
-- `git remote set-url --push upstream DISABLED` のあと、push は失敗した。`gh repo set-default` は実行していない
+- `git remote set-url --push upstream DISABLED` のあと、push は失敗した
+- 別の使い捨ての複製で `gh repo set-default` と `--view` を流し、既定が `mrkm86/quick-slide` になった
 - この更新版では `open-slide dev` の起動は確かめていない

@@ -45,7 +45,9 @@ open-slide（MIT）の画面を、Quick Slide の画面として配る。名前�
 
 - shadcn/ui（MIT）: `components.json`（`style` は `new-york`、`registries` の指定は無し）と、`components/ui/` の
   部品を原典（コミット `00d00f6a`）の同じ名前の部品と比べた。`data-slot` の構成とクラスの並びが共通で、
-  行の一致は部品により 1〜7 割（Radix を Base UI に替え、見た目を作り直してある）。由来があると判断した
+  行の一致は部品により 1〜7 割（Radix を Base UI に替え、見た目を作り直してある）。由来があると判断した。
+  `components/command/command.tsx` も同じ形で、`styles.css` の `@custom-variant data-*` は原典の
+  `packages/shadcn/src/tailwind.css` と、角丸の段階は `apps/v4/app/globals.css` と同じ
 - svgl（MIT）: `provider-logo.tsx` の 2 つのロゴは、`// Marks from svgl.app` とあり、パスが原典
   （コミット `69f2cee9`）の `claude-ai-icon.svg`・`openai.svg` と一致する。ロゴは各社の商標でもある
 
