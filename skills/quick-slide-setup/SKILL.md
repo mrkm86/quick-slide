@@ -41,5 +41,11 @@ description: Quick Slide の初回導入・キッティング・セットアッ�
 7. 最後に、使える描き方・不足している項目・見本の場所・利用者に残る操作を短く返す。
    新しい資料を作る必要はない。
 
+open-slide の画面も先に入れておきたいと言われたら、次を流す（確認は出ない。数十秒〜数分かかることを伝える）。ふだんは画面を開くときに作られるので、流さなくてよい。
+
+```text
+python3 "${PLUGIN_ROOT}/skills/quick-slide/scripts/quick_slide_setup.py" --setup --open-slide
+```
+
 Windows では上記の `python3` をすべて `py -3` に読み替える。
 プラグインが認識されない場合は [導入ガイド](../../docs/INSTALL.md) を参照する。

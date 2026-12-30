@@ -507,7 +507,7 @@ def compose(host, pl: dict, run_dir: Path, pages: list[dict], cfg: dict) -> None
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="image_slide.py open-slide",
                                  description="絵のページを、open-slide の作業場所のデッキに全面 1 枚のページとして足す")
-    ap.add_argument("--workspace", help="open-slide の作業場所（package.json と open-slide.config.ts のあるフォルダ）")
+    ap.add_argument("--workspace", help="open-slide の作業場所（package.json と open-slide.config.ts のあるフォルダ。省けば Quick Slide の既定の場所）")
     ap.add_argument("--deck", help="足す先のデッキの ID（無ければ新しく作る）")
     ap.add_argument("--script", help="台本（JSON。deck の口と同じ）")
     ap.add_argument("--open-slide-theme", help="新しいデッキの meta.theme（open-slide のテーマの ID。省けば付けない）")
@@ -561,9 +561,14 @@ def run(a, host) -> int:
             raise Stop(f"その実行の記録が無い: {a.resume}")
         args = types.SimpleNamespace(**record["args"])
     else:
-        if not (a.workspace and a.deck and a.script):
-            raise Stop("--workspace・--deck・--script が要る（続きは --resume <実行ID>）")
+        if not (a.deck and a.script) or a.workspace == "":
+            raise Stop("--deck・--script が要る（--workspace は省けば既定の作業場所。続きは --resume <実行ID>）")
         check_replace_args(a)
+        if a.workspace is None:
+            default = PL.open_slide_workspace()
+            if not default.is_dir():
+                raise Stop("open-slide の作業場所がありません。quick_slide_setup.py --setup --open-slide を実行してください。", 4)
+            a.workspace = str(default)
         run_id, record = secrets.token_hex(6), None
         run_dir = PL.open_slide_run(run_id)
         args = types.SimpleNamespace(**absolute_args(a))
@@ -686,4 +691,4 @@ def report(ws: Workspace, added: list[int], already: list[int], record: dict, fr
         print("デッキがすでにあるので、--open-slide-theme は使わない（meta は触らない）")
     if ws.slides != "slides":
         print("注: slidesDir を変えた作業場所では、open-slide 2.6.0 の Design パネルの保存が効かない")
-    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download メニューから")
+    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download（日本語の画面では「ダウンロード」）メニューから")

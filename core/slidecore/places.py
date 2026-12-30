@@ -52,6 +52,16 @@ def open_slide_run(run_id: str) -> pathlib.Path:
     return home() / "engines" / "image-slide" / "open-slide-runs" / run_id
 
 
+def open_slide_root(base: pathlib.Path | None = None) -> pathlib.Path:
+    """open-slide の作業場所と、起動の記録・ロック・ログを置くフォルダ。base は置き場（省けば home()）。"""
+    return (pathlib.Path(base) if base else home()) / "open-slide"
+
+
+def open_slide_workspace(base: pathlib.Path | None = None) -> pathlib.Path:
+    """Quick Slide が作る open-slide の作業場所（docs/adr/0063）。"""
+    return open_slide_root(base) / "workspace"
+
+
 def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     """`--here`: 書き込みを資料のフォルダの中だけにするときの (出力, 描いた絵)。"""
     return pathlib.Path(root) / "out", work(root) / "pictures"

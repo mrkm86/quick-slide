@@ -81,12 +81,12 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 「open-slide に出して」と言われたら、絵のページを open-slide（`@open-slide/core` 2.6.0 で確かめた）のデッキに、全面 1 枚の画像のページとして足す。画面・テーマ・書き出しは open-slide のものを使う。設計は [ADR 0057](../../docs/adr/0057-image-pages-to-open-slide.md)。
 
 ```bash
-python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
+python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所（省けば既定の場所）> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> --page <N> [--script-page <M>] [--note "直したい点" [--remake]]
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --resume <実行ID>
 ```
 
-- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者に指定してもらい、こちらで探し回らない。作成と起動はこの口の外（利用者か、作業場所の道具が行う）
+- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者が自分の作業場所を使うなら指定してもらい、こちらで探し回らない。`--workspace` を省くと Quick Slide の既定の作業場所に足す（まだ無ければ rc=4。`quick_slide_setup.py --setup --open-slide` で作る。この口は作らない）。出したデッキは open-slide の画面で見る（今までの形の資料は、その画面に出ない）。出したデッキを「見せて」と言われたら、その画面を開く。画面を開くのは quick-slide の `slide.py open-slide`（[ADR 0063](../../docs/adr/0063-open-slide-workspace.md)）
 - **デッキの ID** は英数字と `-` `_`。無ければ新しく作る。あれば末尾にページを足す。絵・ロゴ・台本の形は `deck` の口と同じ（色の YAML・`--logo`・`--style`・`--layout`・ページの `_characters`）。描き手は `codex`（既定）・`hand`・コマンドで、設定は image-slide のもの
 - **台本の読み替え**: 1 ページ 1 枚。`talk` がノート（`notes`）になり、見出し（`headline`・`title`・`quote`・`value`）が画像の `alt` になる。台本の `title` は新しいデッキの題にする。**ページ番号は焼かない**（`page_numbers` は効かない）。ロゴは絵に焼く。`infographic` のような 1 枚にまとめるスタイルは使えない
 - `meta.theme` は、`--open-slide-theme <テーマのID>` を指定した新しいデッキにだけ書く（色の YAML の `--theme` とは別）
@@ -112,6 +112,7 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --res
 4. 終わったら「画面を再読み込みしてください」と伝える
 
 - 替わるのは、そのページの画像の指定（import）の 1 か所だけ。新しい絵は新しい名前で置き、前の絵は `assets/` に残る。**`alt` とノートは変えない**（台本の見出しや `talk` を直していても、デッキには入らない）
+- 差し替えでも `--workspace` を省ける（足すときと同じく、Quick Slide の既定の作業場所のデッキを直す）
 - 1 回に 1 ページ。差し替えられるのは、この口が作った形の画像のページ（import の名前や部品の名前を直していてもよい）。手で書いたページ・中身を足したページは、理由を言って書かずに止まる（rc=2）。描く間に対象が変わった・消えたときは rc=1
 - `--note` だけの直しは、今の絵がこの口で仕上げたままで、原画が手元に残っているときだけ。そうでなければ `--remake --note` を付ける
 - ロゴを使うときは、足したときと同じ `--logo` などを渡す（指定しないと、ロゴ無しで描く）。色やスタイルの指定も同じ
@@ -122,8 +123,9 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --res
 - 画面で同じページのノートを直している間は、会話で同じページのノート（`index.tsx` の `notes`）を書かない
 - 会話で `index.tsx` のノートを直したら、「画面を再読み込みしてください」と伝える（再読み込みしないまま画面で直すと、会話の変更が消える）
 
-**書き出し**は open-slide の画面の Download メニューから（この口では書き出さない）。
+**書き出し**は open-slide の画面の Download（日本語の画面では「ダウンロード」）メニューから（この口では書き出さない）。
 
+- 日本語の画面の項目名は「PDF として書き出し」「HTML として書き出し」「PPTX として書き出し」「画像 PPTX として書き出し」（英語の画面では Export as PDF / HTML / PPTX / image PPTX）
 - PDF はブラウザの印刷ダイアログで保存する。Chrome 系のブラウザで行う（Safari は不可）
 - HTML は zip で出て、ノートは入らない
 - PPTX も同じメニューから

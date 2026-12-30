@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """quick-slide の入口。中身は芯（core/slidecore/cli.py）で、3 つの描き方のどれでも同じ口。
 
-動画（`video`）は motion-slide の video.py、画面（`screen`）は src/quick_slide/studio が受ける。
+動画（`video`）は motion-slide の video.py、画面（`screen`）は src/quick_slide/studio、open-slide の画面（`open-slide`）は
+芯の open_slide_workspace.py が受ける。
 """
 import sys
 from pathlib import Path
@@ -14,6 +15,11 @@ sys.path.insert(0, str(ROOT / "core"))
 from slidecore import cli  # noqa: E402
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["open-slide"]:
+        for _out in (sys.stdout, sys.stderr):
+            _out.reconfigure(encoding="utf-8", newline="\n")
+        from slidecore import open_slide_workspace
+        sys.exit(open_slide_workspace.main(sys.argv[2:]))
     if sys.argv[1:2] == ["video"]:
         for _out in (sys.stdout, sys.stderr):
             _out.reconfigure(encoding="utf-8", newline="\n")
