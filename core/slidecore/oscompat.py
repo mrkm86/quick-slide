@@ -434,19 +434,12 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
 
     def alive() -> bool:
         proc.poll()                       # 終わった子を回収する（ゾンビは組に数えられる）
-        try:
-            os.killpg(proc.pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:           # mac は、ゾンビだけの組にこれを返すことがある。回収されるのを待って見直す
-            return True
-        return True
+        return group_alive(proc.pid)      # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
 
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+    for force in (False, True):
         if not alive():
             return True
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, sig)
+        signal_group(proc.pid, force=force)
         end = time.monotonic() + grace
         while time.monotonic() < end:
             if not alive():

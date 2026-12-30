@@ -38,11 +38,11 @@ import script_io as S
 import styles as ST
 from slidecore import browser as B
 from slidecore import imagegen as IG
-from slidecore import open_slide_ws as WS
+from slidecore import open_slide_workspace as WS
 from slidecore import oscompat as OS
 from slidecore import painter as PT
 from slidecore import places as PL
-from slidecore.open_slide_ws import Stop
+from slidecore.open_slide_workspace import Stop
 
 SKILL = "image-slide"
 CLI_ENV = ("IMAGE_SLIDE_CODEX",)
@@ -670,4 +670,4 @@ def report(ws: Workspace, added: list[int], already: list[int], record: dict, fr
         print("デッキがすでにあるので、--open-slide-theme は使わない（meta は触らない）")
     if ws.slides != "slides":
         print("注: slidesDir を変えた作業場所では、open-slide 2.6.0 の Design パネルの保存が効かない")
-    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download（日本語の画面では「ダウンロード」）メニューから")
+    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download（日本語の画面では「ダウンロード」）メニューか、quick-slide の slide.py export-open-slide から")

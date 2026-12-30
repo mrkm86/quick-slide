@@ -25,11 +25,11 @@ import urllib.request
 from pathlib import Path
 
 from slidecore import browser as B
-from slidecore import open_slide_ws as WS
+from slidecore import open_slide_workspace as WS
 from slidecore import oscompat as OS
-from slidecore.open_slide_ws import Stop
+from slidecore.open_slide_workspace import Stop
 
-VERIFIED = "2.6.0"
+VERIFIED = WS.CORE_VERSION
 WEB = Path(__file__).resolve().parents[1] / "web"
 EXPORTER = WEB / "open_slide_export.mjs"
 CONFIG_READER = WEB / "open_slide_config.mjs"
@@ -303,7 +303,7 @@ def free_port() -> int:
 
 
 def start_server(run: Run, copy: Path, node: str, env: dict) -> str:
-    cmd = [node, "node_modules/@open-slide/core/bin.js", "dev", "-p", str(free_port())]
+    cmd = [node, f"node_modules/{WS.CORE_NAME}/bin.js", "dev", "-p", str(free_port())]
     p = run.spawn("server", cmd, copy, env)
 
     def port():
@@ -355,7 +355,7 @@ def check_version(core: Path) -> None:
     except (OSError, ValueError, AttributeError):
         version = None
     if version != VERIFIED:
-        log(f"警告: @open-slide/core {version or '（版が読めない）'} は確かめていない（確かめた版は {VERIFIED}）。"
+        log(f"警告: {WS.CORE_NAME} {version or '（版が読めない）'} は確かめていない（確かめた版は {VERIFIED}）。"
             "書き出した中身を見る")
 
 

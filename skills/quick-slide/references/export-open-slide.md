@@ -10,6 +10,9 @@
 出るファイルは `<id>.pdf`・`<id>.pptx`・`<id>.image.pptx`。同じ名前があれば、全部の形式がそろってから 1 つずつ置き換える（失敗・時間切れでは前のファイルが残る）。置き換えている最中に中断の合図が来たときは、最後まで置き換えてから終了コード 1 になる。
 終了コードは 0=成功／1=書き出せなかった・時間切れ／2=入力の誤り／4=道具が足りない（Node・puppeteer-core・Chrome・作業場所の `@open-slide/core`）。
 
+`slide.py open-slide` で作る既定の作業場所は、Quick Slide の置き場（`QUICK_SLIDE_HOME`・既定 `~/.quick-slide/`）の `open-slide/workspace`。`--workspace` にはそれを渡す。
+画面の Download メニューからも書き出せる（HTML はそちらだけ）。
+
 利用者が画面を開いたままでも使える。作業場所は読むだけで、写し（`package.json`・`open-slide.config.ts`・`slides/`・あれば `themes/`・`assets/`。`node_modules/` はリンク）の側でサーバと Chrome を起こし、終わったら止めて写しを消す。
 
 - 画面で直したノートは、保存される（`Saved` と出る）前に書き出すと入らない
