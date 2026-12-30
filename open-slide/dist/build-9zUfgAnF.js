@@ -1,5 +1,5 @@
 import { r as printHeader, t as createCliLogger } from "./cli/bin.js";
-import { t as createViteConfig } from "./config-B6HQpTXg.js";
+import { t as createViteConfig } from "./config-B2mk3ZaQ.js";
 import path from "node:path";
 import { build as build$1, mergeConfig } from "vite";
 //#region src/cli/build.ts

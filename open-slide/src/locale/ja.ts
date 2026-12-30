@@ -44,7 +44,7 @@ export const ja: Locale = {
   },
 
   home: {
-    appTitle: 'open-slide',
+    appTitle: 'Quick Slide',
     draft: '下書き',
     duplicate: '複製',
     themes: 'テーマ',
@@ -504,7 +504,7 @@ export const ja: Locale = {
 
   update: {
     available: 'アップデートがあります',
-    cardFallbackTitle: 'open-slide {version}',
+    cardFallbackTitle: 'Quick Slide {version}',
     updateNow: '今すぐ更新',
     whatsNew: '新機能',
     dismiss: '閉じる',
@@ -517,13 +517,13 @@ export const ja: Locale = {
     stepSync: 'skills を同期',
     stepRestart: '再起動',
     keepTabOpen:
-      'このタブは開いたままにしてください。更新が完了すると open-slide が自動で再読み込みします。',
+      'このタブは開いたままにしてください。更新が完了すると Quick Slide が自動で再読み込みします。',
     restartToFinish: '更新しました。新しいバージョンを使うには dev server を再起動してください。',
     failed: '更新に失敗しました。dev server の出力を確認してください。',
     restartFailed: 'dev server が再起動しませんでした。手動で再起動してください。',
     notesUnavailable: 'リリースノートを読み込めませんでした。',
     fullChangelog: 'すべての変更履歴',
-    commandUpdate: 'open-slide を v{version} に更新',
+    commandUpdate: 'Quick Slide を v{version} に更新',
   },
 
   commandMenu: {
@@ -678,7 +678,7 @@ export const ja: Locale = {
     },
     errorEyebrow: 'エラー',
     statusLoading: 'エージェントを確認中',
-    disabled: 'エージェントパネルは open-slide.config.ts で無効化されています。',
+    disabled: 'エージェントパネルは設定ファイルで無効化されています。',
     connectTitle: 'エージェントを接続',
     connectDescription:
       'ターミナルの代わりにここからコーディングエージェントを操作できます。このマシンにインストール済みのエージェントは自動で接続され、そのログインを再利用します。',

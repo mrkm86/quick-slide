@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-export const DEFAULT_DOCUMENT_TITLE = 'open-slide';
+export const DEFAULT_DOCUMENT_TITLE = 'Quick Slide';
 
 export function resolveDocumentTitle(title?: string): string {
   return title?.trim() || DEFAULT_DOCUMENT_TITLE;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { t as detectPackageManager } from "../update-ZPQ9zEpw.js";
+import { t as detectPackageManager } from "../update-Crhhjjen.js";
 import path from "node:path";
 import * as readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -453,17 +453,17 @@ async function run(argv) {
 	program.command("dev").description("Start the dev server").addOption(new Option("-p, --port <port>", "port to listen on").argParser(parsePort)).addOption(new Option("--host [host]", "expose on the network (optional host)")).option("--open", "open the browser on start").option("--no-skills-check", "skip the built-in skills drift check").action(async (flags) => {
 		if (flags.skillsCheck !== false) await runSkillsDriftCheck(resolveBuiltinSkillsDir());
 		await assertViteResolvesToCore();
-		const { dev } = await import("../dev-U_tMF8jF.js");
+		const { dev } = await import("../dev-Bvmiawht.js");
 		await dev(flags);
 	});
 	program.command("build").description("Build a static site").option("--out-dir <dir>", "output directory (defaults to `dist`)").action(async (flags) => {
 		await assertViteResolvesToCore();
-		const { build } = await import("../build-Cmja649j.js");
+		const { build } = await import("../build-9zUfgAnF.js");
 		await build(flags);
 	});
 	program.command("preview").description("Preview the production build").addOption(new Option("-p, --port <port>", "port to listen on").argParser(parsePort)).addOption(new Option("--host [host]", "expose on the network (optional host)")).option("--open", "open the browser on start").action(async (flags) => {
 		await assertViteResolvesToCore();
-		const { preview } = await import("../preview-Ztps6Ow2.js");
+		const { preview } = await import("../preview-C2tULye1.js");
 		await preview(flags);
 	});
 	program.command("sync:skills").description("Sync built-in skills from @open-slide/core into this workspace").option("--dry-run", "show what would change without writing").action(async (flags) => {

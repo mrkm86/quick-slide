@@ -1422,7 +1422,9 @@ def t_e2e():
 
     sh(["npx", "--yes", "@open-slide/cli", "init", "workspace", "--no-install", "--no-git"], root)
     ws = root / "workspace"
-    sh(["npm", "install", "--no-audit", "--no-fund", "--save-exact", "@open-slide/core@2.6.0"], ws)
+    # Quick Slide の導入と同じく、同梱の open-slide を配布ファイルにして入れる（docs/adr/0065）
+    sh(["npm", "pack", "--ignore-scripts", "--pack-destination", str(ws), str(SKILL.parents[1] / "open-slide")], ws)
+    sh(["npm", "install", "--no-audit", "--no-fund", "--save-exact", "./open-slide-core-2.6.0.tgz"], ws)
     core = ws / "node_modules" / "@open-slide" / "core" / "package.json"
     deps = json.loads(core.read_text(encoding="utf-8"))["dependencies"]
     check("@babel/parser" in deps, "@babel/parser が core の直接の依存でない")

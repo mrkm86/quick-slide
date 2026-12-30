@@ -1,5 +1,5 @@
 import { n as defaultDesign } from "./design-Cpqx7SJs.js";
-import { A as renameSlideDir, C as duplicateNotesElementInSource, D as readMetaTitleInSource, E as pageLayoutOfSource, F as slugifyTitle, H as isManagedCore, I as updateMetaTitleInSource, K as isLoopbackRequest, L as validateSlideName, M as reorderNotesArrayInSource, N as resolveSlideEntry, O as removeNotesElementInSource, P as rmSlideDir, S as createBlankSlideDir, T as duplicateSlideDir, V as SHUTDOWN_GRACE_MS, _ as validateReorder, a as BodyTooLargeError, c as readBody, d as FOLDER_ID_RE, f as foldersManifestPath, g as validateName, h as validateIcon, i as registerRestartRoutes, j as reorderDefaultExportPagesInSource, k as removePageFromDefaultExportInSource, l as readSlideSource, m as readManifest, n as registerUpdateRoutes, o as json, p as newFolderId, q as validateMutationRequest, r as runCommand, s as makeContext, t as detectPackageManager, u as resolveSlideEntryPath, v as writeManifest, w as duplicatePageInDefaultExportInSource, x as SLIDE_ID_RE, y as shortId } from "./update-ZPQ9zEpw.js";
+import { A as reorderDefaultExportPagesInSource, B as SHUTDOWN_GRACE_MS, C as duplicatePageInDefaultExportInSource, D as removeNotesElementInSource, E as readMetaTitleInSource, F as updateMetaTitleInSource, G as isLoopbackRequest, I as validateSlideName, K as validateMutationRequest, M as resolveSlideEntry, N as rmSlideDir, O as removePageFromDefaultExportInSource, P as slugifyTitle, S as duplicateNotesElementInSource, T as pageLayoutOfSource, V as isManagedCore, _ as writeManifest, a as json, b as SLIDE_ID_RE, c as readSlideSource, d as foldersManifestPath, f as newFolderId, g as validateReorder, h as validateName, i as BodyTooLargeError, j as reorderNotesArrayInSource, k as renameSlideDir, l as resolveSlideEntryPath, m as validateIcon, n as runCommand, o as makeContext, p as readManifest, r as registerRestartRoutes, s as readBody, t as detectPackageManager, u as FOLDER_ID_RE, v as shortId, w as duplicateSlideDir, x as createBlankSlideDir } from "./update-Crhhjjen.js";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -4500,7 +4500,6 @@ function apiPlugin(opts) {
 			registerSvglRoutes(server);
 			registerGfontsRoutes(server);
 			registerFolderRoutes(server, ctx);
-			registerUpdateRoutes(server, ctx);
 			registerRestartRoutes(server);
 			const closeAgent = registerAgentRoutes(server, ctx);
 			running = closeAgent;

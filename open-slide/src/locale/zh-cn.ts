@@ -44,7 +44,7 @@ export const zhCN: Locale = {
   },
 
   home: {
-    appTitle: 'open-slide',
+    appTitle: 'Quick Slide',
     draft: '草稿',
     duplicate: '复制',
     themes: '主题',
@@ -495,7 +495,7 @@ export const zhCN: Locale = {
 
   update: {
     available: '有新版本',
-    cardFallbackTitle: 'open-slide {version}',
+    cardFallbackTitle: 'Quick Slide {version}',
     updateNow: '立即更新',
     whatsNew: '新功能',
     dismiss: '忽略',
@@ -507,13 +507,13 @@ export const zhCN: Locale = {
     stepInstall: '安装 v{version}',
     stepSync: '同步 skills',
     stepRestart: '重启',
-    keepTabOpen: '请保持此标签页开启，更新完成后 open-slide 会自动重新加载。',
+    keepTabOpen: '请保持此标签页开启，更新完成后 Quick Slide 会自动重新加载。',
     restartToFinish: '已更新。请重启 dev server 以使用新版本。',
     failed: '更新失败，请查看 dev server 输出。',
     restartFailed: 'dev server 没有重新启动，请手动重启。',
     notesUnavailable: '暂时无法加载更新说明。',
     fullChangelog: '完整更新日志',
-    commandUpdate: '将 open-slide 更新到 v{version}',
+    commandUpdate: '将 Quick Slide 更新到 v{version}',
   },
 
   commandMenu: {
@@ -667,7 +667,7 @@ export const zhCN: Locale = {
     },
     errorEyebrow: '错误',
     statusLoading: '正在检查 agent',
-    disabled: 'agent 面板已在 open-slide.config.ts 中禁用。',
+    disabled: 'agent 面板已在配置文件中禁用。',
     connectTitle: '连接 agent',
     connectDescription:
       '直接在这里驱动你的 coding agent，无需切换到终端。这台电脑上已安装的 agent 会自动连接，并复用它的登录状态。',

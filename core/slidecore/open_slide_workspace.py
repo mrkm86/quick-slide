@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
+import hashlib
 import http.client
 import json
 import os
@@ -34,11 +36,15 @@ from . import oscompat as OS
 from . import places as PL
 
 # --- 取得先と版（変えるときはここだけ）---------------------------------------------------------
-# 取得先は公開の npm。決めた URL と hash の配布ファイルに替えるときも、ここと `_install` を直す
+# `@open-slide/core` は公開の npm から取らず、同梱の `open-slide/` を作業場所で `npm pack` して入れる（docs/adr/0065）。
+# 版を変えるときは、ここと `open-slide/package.json` をそろえる
 CORE_NAME = "@open-slide/core"
 CORE_VERSION = "2.6.0"
 CLI_SPEC = "@open-slide/cli@2.0.1"
-CORE_SPEC = f"{CORE_NAME}@{CORE_VERSION}"
+CORE_TARBALL = f"open-slide-core-{CORE_VERSION}.tgz"     # npm pack が付ける名前
+CORE_DEPENDENCY = f"file:{CORE_TARBALL}"                 # 作業場所の中の相対の指定（作業場所を移しても入れ直せる）
+# 配布元。スキルはシンボリックリンク越しにも使われるので、このファイルの実体の場所から求める
+CORE_SOURCE = Path(__file__).resolve().parents[2] / "open-slide"
 # @open-slide/core 2.6.0 の engines（^20.19.0 || >=22.12.0）。(下限, この版より下。None は上限なし)
 NODE_RANGES = (((20, 19, 0), (21, 0, 0)), ((22, 12, 0), None))
 # -------------------------------------------------------------------------------------------
@@ -157,9 +163,9 @@ def _locked(base: Path | None, gave_up: str = "別の実行が終わりません
         os.close(fd)
 
 
-def _run_step(cmd: list[str], cwd: Path, log: Path, timeout: float) -> None:
+def _run_step(cmd: list[str], cwd: Path, log: Path, timeout: float, message: str | None = None) -> None:
     """導入の 1 段。問いには答えない（標準入力は閉じる）。出力はログへ。時間切れ・中断では孫ごと止める。"""
-    failed = Problem(f"open-slide の導入に失敗しました。通信を確認して、もう一度実行してください。（ログ: {log}）")
+    failed = Problem(f"{message or 'open-slide の導入に失敗しました。通信を確認して、もう一度実行してください。'}（ログ: {log}）")
     with log.open("ab") as out:
         try:
             proc = OS.popen_group(cmd, cwd=cwd, env=_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
@@ -207,18 +213,44 @@ def _remove_sample(stage: Path) -> None:
     (stage / "slides").mkdir(exist_ok=True)
 
 
-def _verify(ws: Path) -> None:
-    """作ったばかりの作業場所を確かめる（版の一致を見るのは、作るときだけ）。"""
+def _check_source() -> None:
+    """同梱の配布元が、入れる版のものであること。合わなければ、公開の版に切り替えずに止まる。"""
     try:
-        deps = json.loads((ws / "package.json").read_text(encoding="utf-8"))["dependencies"]
-        core = ws / "node_modules" / "@open-slide" / "core"
-        installed = json.loads((core / "package.json").read_text(encoding="utf-8"))["version"]
-        ok = (deps[CORE_NAME] == CORE_VERSION and installed == CORE_VERSION and (core / "bin.js").is_file()
-              and (ws / "package-lock.json").is_file() and (ws / "open-slide.config.ts").is_file())
+        manifest = json.loads((CORE_SOURCE / "package.json").read_text(encoding="utf-8"))
+        ok = (manifest["name"], manifest["version"]) == (CORE_NAME, CORE_VERSION)
     except (OSError, ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        raise Problem(f"open-slide の導入に失敗しました（{CORE_SPEC} がそろいません）。")
+        raise Problem(f"同梱の open-slide（{CORE_NAME} {CORE_VERSION}）が見つかりません。"
+                      f"Quick Slide を更新するか、入れ直してください。（{CORE_SOURCE}）")
+
+
+def _pack(npm: str, stage: Path, log: Path) -> str:
+    """同梱の open-slide を作業場所の中に 1 つの配布ファイルにし、その SHA-512（lock の integrity の形）を返す。"""
+    message = "同梱の open-slide から配布ファイルを作れませんでした。Quick Slide を入れ直してください。"
+    _run_step([npm, "pack", "--ignore-scripts", "--pack-destination", str(stage), str(CORE_SOURCE)],
+              stage, log, INSTALL_TIMEOUT, message)
+    try:
+        data = (stage / CORE_TARBALL).read_bytes()
+    except OSError:
+        raise Problem(f"{message}（ログ: {log}）")
+    return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+
+
+def _verify(ws: Path, integrity: str) -> None:
+    """作ったばかりの作業場所を確かめる（版の一致を見るのは、作るときだけ）。"""
+    try:
+        deps = json.loads((ws / "package.json").read_text(encoding="utf-8"))["dependencies"]
+        locked = json.loads((ws / "package-lock.json").read_text(encoding="utf-8"))["packages"][f"node_modules/{CORE_NAME}"]
+        core = ws / "node_modules" / "@open-slide" / "core"
+        installed = json.loads((core / "package.json").read_text(encoding="utf-8"))["version"]
+        ok = (deps[CORE_NAME] == CORE_DEPENDENCY and locked["resolved"] == CORE_DEPENDENCY
+              and locked["integrity"] == integrity and installed == CORE_VERSION and (core / "bin.js").is_file()
+              and (ws / "open-slide.config.ts").is_file())
+    except (OSError, ValueError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        raise Problem(f"open-slide の導入に失敗しました（{CORE_NAME} {CORE_VERSION} がそろいません）。")
 
 
 def _commit(stage: Path, ws: Path) -> bool:
@@ -285,6 +317,7 @@ def _ensure_locked(base: Path | None) -> Path:
         raise _incomplete(ws, detail)
     check_node()
     npm, npx = _npm_tools()
+    _check_source()
     root = PL.open_slide_root(base)
     say(f"open-slide を {ws} に導入します（数十秒〜数分かかります）。")
     log = root / "install.log"
@@ -298,8 +331,9 @@ def _ensure_locked(base: Path | None) -> Path:
             raise Problem(f"open-slide の導入に失敗しました。（ログ: {log}）")
         _configure(stage / "open-slide.config.ts")
         _remove_sample(stage)
-        _run_step([npm, "install", "--no-audit", "--no-fund", "--save-exact", CORE_SPEC], stage, log, INSTALL_TIMEOUT)
-        _verify(stage)
+        integrity = _pack(npm, stage, log)
+        _run_step([npm, "install", "--no-audit", "--no-fund", "--save-exact", f"./{CORE_TARBALL}"], stage, log, INSTALL_TIMEOUT)
+        _verify(stage, integrity)
         if not _commit(stage, ws):                # 待っている間に、ほかが置いた
             status, detail = workspace_status(base)
             if status != "ok":

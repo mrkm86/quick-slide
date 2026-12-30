@@ -62,28 +62,34 @@ git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 `THIRD-PARTY-NOTICES.md` の著作権表示も直す。
 
 差の有無にかかわらず、毎回 `THIRD-PARTY-NOTICES.md` の版・タグ・コミットと、このファイルの冒頭の
-「いま入っているのは」を直す。
+「いま入っているのは」を直す。版が変わったら、`core/slidecore/open_slide_workspace.py` の `CORE_VERSION` も
+`open-slide/package.json` にそろえる（導入は、合わないと止まる）。
 
 ### 4. ぶつかったとき
 
 このリポで `open-slide/` の中を直していて、上流も同じ所を変えていると、ふつうのマージの衝突になる。
-ファイルを直して `git add` し、`git commit` する。こちらの直しの意図を残し、上流の新しい形に合わせる。
+ファイルを直して `git add` し、`git commit` する。こちらの直しの意図を残し、上流の新しい形に合わせる
+（直している所とその理由は [`adr/0065-quick-slide-open-slide-brand.md`](adr/0065-quick-slide-open-slide-brand.md)）。
 `dist/` の衝突は直さない。どちらかを選んで進め、次の作り直しで置き換える。やめるときは `git merge --abort`。
 
 ### 5. 切り出した物との差を確かめる（dist を作り直す前に）
 
 ```bash
-git diff --exit-code --name-status "$split^{tree}" HEAD:open-slide -- . \
-  ':(exclude)LICENSE' ':(exclude)LICENSE.third-party.md' ':(exclude)dist' && echo "上流と一致"
+git diff --name-status "$split^{tree}" HEAD:open-slide -- . \
+  ':(exclude)LICENSE' ':(exclude)LICENSE.third-party.md' ':(exclude)dist'
 ```
 
-このリポで足した `LICENSE`・`LICENSE.third-party.md`・`dist/` を除いて、差が無いことを見る（中身を直していないあいだ）。
+このリポで足した `LICENSE`・`LICENSE.third-party.md`・`dist/` を除いた差が出る。出てよいのは、
+[`adr/0065-quick-slide-open-slide-brand.md`](adr/0065-quick-slide-open-slide-brand.md) の「直したファイル」だけで、どれも `M`。
+ほかの行が出たら、取り込みで混ざった変更なので原因を調べる。上流が新しく足した画面の文に `open-slide` の名前や
+更新の入口があれば、同じ方針で直して ADR に足す。切り出した木の値は、`tests/test_open_slide_dist.py` の
+`UPSTREAM_TREE` にも書いてあるので、合わせて直す。
 `HEAD:open-slide` はコミットした中身なので、この時点の `dist/` は前の版のもの（作り直してもコミットするまで変わらない）。
 
 2.6.0 の切り出した木は `89a5e1aef2304059f08a1c9e02296b5e4b0fc73d`。取り込んだ直後は
 `git rev-parse HEAD:open-slide` がこの値になる。この木は squash コミットの木なので、どの clone にもあり、
 上流を取り直さずに `git diff-tree -r --name-status 89a5e1aef2304059f08a1c9e02296b5e4b0fc73d HEAD:open-slide` で確かめられる
-（出るのは、足したファイルの `A` だけ）。
+（出るのは、足したファイルの `A` と、直したファイルの `M`、作り直した `dist/`）。
 
 上流の履歴が入っていないことは、取り込みのマージの 2 番目の親（squash コミット）で見る。
 squash コミットだけが並ぶ（取り込みの回数と同じ数）。
