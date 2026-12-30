@@ -115,6 +115,9 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 - 動画は `build <フォルダ> --here --no-fill --format mp4`（`out/deck.mp4`。順に出るページのある資料だけ・`ffmpeg` が要る）
 - 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）。**台本は、PPTX のノートと、`player.notes` を入れた資料の `deck.html` にも入る。** 台本を渡さないなら、PPTX でなく PDF にし、`deck.json` の `player` から `notes` を外して作り直す
 
+**「open-slide に出す」と言われたら**、上の `build` ではなく、image-slide の出し先（`image_slide.py open-slide`）を使う。
+作業場所とデッキを聞き、[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う。
+
 ## 道具が足りないとき
 
 終了コード 4 は、Node・Chrome・Codex のログインなどの不足。`python3 <このスキルのフォルダ>/scripts/quick_slide_setup.py --doctor` で確かめ、入れてよいかを聞いてから [`setup.md`](references/setup.md) の「導入を確かめる」に沿う。絵だけが描けないときは、図解で最後まで作り、絵の枠は仮の面のまま見せる。

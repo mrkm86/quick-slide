@@ -5,6 +5,11 @@
     new・build・check・review・images・fill・revise --page <id> …（`image_slide.py --help` ではなく、各入口の --help を見る）
     convert <フォルダ> --script <台本>   前の形の台本を、資料のフォルダに読み替える
 
+絵のページを open-slide のデッキに足す口（open_slide.py・docs/adr/0057）:
+
+    open-slide --workspace <作業場所> --deck <ID> --script <台本>   描いて、デッキに全面 1 枚のページを足す
+    open-slide --resume <実行ID>                                   残りのページを続きから
+
 台本の JSON（`--script`）で渡すと、前からある口が動く（引数・出力・終了コードは変えない）:
 
     check   台本を読み、1枚ずつの描く指示（プロンプト）を組む。Codex は呼ばない（--prompts で書き出す）
@@ -64,9 +69,12 @@ def _image_arg(p, what) -> pathlib.Path:
     return q
 
 
-def plan(a, cfg: dict) -> dict:
-    """台本・テーマ・引数から、1枚ずつの描く指示まで組む（Codex は呼ばない）。誤りは ScriptError。"""
+def plan(a, cfg: dict, page_numbers: bool | None = None) -> dict:
+    """台本・テーマ・引数から、1枚ずつの描く指示まで組む（Codex は呼ばない）。誤りは ScriptError。
+    page_numbers は台本の指定より優先する（出し先がページ番号を焼かないとき。指示の余白もそれに合わせる）。"""
     deck = S.load(a.script)
+    if page_numbers is not None:
+        deck["page_numbers"] = page_numbers
     theme = S.load_theme(a.theme or deck["theme"], deck["dir"], cfg)
     logo = _image_arg(a.logo, "ロゴ（--logo）") if a.logo else None
     logo_white = _image_arg(a.logo_white, "白いロゴ（--logo-white）") if getattr(a, "logo_white", None) else None
@@ -424,6 +432,39 @@ def cmd_deck(a) -> int:
         return finish(a, cfg, pl, out, build, fmts, t0, pathlib.Path(basedir))
 
 
+def compose_page(pg: dict, pl: dict, basedir: pathlib.Path, *, font_file, logo, watermark: str = "", wm_font=None):
+    """1 枚の仕上げ: そろえる・帯の検査・ロゴとフッタの置き場・合成。載せた後の画像を返し、pg に置き方を書き足す。
+    そろえただけの絵（PPTX の元）は basedir に置く。"""
+    deck, theme = pl["deck"], pl["theme"]
+    im, norm = C.normalize(pg["raw"], theme["background"])
+    base = basedir / f"slide-{pg['no']:02d}.png"
+    im.save(base)
+    band = C.band_check(im)
+    plate = pg["needs_band"] and not band["ok"]
+    if plate:
+        log(f"警告: {pg['no']}枚目の帯が空いていない（{band['share']:.1%}）。地の色の板を敷いてから部品を載せた")
+    row = bottom_row(im, pg, deck, pl, theme, font_file, logo, plate)
+    footer, mid, lg, place, boxes = row["footer"], row["mid"], row["logo"], row["place"], row["boxes"]
+    if place and place.get("off"):
+        log(f"{pg['no']}枚目: ロゴを置ける角に1色の地が無い（写真・絵がかかっている）ので、ロゴは置かない")
+    # 全面に描かせたページ: フッタ・ページ番号を載せる所に物が描かれていたら、その文字の後ろに地を敷く（ADR 0019）
+    chrome = C.chrome_check(im, boxes, theme) if pg["bleed"] else None
+    text_plates = tuple(chrome["busy"]) if chrome else ()
+    if text_plates:
+        names = "・".join({"footer": "フッタ", "number": "ページ番号"}[k] for k in text_plates)
+        log(f"警告: {pg['no']}枚目の下端は、重ねる文字が読めない（{names}を載せる所）。文字の後ろに地を敷いた")
+    ink = C.inks(im, theme=theme, band=band, plate=plate, bleed=pg["bleed"], boxes=boxes, text_plates=text_plates)
+    if watermark:   # 測り終えてから焼く。PPTX の絵にも焼いたまま渡す（全ページ・表紙も写真も）
+        im = C.burn_watermark(im, watermark, wm_font)
+        base = basedir / f"slide-{pg['no']:02d}.watermark.png"
+        im.save(base)
+    shown = C.overlay(im, theme=theme, plate=plate, footer=footer, number=pg["number"], ink=ink,
+                      logo=lg, place=place, font_file=font_file, mid=mid, text_plates=text_plates)
+    pg.update(base=base, band=band, plate=plate, normalize=norm, logo=place, ink=ink, mid=mid,
+              chrome_check=chrome, text_plates=text_plates)
+    return shown
+
+
 def finish(a, cfg: dict, pl: dict, out: pathlib.Path, build: dict, fmts, t0: float, basedir: pathlib.Path) -> int:
     """描き終えた後: そろえる・帯の検査・ロゴ・確認用の合成 → 出力。そろえた絵は basedir（使い捨て）に置く。"""
     deck, theme, pages = pl["deck"], pl["theme"], pl["pages"]
@@ -435,33 +476,8 @@ def finish(a, cfg: dict, pl: dict, out: pathlib.Path, build: dict, fmts, t0: flo
     wm_font = C.font_path(theme, cfg, "regular") if watermark else None
     logo = C.load_logo(pl["logo"], out, pl.get("logo_white"), L.row_mid(bool(deck["footer"] or deck["page_numbers"]))) if pl["logo"] else None
     for pg in pages:
-        im, norm = C.normalize(pg["raw"], theme["background"])
-        base = basedir / f"slide-{pg['no']:02d}.png"
-        im.save(base)
-        band = C.band_check(im)
-        plate = pg["needs_band"] and not band["ok"]
-        if plate:
-            log(f"警告: {pg['no']}枚目の帯が空いていない（{band['share']:.1%}）。地の色の板を敷いてから部品を載せた")
-        row = bottom_row(im, pg, deck, pl, theme, font_file, logo, plate)
-        footer, mid, lg, place, boxes = row["footer"], row["mid"], row["logo"], row["place"], row["boxes"]
-        if place and place.get("off"):
-            log(f"{pg['no']}枚目: ロゴを置ける角に1色の地が無い（写真・絵がかかっている）ので、ロゴは置かない")
-        # 全面に描かせたページ: フッタ・ページ番号を載せる所に物が描かれていたら、その文字の後ろに地を敷く（ADR 0019）
-        chrome = C.chrome_check(im, boxes, theme) if pg["bleed"] else None
-        text_plates = tuple(chrome["busy"]) if chrome else ()
-        if text_plates:
-            names = "・".join({"footer": "フッタ", "number": "ページ番号"}[k] for k in text_plates)
-            log(f"警告: {pg['no']}枚目の下端は、重ねる文字が読めない（{names}を載せる所）。文字の後ろに地を敷いた")
-        ink = C.inks(im, theme=theme, band=band, plate=plate, bleed=pg["bleed"], boxes=boxes, text_plates=text_plates)
-        if watermark:   # 測り終えてから焼く。PPTX の絵にも焼いたまま渡す（全ページ・表紙も写真も）
-            im = C.burn_watermark(im, watermark, wm_font)
-            base = basedir / f"slide-{pg['no']:02d}.watermark.png"
-            im.save(base)
-        shown = C.overlay(im, theme=theme, plate=plate, footer=footer, number=pg["number"], ink=ink,
-                          logo=lg, place=place, font_file=font_file, mid=mid, text_plates=text_plates)
+        shown = compose_page(pg, pl, basedir, font_file=font_file, logo=logo, watermark=watermark, wm_font=wm_font)
         shown.save(out / "slides" / f"slide-{pg['no']:02d}.png")
-        pg.update(base=base, band=band, plate=plate, normalize=norm, logo=place, ink=ink, mid=mid,
-                  chrome_check=chrome, text_plates=text_plates)
     # 出力（ADR 0013）。ページの画像（slides/）は PDF と検品の元なので、png を選ばなくても残す
     pngs = [out / "slides" / f"slide-{pg['no']:02d}.png" for pg in pages]
     made = {"png": [str(p) for p in pngs]}
@@ -628,6 +644,9 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["convert"]:
         return cmd_convert(argv[1:])
+    if argv[:1] == ["open-slide"]:
+        import open_slide
+        return open_slide.main(argv[1:], sys.modules[__name__])
     if by_folder(argv):
         from slidecore import cli
         return cli.run("image-slide", argv)
