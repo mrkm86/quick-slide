@@ -1216,6 +1216,7 @@ def t_default_workspace():
     rc, out, err = default_call()
     index = default / "slides" / "demo" / "index.tsx"
     check(rc == 0 and len(list((index.parent / "assets").glob("qs-*.png"))) == 3, out + err)
+    check("Download（日本語の画面では「ダウンロード」）" in out, out)
 
     other = root / "other"
     shutil.copytree(default, other)
@@ -1332,6 +1333,7 @@ def t_e2e_workspace():
         config = (ws / "open-slide.config.ts").read_text(encoding="utf-8")
         check("locale: ja" in config and "agent" not in config, config)
         check((ws / "slides").is_dir() and not [p for p in (ws / "slides").iterdir() if p.is_dir()], "見本のデッキが残っている")
+        check(not list(ws.parent.glob("creating-*")), "導入の一時のフォルダが残っている")
         with urllib.request.urlopen(url, timeout=30) as r:
             check(r.status == 200, "命令の後にサーバが動いていない")
         check(info["port"] != port and f":{info['port']}/" in url, f"ほかのサーバが居るポートを使った: {url}")

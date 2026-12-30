@@ -102,6 +102,8 @@ if os.environ.get("FAKE_RACE"):
     Path(os.environ["FAKE_RACE"]).mkdir()
 core = Path("node_modules/@open-slide/core")
 core.mkdir(parents=True)
+if os.environ.get("FAKE_NPM_PID"):
+    Path(os.environ["FAKE_NPM_PID"]).write_text(str(os.getpid()), encoding="utf-8")
 time.sleep(float(os.environ.get("FAKE_NPM_SLEEP", "0")))
 if os.environ.get("FAKE_NPM") == "fail":
     sys.exit("通信に失敗")
@@ -841,8 +843,19 @@ def t_node_messages():
         check("Node.js が見つかりません。" in err and err.count("\n") == 1, err)
 
 
+def staging(root: Path, name: str, mark: bytes | None = None) -> Path:
+    """中身のある一時のフォルダ。mark を省くと、この道具が置くのと同じ印を付ける（b"" なら印なし）。"""
+    folder = root / name
+    (folder / "workspace").mkdir(parents=True)
+    (folder / "workspace" / "file").write_text("x", encoding="utf-8")
+    content = W._mark(name) if mark is None else mark
+    if content:
+        (folder / W.STAGING_MARK).write_bytes(content)
+    return folder
+
+
 def t_leftover_staging_is_swept():
-    """途中で終わった導入の一時のフォルダは開くたびに消す。似た名前・リンクの先・workspace/ は残る"""
+    """途中で終わった導入の一時のフォルダは開くたびに消す。印の無い物・違う物は、同じ名前でも中身ごと残す"""
     if not posix_only():
         return
     with box() as b:
@@ -851,38 +864,83 @@ def t_leftover_staging_is_swept():
         outside = tmp() / "outside"
         outside.mkdir()
         (outside / "keep").write_text("k", encoding="utf-8")
-        gone = root / "creating-ab12_xyz"
-        (gone / "workspace").mkdir(parents=True)
-        (gone / "inner-link").symlink_to(outside)
-        kept = [root / name for name in ("creating-mine", "creating-ab12_xyz-old", "my-creating-ab12_xyz")]
-        for folder in kept:
-            folder.mkdir()
-        (root / "creating-link1234").symlink_to(outside)
+        gone = staging(root, "creating-ab12_xyz")
+        (gone / "workspace" / "inner-link").symlink_to(outside)
+        empty = root / "creating-empty123"
+        empty.mkdir()
+        extra = staging(root, "creating-extra123")
+        (extra / "memo.txt").write_text("m", encoding="utf-8")
+        linked = staging(root, "creating-marklink", b"")
+        (outside / "mark").write_bytes(W._mark(linked.name))
+        (linked / W.STAGING_MARK).symlink_to(outside / "mark")
+        kept = [staging(root, "creating-abc12345", b""), staging(root, "creating-wrong123", W._mark("creating-other123")),
+                extra, linked, staging(root, "creating-mine"), staging(root, "creating-ab12_xyz-old"),
+                staging(root, "my-creating-ab12_xyz")]
+        away = staging(outside, "creating-link1234")
+        (root / "creating-link1234").symlink_to(away)
         (root / "creating-file1234").write_text("f", encoding="utf-8")
+        inner = root / "creating-wslink12"
+        inner.mkdir()
+        (inner / W.STAGING_MARK).write_bytes(W._mark(inner.name))
+        (inner / "workspace").symlink_to(outside)
         check(b.up()[0] == 0, "2 回目")                       # 作業場所がすでにあっても片付ける
-        check(not gone.exists() and all(f.is_dir() for f in kept), sorted(p.name for p in root.iterdir()))
-        check((root / "creating-link1234").is_symlink() and (root / "creating-file1234").is_file(), "リンクかファイルを消した")
+        check(not gone.exists() and empty.is_dir(), sorted(p.name for p in root.iterdir()))
+        check(all((f / "workspace" / "file").is_file() for f in [*kept, away]), "中身を消した")
+        check((root / "creating-link1234").is_symlink() and (root / "creating-file1234").is_file()
+              and (inner / "workspace").is_symlink(), "リンクかファイルを消した")
         check((outside / "keep").is_file() and (b.ws / "package.json").is_file(), "外か workspace/ を消した")
-        stuck = root / "creating-stuck123"
-        (stuck / "locked").mkdir(parents=True)
-        (stuck / "locked" / "file").write_text("x", encoding="utf-8")
-        (stuck / "locked").chmod(0o500)                        # 中のファイルを消せない
+
+        stuck = staging(root, "creating-stuck123")
+        (stuck / "workspace").chmod(0o500)                    # 中のファイルを消せない
         try:
-            rc, out, err = b.up()                              # 消せなくても開ける
-            check(rc == 0 and (stuck / "locked" / "file").is_file(), out + err)
+            rc, out, err = b.up()                             # 消せなくても開ける
+            check(rc == 0 and (stuck / "workspace" / "file").is_file() and (stuck / W.STAGING_MARK).is_file(), out + err)
         finally:
-            (stuck / "locked").chmod(0o700)
+            (stuck / "workspace").chmod(0o700)
+        check(b.up()[0] == 0 and not stuck.exists(), "次の回に消えない")
+
+
+def t_interrupted_install_is_swept():
+    """導入を途中で落とした後、次に開くと一時のフォルダが消える（npm の子が残っていても）"""
+    if not posix_only():
+        return
+    with box() as b:
+        root, pid_file = b.qs / "open-slide", b.qs.parent / "npm.pid"
+        first = subprocess.Popen([sys.executable, str(SLIDE), "open-slide", "--no-open", "--port", str(free_port())],
+                                 env={**b.env, "FAKE_NPM_SLEEP": "60", "FAKE_NPM_PID": str(pid_file)},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        npm = None
+        try:
+            deadline = time.monotonic() + 30
+            while not (pid_file.is_file() and pid_file.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            npm = int(pid_file.read_text(encoding="utf-8"))
+            first.kill()
+            first.wait(timeout=30)
+            left = list(root.glob("creating-*"))
+            check(len(left) == 1 and (left[0] / W.STAGING_MARK).is_file(), str(left))
+            rc, out, err = b.up()
+            check(rc == 0 and not list(root.glob("creating-*")), out + err)
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait(timeout=30)
+            if npm is not None and OS.pid_alive(npm):         # この試験が起こさせた子だけを止める
+                os.kill(npm, signal.SIGTERM)
 
 
 def t_screen_guide():
     """画面の選び方と、開いた後に言うことが、案内にそろっている"""
     entry = (ROOT / "skills" / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
     for words in ("画面を開くとき", "聞き返さずに", "open-slide の画面に今までの形の資料は出ない", "まだ資料はありません",
-                  "CLI の言葉は利用者に見せない", "`screen` の画面だけの話"):
+                  "CLI の言葉は利用者に見せない", "`screen` の画面だけの話",
+                  "open-slide に出したデッキを「見せて」と言われたときも、open-slide の画面を開く",
+                  "- open-slide の画面: open-slide に出したデッキの一覧", "- `screen` の画面: その資料のページ", "`screen <作業フォルダ>`"):
         check(words in entry, words)
     for path in ("skills/quick-slide/references/setup.md", "docs/adr/0062-open-slide-workspace.md", "skills/image-slide/SKILL.md"):
         text = (ROOT / path).read_text(encoding="utf-8")
         check("今までの形の資料" in text, path)
+    check("「見せて」と言われたら、その画面を開く" in (ROOT / "skills" / "image-slide" / "SKILL.md").read_text(encoding="utf-8"), "見せて")
 
 
 def t_install_failures():

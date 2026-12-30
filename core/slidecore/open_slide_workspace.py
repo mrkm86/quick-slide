@@ -59,6 +59,7 @@ RESTART_MESSAGE = "起動中のサーバを確認できません。`--stop` で�
 NOT_RUNNING = "動いていません"
 STAGING_PREFIX = "creating-"
 STAGING_NAME = re.compile(STAGING_PREFIX + r"[a-z0-9_]{8}")     # tempfile.mkdtemp が付ける形
+STAGING_MARK = ".quick-slide-staging"       # この道具が作った一時のフォルダの印
 CONFIG_AT = re.compile(r"(OpenSlideConfig\s*=\s*\{)")
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # localhost はプロキシを通さない
@@ -235,14 +236,42 @@ def _commit(stage: Path, ws: Path) -> bool:
     return True
 
 
-def _sweep(base: Path | None) -> None:
-    """途中で終わった導入の一時のフォルダを消す。ロックの中で呼ぶ（いま作っている実行は無い）。
-    open-slide/ の直下の、自分が付けた形の名前の本物のフォルダだけ。消せなくても続ける。"""
+def _mark(name: str) -> bytes:
+    return f"quick-slide open-slide staging\n{name}\n".encode("utf-8")
+
+
+def _real_dir(path: Path) -> bool:
     junction = getattr(os.path, "isjunction", lambda p: False)
+    return path.is_dir() and not path.is_symlink() and not junction(path)
+
+
+def _remove_staging(path: Path) -> None:
+    """導入の一時のフォルダを消す。名前の形が合う本物のフォルダで、中身の一致する印があり、直下に印と workspace/ の
+    ほかに何も無いときだけ（利用者の同じ名前のフォルダは消さない）。workspace/ → 印 → フォルダの順に消すので、
+    途中で失敗しても印が残り、次の回にやり直せる。消せなくても例外にしない。"""
+    mark, stage = path / STAGING_MARK, path / "workspace"
+    with contextlib.suppress(OSError):
+        if not (STAGING_NAME.fullmatch(path.name) and _real_dir(path) and not mark.is_symlink() and mark.is_file()
+                and mark.read_bytes() == _mark(path.name)
+                and {p.name for p in path.iterdir()} <= {STAGING_MARK, stage.name}):
+            return
+        if os.path.lexists(stage):
+            if not _real_dir(stage):
+                return
+            shutil.rmtree(stage)
+        mark.unlink()
+        try:
+            path.rmdir()
+        except OSError:
+            mark.write_bytes(_mark(path.name))
+            raise
+
+
+def _sweep(base: Path | None) -> None:
+    """途中で終わった導入の一時のフォルダ（open-slide/ の直下）を消す。ロックの中で呼ぶ（いま作っている実行は無い）。"""
     with contextlib.suppress(OSError):
         for path in PL.open_slide_root(base).iterdir():
-            if STAGING_NAME.fullmatch(path.name) and not path.is_symlink() and not junction(path) and path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
+            _remove_staging(path)
 
 
 def _ensure_locked(base: Path | None) -> Path:
@@ -261,6 +290,7 @@ def _ensure_locked(base: Path | None) -> Path:
     log.write_bytes(b"")
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=root))
     try:
+        (staging / STAGING_MARK).write_bytes(_mark(staging.name))
         stage = staging / "workspace"
         _run_step([npx, "--yes", CLI_SPEC, "init", stage.name, "--no-install", "--no-git"], staging, log, INIT_TIMEOUT)
         if not (stage / "package.json").is_file():
@@ -274,7 +304,7 @@ def _ensure_locked(base: Path | None) -> Path:
             if status != "ok":
                 raise _incomplete(ws, detail)
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        _remove_staging(staging)
     return ws
 
 

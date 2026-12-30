@@ -691,4 +691,4 @@ def report(ws: Workspace, added: list[int], already: list[int], record: dict, fr
         print("デッキがすでにあるので、--open-slide-theme は使わない（meta は触らない）")
     if ws.slides != "slides":
         print("注: slidesDir を変えた作業場所では、open-slide 2.6.0 の Design パネルの保存が効かない")
-    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download メニューから")
+    print("画面で同じデッキを開いているときは、再読み込みしてからノートを直す。書き出しは画面の Download（日本語の画面では「ダウンロード」）メニューから")

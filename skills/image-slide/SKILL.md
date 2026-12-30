@@ -86,7 +86,7 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --wor
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --resume <実行ID>
 ```
 
-- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者が自分の作業場所を使うなら指定してもらい、こちらで探し回らない。`--workspace` を省くと Quick Slide の既定の作業場所に足す（まだ無ければ rc=4。`quick_slide_setup.py --setup --open-slide` で作る。この口は作らない）。出したデッキは open-slide の画面で見る（今までの形の資料は、その画面に出ない）。画面を開くのは quick-slide の `slide.py open-slide`（[ADR 0062](../../docs/adr/0062-open-slide-workspace.md)）
+- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者が自分の作業場所を使うなら指定してもらい、こちらで探し回らない。`--workspace` を省くと Quick Slide の既定の作業場所に足す（まだ無ければ rc=4。`quick_slide_setup.py --setup --open-slide` で作る。この口は作らない）。出したデッキは open-slide の画面で見る（今までの形の資料は、その画面に出ない）。出したデッキを「見せて」と言われたら、その画面を開く。画面を開くのは quick-slide の `slide.py open-slide`（[ADR 0062](../../docs/adr/0062-open-slide-workspace.md)）
 - **デッキの ID** は英数字と `-` `_`。無ければ新しく作る。あれば末尾にページを足す。絵・ロゴ・台本の形は `deck` の口と同じ（色の YAML・`--logo`・`--style`・`--layout`・ページの `_characters`）。描き手は `codex`（既定）・`hand`・コマンドで、設定は image-slide のもの
 - **台本の読み替え**: 1 ページ 1 枚。`talk` がノート（`notes`）になり、見出し（`headline`・`title`・`quote`・`value`）が画像の `alt` になる。台本の `title` は新しいデッキの題にする。**ページ番号は焼かない**（`page_numbers` は効かない）。ロゴは絵に焼く。`infographic` のような 1 枚にまとめるスタイルは使えない
 - `meta.theme` は、`--open-slide-theme <テーマのID>` を指定した新しいデッキにだけ書く（色の YAML の `--theme` とは別）
