@@ -24,6 +24,7 @@ from . import palette as P
 from . import places as PL
 from . import progress as PR
 from . import tastes as T
+from .oserrors import describe
 
 ENGINE = Path(__file__).resolve().parents[1] / "web" / "engine.mjs"
 SKILL = "slide"
@@ -49,7 +50,7 @@ def _logo(path, root: Path, what: str) -> tuple:
         with Image.open(p) as im:
             im = im.convert("RGBA")
     except OSError as e:
-        raise D.DeckError(f"{what}を読めない: {p.name}（{e}）")
+        raise D.DeckError(describe(e, f"{what}を読めない", p, unknown="画像として読めない"))
     box = im.getchannel("A").getbbox()
     if box is None:
         raise D.DeckError(f"{what}が全部透明: {p.name}")
@@ -115,7 +116,11 @@ def lacking() -> str:
 
 def _node(cmd: list[str], env: dict) -> tuple[int, str, str]:
     """engine.mjs を起こし、終わるまで進みの行（`@ページ 何番目 全部 番号` など）を文にして出す。(rc, 進み以外の stdout, stderr)。"""
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    except OSError as e:
+        e.launch = True                          # 起こせなかった失敗。文は入口の describe が作る
+        raise
     late, errs, said = threading.Event(), [], []
 
     def end():

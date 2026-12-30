@@ -134,10 +134,12 @@ class Report:
     def get(self, key: str) -> dict[str, Any]:
         return next(i for i in self.items if i["id"] == key)
 
+    def lacking(self, *uses: str) -> list[dict[str, Any]]:
+        """その使い方に要るのに足りない物。"""
+        return [i for i in self.items if i["level"] == "ng" and {*uses, "all"} & set(i["needed_for"])]
+
     def ready(self) -> dict[str, bool]:
-        def ok(use: str) -> bool:
-            return all(i["level"] != "ng" for i in self.items if use in i["needed_for"] or "all" in i["needed_for"])
-        return {"pages": ok("pages"), "images": ok("pages") and ok("images")}
+        return {"pages": not self.lacking("pages"), "images": not self.lacking("pages", "images")}
 
 
 # --- 確かめる ------------------------------------------------------------------
@@ -407,7 +409,8 @@ def setup_open_slide(home: Path) -> int:
     except mod.Problem as exc:
         ws, message, rc = None, str(exc), exc.rc
     except OSError as exc:
-        ws, message, rc = None, f"導入できませんでした（{exc}）", 1
+        from slidecore.oserrors import describe   # open_slide_module が芯を import の道に足している
+        ws, message, rc = None, describe(exc, "導入できませんでした"), 1
     say(message)
     emit({"status": "setup", "ok": rc == EXIT_OK, "open_slide": str(ws) if ws else None, "home": str(home), "message": message})
     return rc
@@ -429,6 +432,17 @@ def doctor(home: Path) -> tuple[Report, dict[str, Any]]:
 MARK = {"ok": "OK", "warn": "注意", "ng": "足りない"}
 
 
+def usable(rep: Report, *uses: str) -> str:
+    """「（使える）」か、足りない物の名前を添えた「（まだ: …）」。"""
+    lack = rep.lacking(*uses)
+    if not lack:
+        return "（使える）"
+    ids = {i["id"] for i in lack}
+    unknown = {"codex", "codex_login"} <= ids      # codex が無ければ、ログインは確かめられていない
+    names = [i["label"] for i in lack if not (unknown and i["id"] == "codex_login")]
+    return f"（まだ: {'・'.join(names)}が必要{'。ChatGPT のログインは未確認' if unknown else ''}）"
+
+
 def print_report(rep: Report, home: Path) -> None:
     say(f"Quick Slide の導入の確かめ（道具の置き場: {home}・{platform.system()} {platform.machine()}）")
     if inside_codex():
@@ -437,10 +451,7 @@ def print_report(rep: Report, home: Path) -> None:
         say(f"  [{MARK[i['level']]}] {i['label']}: {i['detail']}")
         if i["fix"] and i["level"] != "ok":
             say(f"         → {i['fix']}")
-    ready = rep.ready()
-    say("使えるもの: " + "・".join(
-        f"{name}{'（使える）' if ok else '（まだ）'}" for name, ok in
-        (("図解・動きのページ", ready["pages"]), ("絵のページ", ready["images"]))))
+    say(f"使えるもの: 図解・動きのページ{usable(rep, 'pages')}・絵のページ{usable(rep, 'pages', 'images')}")
     if inside_codex():
         say("  ※ これは Codex の中から見えたものだけでの判断です")
 
@@ -599,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.path.append(str(Path(__file__).resolve().parents[3] / "core"))
+    from slidecore.oserrors import close_uncaught
+    close_uncaught()
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェント
         _out.reconfigure(encoding="utf-8", newline="\n")
     raise SystemExit(main())

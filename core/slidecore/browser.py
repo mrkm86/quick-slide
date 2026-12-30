@@ -29,7 +29,7 @@ import sys
 sys.dont_write_bytecode = True
 if not __package__:                       # `python3 browser.py` で直に起こしたとき
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from slidecore import places as PL  # noqa: E402
+from slidecore import oserrors, places as PL  # noqa: E402
 
 SKILL = "html-slide"
 SETUP_HINT = ("入れ方: `python3 <プラグイン>/skills/quick-slide/scripts/quick_slide_setup.py --setup`（Windows は python3 を py -3 に。自分で入れるなら <プラグイン>/docs/INSTALL.md）")
@@ -170,6 +170,7 @@ def child_env(cfg: dict | None = None, base: dict | None = None) -> dict:
 
 
 if __name__ == "__main__":
+    oserrors.close_uncaught()
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
     print(json.dumps(report(), ensure_ascii=False, sort_keys=True))

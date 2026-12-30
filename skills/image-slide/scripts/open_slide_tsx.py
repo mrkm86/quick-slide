@@ -13,6 +13,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from slidecore.oserrors import describe
+
 PARSER = Path(__file__).resolve().parent / "open_slide_parse.mjs"
 ASSET = re.compile(r"\./assets/[^/\\?#]+\.png")
 STYLE = {"width": "100%", "height": "100%", "objectFit": "contain"}      # component() が書く形
@@ -31,7 +33,9 @@ def run_parser(node: str, core_package: Path, source: bytes) -> dict:
         raise Refused("UTF-8 で読めない")
     try:
         r = subprocess.run([node, str(PARSER), str(core_package)], input=source, capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except OSError as e:
+        raise Refused(describe(e, "解析の node が動かない", command=True))
+    except subprocess.TimeoutExpired as e:
         raise Refused(f"解析の node が動かない（{e}）")
     if r.returncode:
         said = r.stderr.decode("utf-8", "replace").strip().splitlines()

@@ -204,6 +204,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.path.append(str(Path(__file__).resolve().parents[3] / "core"))
+    from slidecore.oserrors import close_uncaught
+    close_uncaught()
     for _out in (sys.stdout, sys.stderr):
         _out.reconfigure(encoding="utf-8", newline="\n")
     raise SystemExit(main())

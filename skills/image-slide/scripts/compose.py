@@ -12,6 +12,7 @@ import pathlib
 
 import layout as L
 from slidecore import oscompat as OS
+from slidecore.oserrors import describe
 
 # 太い字の候補（游ゴシック → OS の日本語の字体）。在りかは OS で違う（oscompat）
 BOLD_FONTS = OS.japanese_fonts("bold")
@@ -114,7 +115,7 @@ def read_logo(src: pathlib.Path, mid: float = L.LOGO_MID_Y):
             im.load()
             rgba = im.convert("RGBA")
     except OSError as e:
-        raise ValueError(f"ロゴの画像が読めない: {src.name}（{e}）") from e
+        raise ValueError(describe(e, "ロゴの画像が読めない", src, unknown="画像として読めない")) from e
     box = rgba.getchannel("A").getbbox()
     if box is None:
         raise ValueError(f"ロゴの画像が全部透明: {src.name}")

@@ -95,7 +95,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="qs-test-process-", ignore_cleanup_errors=True) as folder:
             root = Path(folder)
             env = os.environ.copy()
-            for key, directory in (("TMPDIR", "tmp"), ("CODEX_HOME", "no-codex-home"),
+            for key, directory in (("TMPDIR", "tmp"), ("CODEX_HOME", "no-codex-home"), ("QUICK_SLIDE_HOME", "home"),
                                    ("SLIDE_CACHE", "slide-cache"), ("IMAGE_SLIDE_CACHE", "image-cache")):
                 path = root / directory
                 path.mkdir()

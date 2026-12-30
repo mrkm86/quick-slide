@@ -4,6 +4,7 @@
 `QUICK_SLIDE_OPEN_SLIDE_E2E=1` のときだけ、本物の open-slide の作業場所を作って通す（ネットワークと Node が要る）。
 """
 import contextlib
+import errno
 import io
 import json
 import os
@@ -541,7 +542,7 @@ def leftover_driver(**env):
 def t_profile_cannot_be_removed():
     """プロファイルを消せなければ、最後の行で理由と場所を言う。「測れなかった」と重なっても 1 行"""
     def refuse(path, *a, **k):
-        raise PermissionError("消せない")
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
 
     for fatal in ("", "1"):
         with leftover_driver(FAKE_FATAL=fatal) as (folder, said):
@@ -552,7 +553,7 @@ def t_profile_cannot_be_removed():
             finally:
                 shutil.rmtree = real
             [profile] = folder.iterdir()
-            want = f"片付けが終わっていません: プロファイルを消せません: 消せない（{profile.resolve()}）"
+            want = f"片付けが終わっていません: プロファイルを消せません: 権限がない（{profile.resolve()}）"
             if fatal:
                 check(lines == [f"測れなかった: 始められない {want}"], str(lines))
             else:
