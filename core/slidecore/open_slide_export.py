@@ -38,6 +38,8 @@ TIMEOUT = 600.0
 STOP_GRACE = 5.0                # 止めるときの猶予（締め切りには含めない）
 CHUNK = 1 << 20                 # 写すときに、締め切りを見る刻み
 LOG_LIMIT = 64 << 20            # 子のログの合計の上限
+SLOW_NOTICE = 60.0              # 書き出しをこの秒数より長く待つときは、1 回だけ知らせる
+SLOW_HINT = "Web フォントを使うデッキは、フォントの埋め込みに時間がかかることがある"
 USER_CONFIG = "qs-user-open-slide.config.ts"
 # 写しの設定。利用者の設定を読み、エージェントを切って、Download のメニューを出す
 WRAPPER = """import base from './qs-user-open-slide.config.ts';
@@ -117,8 +119,11 @@ class Run:
     def left(self) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise Stop(f"時間切れ（{self.seconds:g} 秒。--timeout で延ばせる）", 1)
+            raise Stop(self.expired(), 1)
         return left
+
+    def expired(self) -> str:
+        return f"時間切れ（{self.seconds:g} 秒。--timeout で延ばせる。{SLOW_HINT}）"
 
     def spawn(self, name: str, cmd: list[str], cwd: Path, env: dict) -> subprocess.Popen:
         self.left()
@@ -145,12 +150,17 @@ class Run:
         if sum(log_file.stat().st_size for log_file in self.scratch.glob("*.log")) > LOG_LIMIT:
             raise Stop(f"子プロセスのログが上限（{LOG_LIMIT} バイト）を超えた\n{self.said(name)}", 1)
 
-    def wait(self, name: str, p: subprocess.Popen, slack: float = 0.0) -> int:
-        end = time.monotonic() + self.left() + slack
+    def wait(self, name: str, p: subprocess.Popen, slack: float = 0.0, notice: str | None = None) -> int:
+        """子が終わるまで待つ。notice は、SLOW_NOTICE 秒を過ぎても終わらないときに 1 回だけ出す。"""
+        now = time.monotonic()
+        end, slow = now + self.left() + slack, now + SLOW_NOTICE
         while p.poll() is None:
+            if notice and time.monotonic() >= slow:
+                log(notice)
+                notice = None
             self.check_logs(name)
             if time.monotonic() >= end:
-                raise Stop(f"時間切れ（{self.seconds:g} 秒。--timeout で延ばせる）\n{self.said(name)}", 1)
+                raise Stop(f"{self.expired()}\n{self.said(name)}", 1)
             time.sleep(0.05)
         self.check_logs(name)
         return p.returncode
@@ -401,7 +411,8 @@ def export(root: Path, core: Path, node: str, deck_id: str, out: Path, formats: 
                                        "downloads": str(scratch / "downloads"),
                                        "outputs": [{"format": f, "path": str(temps[f])} for f in formats]}), encoding="utf-8")
             p = run.spawn("export", [node, str(EXPORTER), str(job)], scratch, B.child_env(B.core_cfg()))
-            if run.wait("export", p, slack=2.0) != 0:          # 猶予は、失敗の文を受け取るため
+            notice = f"書き出しに時間がかかっている（締め切りは {seconds:g} 秒）。{SLOW_HINT}"
+            if run.wait("export", p, slack=2.0, notice=notice) != 0:          # 猶予は、失敗の文を受け取るため
                 raise Stop(f"書き出せなかった\n{run.said('export')}", 1)
             run.left()                                         # 締め切りを過ぎた成功は公開しない。止める時間は含めない
             if not all(t.stat().st_size for t in temps.values()):

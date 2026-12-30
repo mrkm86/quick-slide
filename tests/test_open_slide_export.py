@@ -89,6 +89,7 @@ const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const mode = process.env.FAKE_EXPORT || 'ok';
 if (mode === 'hang') { await grandchild(); await new Promise(() => setInterval(() => {}, 1000)); }
 if (mode === 'leave-child') await grandchild();
+if (mode === 'slow') await new Promise((ok) => setTimeout(ok, 800));
 if (mode === 'late') await new Promise((ok) => setTimeout(ok, job.timeoutMs + 400));   // 締め切りは過ぎ、猶予の内に成功で終わる
 if (mode === 'chatty') { setInterval(() => process.stdout.write('x'.repeat(65536)), 10); await new Promise(() => {}); }
 if (mode === 'terminate') { process.kill(process.ppid, 'SIGTERM'); await new Promise(() => setInterval(() => {}, 1000)); }
@@ -200,6 +201,19 @@ class OpenSlideExportTests(unittest.TestCase):
         self.assertEqual(X.parser().parse_args(["--workspace", "w", "--deck", "d", "--out", "o"]).timeout, 600.0)
         self.assertIn("既定 600", X.parser().format_help())
 
+    def test_long_wait_is_reported_once(self) -> None:
+        with mock.patch.object(X, "SLOW_NOTICE", 0.2), mock.patch.dict(os.environ, {"FAKE_EXPORT": "slow"}):
+            rc, err = self.export()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(err.count("時間がかかっている"), 1, err)
+        self.assertIn(X.SLOW_HINT, err)
+
+    def test_short_export_is_not_reported(self) -> None:
+        self.assertEqual(X.SLOW_NOTICE, 60.0)
+        rc, err = self.export()
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("時間がかかっている", err)
+
     def test_selected_formats_without_duplicates(self) -> None:
         rc, err = self.export("--format", "image-pptx", "--format", "pdf", "--format", "pdf")
         self.assertEqual(rc, 0, err)
@@ -251,6 +265,7 @@ class OpenSlideExportTests(unittest.TestCase):
             rc, err = self.export(timeout="4")
         self.assertEqual(rc, 1, err)
         self.assertIn("時間切れ", err)
+        self.assertIn(X.SLOW_HINT, err)
         self.assertEqual(self.outputs(), {})
         self.assert_clean(4)
 

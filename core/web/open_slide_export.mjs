@@ -100,7 +100,7 @@ try {
   await main();
   process.exit(0);
 } catch (e) {
-  const late = Date.now() >= deadline - 50 ? '（時間切れ。--timeout で延ばせる）' : '';
+  const late = Date.now() >= deadline - 50 ? '（時間切れ。--timeout で延ばせる。Web フォントを使うデッキは、フォントの埋め込みに時間がかかることがある）' : '';
   process.stderr.write(`${step}で失敗した${late}: ${String(e?.message ?? e).split('\n')[0]}\n`);
   process.exit(1);
 }
