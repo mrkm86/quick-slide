@@ -8,7 +8,8 @@
 絵のページを open-slide のデッキに足す口（open_slide.py・docs/adr/0057）:
 
     open-slide --workspace <作業場所> --deck <ID> --script <台本>   描いて、デッキに全面 1 枚のページを足す
-    open-slide --resume <実行ID>                                   残りのページを続きから
+    open-slide … --page <N> [--script-page <M>] [--note "…" [--remake]]   デッキの N ページ目の画像だけを描き直して差し替える
+    open-slide --resume <実行ID>                                   残りのページ（差し替え）を続きから
 
 台本の JSON（`--script`）で渡すと、前からある口が動く（引数・出力・終了コードは変えない）:
 

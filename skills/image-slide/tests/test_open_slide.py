@@ -217,11 +217,18 @@ ask = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 page = int(os.path.basename(ask["out"])[1:3])
 with open(os.environ["PAINT_LOG"], "a", encoding="utf-8") as f:
     f.write(f"{page}\\n")
+with open(os.environ["PAINT_LOG"] + ".asked", "a", encoding="utf-8") as f:
+    f.write(json.dumps({"page": page, "refs": ask["refs"], "text": ask["text"]}) + "\\n")
 if str(page) in os.environ.get("FAIL_PAGES", "").split(","):
     sys.exit("描けない")
 size, mode = {1: ((1774, 887), "RGB"), 2: ((1024, 1536), "RGB"), 3: ((1672, 941), "RGBA")}[page]
 im = Image.new(mode, size, (250, 250, 250, 0) if mode == "RGBA" else (250, 250, 250))
-ImageDraw.Draw(im).rectangle((size[0] * 0.3, size[1] * 0.2, size[0] * 0.6, size[1] * 0.5), fill=(20, 60, 100))
+draw = ImageDraw.Draw(im)
+draw.rectangle((size[0] * 0.3, size[1] * 0.2, size[0] * 0.6, size[1] * 0.5), fill=(int(os.environ.get("SHADE", "20")), 60, 100))
+if os.environ.get("BUSY"):                  # どの角にも 1 色の地が無い絵
+    for x in range(0, size[0], 16):
+        for y in range(0, size[1], 16):
+            draw.rectangle((x, y, x + 7, y + 7), fill=(0, 0, 0))
 im.save(ask["out"], "PNG")
 """
 
@@ -231,7 +238,7 @@ def env(root: pathlib.Path, painter: str = "command", **more) -> pathlib.Path:
     cmd = root / "painter.py"
     cmd.write_text(PAINTER, encoding="utf-8")
     cmd.chmod(0o755)
-    for k in ("SLIDE_PAINTER", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_SANDBOX", "FAIL_PAGES", "FAKE_CODEX_MODE"):
+    for k in ("SLIDE_PAINTER", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_SANDBOX", "FAIL_PAGES", "FAKE_CODEX_MODE", "SHADE", "BUSY"):
         os.environ.pop(k, None)
     os.environ.update(QUICK_SLIDE_HOME=str(root / "home"), IMAGE_SLIDE_CACHE=str(root / "cache"), IMAGE_SLIDE_CONFIG=str(root / "config.yaml"),
                       PAINT_LOG=str(root / "painted"), CODEX_HOME=str(fake_home(root)), FAKE_CODEX_LOG=str(root / "calls"),
@@ -779,6 +786,358 @@ def t_drawing_and_writing_both_fail():
     check("NG: 1枚目" not in err and (ws / "slides" / "demo" / "index.tsx").read_bytes() == INIT.encode("utf-8"), err)
 
 
+# --- 1 ページの差し替え ----------------------------------------------------------------
+
+def made(deck: str | None = None) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """3 ページを出し終えたデッキ。deck を渡すと、その後ろに足した形。(置き場, 作業場所, index.tsx)。"""
+    stub()
+    O.NOW = lambda: time.time() + 60          # 直前の保存を待つ所は、t_replace_waits_and_rereads で見る
+    root = env(tmpdir())
+    ws = workspace(root, deck=deck)
+    rc, _, err = add(ws, root)
+    check(rc == 0, err)
+    (root / "painted").unlink()
+    (root / "painted.asked").unlink()
+    return root, ws, ws / "slides" / "demo" / "index.tsx"
+
+
+def replace(ws, root, page, *more, **script_keys):
+    return add(ws, root, "--page", page, *more, **script_keys)
+
+
+def sources(data: bytes) -> list[str]:
+    """デッキの絵の import（書いてある順）。"""
+    return re.findall(r"""from ['"](\./assets/[^'"]+)['"]""", data.decode("utf-8"))
+
+
+def only_swapped(before: bytes, after: bytes, old: str, new: str) -> None:
+    check(before.count(old.encode()) == 1 and after == before.replace(old.encode(), new.encode()),
+          "画像の指定の 1 か所のほかが変わった")
+    check(after.replace(new.encode(), old.encode()) == before, "戻しても元に戻らない")
+
+
+def asked(root: pathlib.Path) -> list[dict]:
+    p = root / "painted.asked"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.is_file() else []
+
+
+def snapshot(folder: pathlib.Path) -> dict:
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def runs(root: pathlib.Path) -> list[str]:
+    return sorted(p.name for p in (root / "home" / "engines" / "image-slide" / "open-slide-runs").iterdir())
+
+
+def change_while_drawing(index: pathlib.Path, change) -> tuple:
+    real = O.draw
+
+    def draw(*a, **k):
+        rc = real(*a, **k)
+        change()
+        return rc
+
+    O.draw = draw
+    return real
+
+
+def reorder(index: pathlib.Path) -> None:
+    """配列の 2 番目を先頭へ（画面の並べ替えと同じ書き換え）。"""
+    data = index.read_bytes()
+    check(data.count(b"  QuickSlidePage_2,\n") == 1, "並べ替える要素が無い")
+    index.write_bytes(data.replace(b"  QuickSlidePage_2,\n", b"").replace(b"export default [\n", b"export default [\n  QuickSlidePage_2,\n"))
+
+
+def t_replace_changes_only_the_picture():
+    variants = {
+        "plain": lambda b: b,
+        "bom-crlf-emoji": lambda b: T.BOM + "// 🙂 手で直した\n".encode() + b.replace(b"radius: 12", b"radius: 30"),
+        "crlf": lambda b: b.replace(b"\n", b"\r\n"),
+        "no-final-newline": lambda b: b.rstrip(b"\n"),
+        "double-quotes": lambda b: re.sub(rb"from '(\./assets/[^']+)'", rb'from "\1"', b),
+        "hand-edited": lambda b: b.replace(b"2 \xe6\x9e\x9a\xe7\x9b\xae\xe3\x81\xae\xe3\x83\x8e\xe3\x83\xbc\xe3\x83\x88", "直した".encode())
+                                 .replace(b"  return <img src={quickSlideImage_2}", b"  // \xf0\x9f\x99\x82\n  return <img src={quickSlideImage_2}")
+                                 .replace("待ち時間は半分にできる".encode(), "手で直した alt".encode()),
+    }
+    for name, change in variants.items():
+        root, ws, index = made(INIT)
+        before = change(index.read_bytes())
+        index.write_bytes(before)
+        assets = snapshot(index.parent / "assets")
+        old = sources(before)[1]
+        os.environ["SHADE"] = "200"
+        rc, out, err = replace(ws, root, 4, "--script-page", 2)
+        check(rc == 0, f"{name}: {err}")
+        new = f"./assets/qs-{run_id(out)}-p02.png"
+        only_swapped(before, index.read_bytes(), old, new)
+        after = snapshot(index.parent / "assets")
+        check(set(after) == set(assets) | {new[9:]} and all(after[k] == v for k, v in assets.items()), f"{name}: 前の絵が変わった")
+        check(after[new[9:]] != assets[old[9:]] and painted(root) == [2], f"{name}: 描き直していない {painted(root)}")
+        check("4 ページ目" in out and "台本の 2 枚目" in out and "alt とノートは変えていない" in out and "再読み込み" in out, out)
+        check(not any(w in out + err for w in ("追記済み", "デッキに足", "末尾に入る", "足した:", "警告: 今の画像")), out + err)
+
+
+def t_replace_note():
+    root, ws, index = made()
+    first = sources(index.read_bytes())[1]
+    raw = run_dir(root, runs(root)[0]) / "assets" / "gen" / "p02-image.png"
+    seen = raw.read_bytes()
+    for i, (shade, note) in enumerate((("90", "人を右に寄せて"), ("160", "もっと明るく")), 1):
+        before, old = index.read_bytes(), sources(index.read_bytes())[1]
+        os.environ["SHADE"] = shade
+        rc, out, err = replace(ws, root, 2, "--note", note)
+        check(rc == 0, f"{i} 回目: {err}")
+        only_swapped(before, index.read_bytes(), old, f"./assets/qs-{run_id(out)}-p02.png")
+        got = asked(root)[-1]
+        base = run_dir(root, run_id(out)) / "base.png"
+        check(len(asked(root)) == i and got["refs"] == [str(base)] and base.read_bytes() == seen, f"土台が渡っていない: {got['refs']}")
+        check(note in got["text"] and "添付の参照画像1は、いまのこのページの絵" in got["text"], got["text"][-400:])
+        seen = (run_dir(root, run_id(out)) / "assets" / "gen" / "p02-image.png").read_bytes()
+    check(seen != raw.read_bytes() and (index.parent / first).is_file(), "前の絵が消えた")
+    before, old = index.read_bytes(), sources(index.read_bytes())[1]
+    rc, out, err = replace(ws, root, 2, "--note", "まるで違う感じに", "--remake")
+    got = asked(root)[-1]
+    check(rc == 0 and got["refs"] == [] and "まるで違う感じに" in got["text"] and "土台" not in got["text"], f"{err} {got['refs']}")
+    only_swapped(before, index.read_bytes(), old, f"./assets/qs-{run_id(out)}-p02.png")
+    # 今の絵が、仕上げた絵と違えば（手で差し替えた絵）、土台が無いので描かない
+    (index.parent / sources(index.read_bytes())[1]).write_bytes((index.parent / first).read_bytes() + b"x")
+    before, count, made_runs = index.read_bytes(), len(asked(root)), runs(root)
+    rc, _, err = replace(ws, root, 2, "--note", "明るく")
+    check(rc == 2 and "--remake --note" in err and len(asked(root)) == count and index.read_bytes() == before and runs(root) == made_runs, err)
+    # この口の名前でない画像も、同じ。note 無しなら、台本から新しく描いて差し替えられる
+    renamed = index.parent / "assets" / "mine.png"
+    renamed.write_bytes((index.parent / first).read_bytes())
+    index.write_bytes(before.replace(sources(before)[1].encode(), b"./assets/mine.png"))
+    rc, _, err = replace(ws, root, 2, "--note", "明るく")
+    check(rc == 2 and "--remake --note" in err, err)
+    rc, _, err = replace(ws, root, 2)
+    check(rc == 0 and asked(root)[-1]["refs"] == [] and renamed.is_file(), err)
+
+
+def t_replace_other_script_page():
+    root, ws, index = made()
+    before, old = index.read_bytes(), sources(index.read_bytes())[0]
+    rc, out, err = replace(ws, root, 1, "--script-page", 3)
+    check(rc == 0 and painted(root) == [3], err)
+    check("デッキの 1 ページ目（今の alt「朝の受付を、ひとつに」）を、台本の 3 枚目（見出し「来月から試す」）" in out, out)
+    check("警告: 今の画像は台本の 1 枚目" in err and "--script-page" in err, err)
+    only_swapped(before, index.read_bytes(), old, f"./assets/qs-{run_id(out)}-p03.png")
+    check(alts(index.read_text(encoding="utf-8")) == ALTS, "alt が変わった")
+
+
+def t_replace_logo_without_a_plain_corner():
+    root, ws, index = made()
+    from PIL import Image
+    Image.new("RGBA", (200, 40), (200, 0, 0, 255)).save(root / "logo.png")
+    os.environ["BUSY"] = "1"
+    rc, _, err = replace(ws, root, 1, "--logo", root / "logo.png")      # 表紙（帯を頼まないページは、角が無ければ置かない）
+    check(rc == 0 and "1枚目: ロゴを置ける角に1色の地が無い" in err and "ロゴは置かない" in err, err)
+
+
+def t_replace_refuses_before_drawing():
+    root, ws, index = made()
+    good = index.read_bytes()
+    made_runs, assets = runs(root), snapshot(index.parent / "assets")
+
+    def refused(why: str, *args, deck: bytes = good, at: str = "demo"):
+        index.write_bytes(deck)
+        rc, _, err = add(ws, root, *args, deck=at)
+        check(rc == 2 and why in err, f"{why} {args}: rc={rc} {err}")
+        check(index.read_bytes() == deck and painted(root) == [] and runs(root) == made_runs, f"{why}: 描いたか、書いた")
+
+    for why, args in (("1 から", ("--page", "0")), ("1 から", ("--page", "-1")), ("1 から", ("--page", "1", "--script-page", "0")),
+                      ("--note が空", ("--page", "1", "--note", "")), ("--note が空", ("--page", "1", "--note", "  ")),
+                      ("--remake は --note", ("--page", "1", "--remake")), ("--page と一緒", ("--script-page", "1")),
+                      ("--page と一緒", ("--note", "")), ("--page と一緒", ("--remake",)),
+                      ("--open-slide-theme", ("--page", "1", "--open-slide-theme", "paper")), ("4 ページ目は無い", ("--page", "4", "--script-page", "1")),
+                      ("台本の 4 枚目は無い", ("--page", "1", "--script-page", "4")), ("台本の 9 枚目は無い", ("--page", "9"))):
+        refused(why, *args)
+    refused("差し替えるデッキが無い", "--page", "1", at="nothing")
+
+    def swap(old: bytes, new: bytes) -> bytes:
+        check(good.count(old) >= 1, f"見本に無い: {old}")
+        return good.replace(old, new, 1)
+
+    body = b"  return <img src={quickSlideImage_1}"
+    shape = "この口が作る形の画像のページではない"
+    for why, old, new in (
+            (shape, body, b"  console.log(1);\n" + body),
+            (shape, b"objectFit: 'contain' }} />", b"objectFit: 'cover' }} />"),
+            (shape, b"objectFit: 'contain' }} />", b"objectFit: 'contain' }} className=\"x\" />"),
+            (shape, b"function QuickSlidePage_1() {", b"function QuickSlidePage_1(props) {"),
+            (shape, body, b"  return <div src={quickSlideImage_1}"),
+            ("ほかの所からも", b"export default [", b"const again = quickSlideImage_1;\nexport default ["),
+            ("ほかの所からも", b"export default [", b"const Again = () => <QuickSlidePage_1 />;\nexport default ["),
+            ("1 つに決まらない", b"  QuickSlidePage_2,\n", b"  QuickSlidePage_1,\n"),
+            ("別の import も", b"\nfunction QuickSlidePage_1", b"import other from './assets/./" + sources(good)[0][9:].encode()
+             + b"';\n\nfunction QuickSlidePage_1"),
+            ("直下の PNG ではない", sources(good)[0].encode(), b"./assets/sub/a.png"),
+            ("通常のファイルではない", sources(good)[0].encode(), b"./assets/gone.png")):
+        refused(why, "--page", "1", deck=swap(old, new))
+    refused(shape, "--page", "1", deck=INIT.encode("utf-8"))              # 手で書いたページ
+    if os.name != "nt":
+        (index.parent / "assets" / "linked.png").symlink_to(sources(good)[0][9:])
+        refused("通常のファイルではない", "--page", "1", deck=swap(sources(good)[0].encode(), b"./assets/linked.png"))
+        (index.parent / "assets" / "linked.png").unlink()
+    check(snapshot(index.parent / "assets") == assets, "assets が変わった")
+
+
+def t_replace_follows_the_component():
+    root, ws, index = made()
+    old = sources(index.read_bytes())[0]
+    real = change_while_drawing(index, lambda: reorder(index))
+    rc, out, err = replace(ws, root, 1)
+    O.draw = real
+    text = index.read_text(encoding="utf-8")
+    check(rc == 0 and "デッキの 2 ページ目の画像" in out, out + err)
+    check(sources(index.read_bytes())[0] == f"./assets/qs-{run_id(out)}-p01.png" and old not in text
+          and sources(index.read_bytes())[1].endswith("-p02.png"), text)
+    # 描く間に、対象が消える・増える・画像や import が変わると、書かない
+    for name, change in (
+            ("消した", lambda b: b.replace(b"  QuickSlidePage_1,\n", b"  QuickSlidePage_2,\n")),
+            ("増やした", lambda b: b.replace(b"  QuickSlidePage_1,\n", b"  QuickSlidePage_1,\n" * 2)),
+            ("別の画像", lambda b: b.replace(sources(b)[0].encode(), sources(b)[1].encode())),
+            ("改名", lambda b: b.replace(b"quickSlideImage_1", b"renamed")),
+            ("中身", None)):
+        root, ws, index = made()
+        picture = index.parent / sources(index.read_bytes())[0]
+        changed = []
+
+        def act(change=change):
+            if change:
+                index.write_bytes(change(index.read_bytes()))
+            else:
+                picture.write_bytes(picture.read_bytes() + b"x")
+            changed.append(index.read_bytes())
+
+        assets = sorted((index.parent / "assets").iterdir())
+        real = change_while_drawing(index, act)
+        rc, out, err = replace(ws, root, 1)
+        O.draw = real
+        check(painted(root) == [1] and rc == 1 and "差し替えられなかった" in err and f"--resume {run_id(out)}" in err, f"{name}: {rc} {err}")
+        check(index.read_bytes() == changed[0] and sorted((index.parent / "assets").iterdir()) == assets, f"{name}: 書いた")
+        rc, _, err = call("--resume", run_id(out))             # 続きでも、描く前に同じ理由で止まる
+        check(rc == 1 and painted(root) == [1] and index.read_bytes() == changed[0], f"{name}: {err}")
+
+
+def t_replace_resume():
+    # 絵を待つ間の並べ替え（hand）
+    root, ws, index = made()
+    os.environ["SLIDE_PAINTER"] = "hand"
+    before = index.read_bytes()
+    rc, out, err = replace(ws, root, 1, "--note", "人を右に")
+    rid = run_id(out)
+    check(rc == 1 and "注文: " in out and "絵がまだ置かれていない" in err and "index.tsx は変えていない" in err and index.read_bytes() == before, out + err)
+    for bad in (("--page", "0"), ("--script-page", "0"), ("--note", ""), ("--remake",)):
+        rc, _, err = call("--resume", rid, *bad)
+        check(rc == 2 and "--resume に足せる" in err, f"{bad}: {err}")
+    reorder(index)
+    moved = index.read_bytes()
+    from PIL import Image
+    Image.new("RGB", (1600, 900), "white").save(run_dir(root, rid) / "assets" / "gen" / "p01-image.png")
+    rc, out, err = call("--resume", rid)
+    check(rc == 0 and "デッキの 2 ページ目の画像" in out, out + err)
+    only_swapped(moved, index.read_bytes(), sources(before)[0], f"./assets/qs-{rid}-p01.png")
+    order = next((run_dir(root, rid)).rglob("p01-image.md")).read_text(encoding="utf-8")
+    check("人を右に" in order and "base.png" in order, order)
+    after = index.read_bytes()
+    rc, out, err = call("--resume", rid)
+    check(rc == 0 and "終わっている" in out and index.read_bytes() == after, out + err)
+    # 描けなかった
+    root, ws, index = made()
+    before = index.read_bytes()
+    os.environ["FAIL_PAGES"] = "2"
+    rc, out, err = replace(ws, root, 2)
+    os.environ.pop("FAIL_PAGES")
+    check(rc == 1 and "index.tsx は変えていない" in err and "末尾" not in err and index.read_bytes() == before, err)
+    rc, _, err = call("--resume", run_id(out))
+    check(rc == 0 and index.read_bytes() != before, err)
+    # 置き換えに失敗した（絵だけが残る）
+    root, ws, index = made()
+    before, real = index.read_bytes(), O.OS.replace
+
+    def broken(src, dst):
+        if pathlib.Path(dst).name == "index.tsx":
+            raise PermissionError("置き換えられない")
+        real(src, dst)
+
+    O.OS.replace = broken
+    rc, out, err = replace(ws, root, 2)
+    O.OS.replace = real
+    new = index.parent / "assets" / f"qs-{run_id(out)}-p02.png"
+    check(rc == 1 and index.read_bytes() == before and new.is_file() and not list(index.parent.glob(".qs-*")), err)
+    (root / "painted").unlink()
+    rc, _, err = call("--resume", run_id(out))
+    check(rc == 0 and painted(root) == [], err)
+    only_swapped(before, index.read_bytes(), sources(before)[1], f"./assets/{new.name}")
+    # 書いた直後に止まった
+    root, ws, index = made()
+    real, calls = O.save_record, []
+
+    def stop(d, record):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError("記録を書けない")
+        real(d, record)
+
+    O.save_record = stop
+    rc, out, err = replace(ws, root, 2)
+    O.save_record = real
+    after, rid = index.read_bytes(), run_id(out)
+    check(rc == 1 and f"qs-{rid}-p02.png".encode() in after, err)
+    (root / "painted").unlink()
+    rc, out, err = call("--resume", rid)
+    check(rc == 0 and index.read_bytes() == after and painted(root) == [], err)
+    check(json.loads((run_dir(root, rid) / "run.json").read_text(encoding="utf-8"))["replace"]["done"] is True, "記録が直らない")
+    # 新しい絵を別の部品が指しているだけでは、済んだことにしない
+    root, ws, index = made()
+    before = index.read_bytes()
+    os.environ["FAIL_PAGES"] = "2"
+    _, out, _ = replace(ws, root, 2)
+    os.environ.pop("FAIL_PAGES")
+    other = (before.replace(sources(before)[0].encode(), f"./assets/qs-{run_id(out)}-p02.png".encode())
+             .replace(b"  QuickSlidePage_2,\n", b"  QuickSlidePage_3,\n"))
+    index.write_bytes(other)
+    rc, _, err = call("--resume", run_id(out))
+    check(rc == 1 and "1 つに決まらない" in err and index.read_bytes() == other, f"{rc} {err}")
+
+
+def t_replace_waits_and_rereads():
+    root, ws, index = made()
+    before = index.read_bytes()
+    saved = before.replace(b"radius: 12", b"radius: 20").replace("ご提案です。".encode(), "画面で直した".encode())
+    check(saved != before, "画面の保存を作れていない")
+    clock, slept, raced = [time.time()], [], []
+    O.NOW = lambda: clock[0]
+
+    def sleep(sec):
+        slept.append(sec)
+        clock[0] += sec
+
+    O.SLEEP = sleep
+    os.utime(index, (clock[0] - 0.5,) * 2)
+    real = O.Workspace.parse
+
+    def parse(self, source):
+        if source == before and slept and not raced:          # 読んだ後・書く前に、画面が保存する
+            raced.append(1)
+            index.write_bytes(saved)
+            os.utime(index, (clock[0] - 0.2,) * 2)
+        return real(self, source)
+
+    O.Workspace.parse = parse
+    rc, out, err = replace(ws, root, 2)
+    O.Workspace.parse = real
+    check(rc == 0 and len(slept) == 2 and 0.9 < slept[0] < 1.2 and 1.2 < slept[1] < 1.5, f"{err} {slept}")
+    only_swapped(saved, index.read_bytes(), sources(saved)[1], f"./assets/qs-{run_id(out)}-p02.png")
+    O.WRITE_LIMIT = 0.2
+    O.SLEEP = lambda sec: os.utime(index, (clock[0],) * 2)
+    os.utime(index, (clock[0],) * 2)
+    after = index.read_bytes()
+    rc, _, err = replace(ws, root, 2)
+    check(rc == 1 and "書き換わり続けて" in err and index.read_bytes() == after, err)
+
+
 # --- 呼び出し元を守る（足すだけで、変えない）---------------------------------------------
 
 OPTIONS = {
@@ -845,6 +1204,14 @@ def t_default_workspace():
     ws.rename(default)
     rc, out, err = call("--deck", "demo", "--script", script(root), "--retries", "0")
     check(rc == 0 and len(list((default / "slides" / "demo" / "assets").glob("qs-*.png"))) == 3, out + err)
+    # 差し替えは、既定の作業場所があっても --workspace を省けない
+    index = default / "slides" / "demo" / "index.tsx"
+    before, drawn = index.read_bytes(), painted(root)
+    rc, _, err = call("--deck", "demo", "--script", script(root), "--page", "1")
+    check(rc == 2 and "--workspace・--deck・--script が要る" in err, f"{rc} {err}")
+    check(index.read_bytes() == before and painted(root) == drawn, "差し替えが既定の場所に働いた")
+    rc, _, err = call("--deck", "demo", "--script", script(root), "--note", "明るく")
+    check(rc == 2 and "--page と一緒に使う" in err, f"{rc} {err}")
 
 
 def t_existing_entries():
@@ -969,7 +1336,8 @@ def t_skill_text():
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     at = text.index("## open-slide")
     part = text[at:text.index("\n## ", at + 5)]
-    for word in ("open-slide --workspace", "--resume", "talk", "alt", "notes", "再読み込み", "Download", "PDF", "Chrome", "Safari", "zip", "並べ替え"):
+    for word in ("open-slide --workspace", "--resume", "talk", "alt", "notes", "再読み込み", "Download", "PDF", "Chrome", "Safari", "zip", "並べ替え", "--page", "--script-page", "--note", "--remake",
+                 "ロゴを置ける角に1色の地が無い", "左下の角は 1 色で空ける"):
         check(word in part, f"SKILL.md の節に {word} が無い")
     entry = (SKILL.parent / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
     check("open-slide に出す" in entry and "image_slide.py open-slide" in entry, "入口の SKILL.md に無い")
@@ -1089,6 +1457,21 @@ def t_e2e():
     built = list((ws / "dist" / "assets").glob("qs-*.png"))
     check(len(built) >= 3, f"build に絵が入っていない: {len(built)}")     # 同じ中身の絵は、build が 1 つにまとめる
     print(f"新しいデッキを作り、build が通った（中身の違う絵 {len(built)} 枚）")
+    new_index = ws / "slides" / "brand-new" / "index.tsx"
+    with dev_server(ws, home) as base:
+        api(base, f"/__slides/brand-new/reorder", {"order": [2, 0, 1]})
+    for more in ((), ("--note", "明るく")):
+        before = new_index.read_bytes()
+        os.environ["SHADE"] = str(120 + 60 * len(more))
+        time.sleep(2)
+        rc, out, err = add(ws, root, "--page", "1", "--script-page", "3", *more, deck="brand-new")
+        check(rc == 0, err)
+        new = f"./assets/qs-{run_id(out)}-p03.png"
+        old = [s for s in sources(before) if s not in sources(new_index.read_bytes())]
+        check(len(old) == 1, f"差し替わった指定が 1 つでない: {old}")
+        only_swapped(before, new_index.read_bytes(), old[0], new)
+    sh(["node", "node_modules/@open-slide/core/bin.js", "build"], ws)
+    print("画面で並べ替えたデッキの 1 ページを 2 回差し替え、build が通った")
 
 
 if __name__ == "__main__":

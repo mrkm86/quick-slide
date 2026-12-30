@@ -129,6 +129,14 @@ run "描けないページがあり、書き込みも失敗したら、両方を
 run "呼び出し元を守る: auth/check/deck/revise/convert・slide.py・TYPES" existing_entries test_open_slide.py
 run "--workspace を省くと既定の作業場所に足す・無ければ rc=4" default_workspace test_open_slide.py
 run "SKILL.md の open-slide の節と、入口の 2 行" skill_text test_open_slide.py
+run "差し替え: 画像の指定 1 か所だけが変わる（BOM・CRLF・末尾の改行・絵文字・二重引用符・手直し）・前の絵は残る" replace_changes_only_the_picture test_open_slide.py
+run "差し替え: --note は今の絵の原画を土台に・2 回続けられる・--remake・土台が無ければ断る" replace_note test_open_slide.py
+run "差し替え: 台本のページを別に指定でき、描く前に言って食い違いを警告する" replace_other_script_page test_open_slide.py
+run "差し替え: ロゴを置ける角が無ければ、そう言う" replace_logo_without_a_plain_corner test_open_slide.py
+run "差し替え: 引数の誤り・対応外の形・無いページは、描く前に rc=2" replace_refuses_before_drawing test_open_slide.py
+run "差し替え: 並べ替えても同じ部品を直す・対象が変わったら書かない" replace_follows_the_component test_open_slide.py
+run "差し替え: hand・描けない・置き換えの失敗・書いた直後の停止から、続きを流す" replace_resume test_open_slide.py
+run "差し替え: 直前の保存を待ち、読んでから書くまでの保存を消さない" replace_waits_and_rereads test_open_slide.py
 run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
 run "作業場所を作って開き、足して、止める（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e_workspace test_open_slide.py
 

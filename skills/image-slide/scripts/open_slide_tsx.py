@@ -1,17 +1,21 @@
-"""open-slide のデッキ（index.tsx）に、絵のページを足す。挿入だけで書き換える（docs/adr/0057）。
+"""open-slide のデッキ（index.tsx）の書き換え。足すのは挿入だけ（docs/adr/0057）、差し替えは画像の指定 1 か所だけ（docs/adr/0061）。
 
 解析は open_slide_parse.mjs（作業場所の @babel/parser）が位置と種類を JSON で返し、受け入れるかはここで決める。
-決めるのは「配列の閉じる括弧の前に足す」「import と部品を足す」だけで、元のバイトは 1 つも変えない。
-足した分を取り除くと元に戻ることを、書く前に確かめる。
+足すときは「配列の閉じる括弧の前に足す」「import と部品を足す」だけで、元のバイトは 1 つも変えない。
+差し替えるときは、そのページの画像の import の、引用符の中だけを置き換える。
+どちらも、書き換えた分を戻すと元のバイトに戻ることを、書く前に確かめる。
 """
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 from pathlib import Path
 
 PARSER = Path(__file__).resolve().parent / "open_slide_parse.mjs"
+ASSET = re.compile(r"\./assets/[^/\\?#]+\.png")
+STYLE = {"width": "100%", "height": "100%", "objectFit": "contain"}      # component() が書く形
 BOM = b"\xef\xbb\xbf"
 WRAPPERS = ("TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression")
 
@@ -288,3 +292,81 @@ def new_deck(title: str, created: str, theme: str | None, pages: list[dict]) -> 
              "export const meta: SlideMeta = {", *meta, "};", "",
              "export default [", *(f"  {n}," for n in names), "] satisfies Page[];", ""]
     return "\n".join(lines).encode("utf-8")
+
+
+# --- 1 ページの差し替え ------------------------------------------------------------------
+
+def read_target(ast: dict, source: bytes, *, number: int | None = None, component: str | None = None) -> dict:
+    """差し替えるページ。番号（1 から）か部品の名前で引き、この口が書く形の画像のページでなければ Refused。
+
+    返すのは {number, component, local（画像の import の名前）, source（その import の文字）, name（assets/ の中の名前）,
+    start, end（import の文字の、引用符を含むバイト位置）, alt}。"""
+    pages = [e["name"] for e in read_deck(ast)["pages"]["elements"]]
+    if number is not None:
+        if not 1 <= number <= len(pages):
+            raise Refused(f"{number} ページ目は無い（デッキは {len(pages)} ページ）")
+        component = pages[number - 1]
+    at = [i for i, name in enumerate(pages, 1) if name == component]
+    if len(at) != 1:
+        raise Refused(f"部品 {component} のページが、デッキの配列に 1 つに決まらない（{len(at)} か所）")
+    where = f"{at[0]} ページ目（{component}）"
+    info = ast["page_info"]
+    other = Refused(f"{where}は、この口が作る形の画像のページではない")
+
+    found = [f for f in info["functions"] if f["name"] == component]
+    jsx = found[0]["returns"] if len(found) == 1 and found[0]["plain"] else None
+    if not jsx or jsx["tag"] != "img" or jsx["children"] or jsx["typed"]:
+        raise other
+    attributes = {x["name"]: x["value"] for x in jsx["attributes"]}
+    if len(jsx["attributes"]) != 3 or set(attributes) != {"src", "alt", "style"} or not all(attributes.values()):
+        raise other
+    src, alt, style = attributes["src"], attributes["alt"], attributes["style"]
+    props = style.get("properties") if style["type"] == "object" else None
+    if (src["type"] != "Identifier" or alt["type"] != "string" or not props or len(props) != len(STYLE)
+            or not all(props) or {k: v.get("value") for k, v in props} != STYLE):
+        raise other
+
+    local = src["name"]
+    imports = [m for m in info["imports"] if any(x["local"] == local for x in m["specifiers"])]
+    if len(imports) != 1:
+        raise other
+    found = imports[0]
+    if found["typeOnly"] or found["attributes"] or [x["type"] for x in found["specifiers"]] != ["ImportDefaultSpecifier"]:
+        raise other
+    start, end = found["literal"]["start"], found["literal"]["end"]
+    raw = source[start:end]
+    if raw[:1] not in (b"'", b'"') or raw[1:-1] != found["source"].encode("utf-8") or not ASSET.fullmatch(found["source"]):
+        raise Refused(f"{where}の画像の import が ./assets/ の直下の PNG ではない")
+    if info["counts"].get(local) != 2 or info["counts"].get(component) != 2:
+        raise Refused(f"{where}の部品か画像の import が、ほかの所からも使われている")
+    path = posixpath.normpath(found["source"])
+    if sum(posixpath.normpath(m["source"].split("?")[0]) == path for m in info["imports"]) != 1:
+        raise Refused(f"{where}の画像を、別の import も指している")
+    return {"number": at[0], "component": component, "local": local, "source": found["source"],
+            "name": found["source"].rsplit("/", 1)[1], "start": start, "end": end, "alt": alt["value"]}
+
+
+def replace_image(source: bytes, target: dict, new_source: str) -> bytes:
+    """画像の import の、引用符の中だけを置き換えた bytes。戻すと元のバイトに戻ることを確かめる。"""
+    head, tail = target["start"] + 1, target["end"] - 1
+    old, put_in = target["source"].encode("utf-8"), new_source.encode("utf-8")
+    new = source[:head] + put_in + source[tail:]
+    if new[:head] + old + new[head + len(put_in):] != source:
+        raise Refused("差し替えを戻しても元に戻らない（内部の誤り）")
+    return new
+
+
+def _without_places(node):
+    if isinstance(node, dict):
+        return {k: _without_places(v) for k, v in node.items() if k not in ("start", "end", "close")}
+    return [_without_places(x) for x in node] if isinstance(node, list) else node
+
+
+def check_replaced(before: dict, after: dict, target: dict, new_source: str) -> None:
+    """読み直して、位置のほかに変わったのが、対象の import の文字だけかを見る。"""
+    want = _without_places(before)
+    for m in (*want["statements"], *want["page_info"]["imports"]):
+        if m.get("source") == target["source"]:
+            m["source"] = new_source
+    if _without_places(after) != want:
+        raise Refused("差し替えた後の形が合わない（内部の誤り）")
