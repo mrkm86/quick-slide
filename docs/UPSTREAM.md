@@ -124,16 +124,17 @@ git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パ�
 
 ## 実際に通した記録（2026-12-30）
 
-使い捨ての複製（`git clone --no-local`）で通し、取り込みはコミットしていない（複製ごと捨てた）。
+新しい使い捨ての複製（`git clone --no-local`）を merge commit で main に入れた形にし、このファイルの `bash` の
+ブロックを抜き出して、上から順にそのまま流した。取り込みは複製ごと捨てた。
 
-- 2.6.0 より新しいタグは無かったので、上流の main（`9259ebe624c7b0e8fa4b4468e4043ad661456925`、
-  `packages/core` は 13 コミット先、版の表記は 2.6.0 のまま）を取り込んだ。
-  切り出しは `5adbbc78b380018c05eb6e2f86b802f272cf5075`
-- このブランチを merge commit で main に入れた形にしてから `git subtree merge` した。前の取り込みを起点に認識し
-  （`changes from 89040a8..5adbbc7`）、**衝突は無かった**（こちらは上流の中身を直していないため）
-- 取り込んだ直後の `check` は「入力が記録と違う」で落ち、`update` のあとは通った。道具の版は変えずに作れた。
-  dist はファイルの名前（内容のハッシュ入り）が入れ替わる
-- `public_check.py`（tree・pre-push）は当たりなし
-- `git remote set-url --push upstream DISABLED` のあと、push は失敗した
-- 別の使い捨ての複製で `gh repo set-default` と `--view` を流し、既定が `mrkm86/quick-slide` になった
-- この更新版では `open-slide dev` の起動は確かめていない
+- 書き換えたのは 2 か所。2.6.0 より新しいタグが無かったので `ref='origin/main'`
+  （`9259ebe624c7b0e8fa4b4468e4043ad661456925`。`packages/core` は 13 コミット先、版の表記は 2.6.0 のまま）。
+  `gh` は役の名義を指定する呼び方に置き換えた。流す前に、複製の `origin` を GitHub の URL にした
+- push 先は `DISABLED`。切り出しは `5adbbc78b380018c05eb6e2f86b802f272cf5075` で、前の切り出しの先にあった
+- `git subtree merge` に**衝突は無かった**（こちらは上流の中身を直していないため）。上流の根の `LICENSE` に差は無い
+- 切り出した物との差の確認は「上流と一致」。第三者の表示の見直しでは、`src/` に増えたファイルは上流が書いた部品と
+  試験で、由来の表示は増えていなかった（出るのは `provider-logo.tsx` の 1 行だけ）
+- `update` と `check` は成功し、E2E は 8 件すべて通った（`dist` はファイル名が入れ替わる）。道具の版は変えずに作れた
+- 追跡しているパスの最長は 64 文字。`public_check.py`（tree・pre-push）は当たりなし
+- 流していないもの: 「4. ぶつかったとき」（衝突が無かった）、`AGENTS.md` の全部の試験と `core/audit`、
+  更新した版での画面の見た目の確認
