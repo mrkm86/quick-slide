@@ -38,35 +38,28 @@ gh repo set-default mrkm86/quick-slide  # PR・Issue の既定の宛先をこの
 work=$(mktemp -d)
 git clone https://github.com/open-slide/open-slide "$work/upstream"
 git -C "$work/upstream" tag -l '@open-slide/core@*' --sort=-v:refname | head -5
-ref='@open-slide/core@X.Y.Z'            # 取り込むタグ
-git -C "$work/upstream" rev-parse "$ref^{commit}"
+ref='@open-slide/core@X.Y.Z'            # 取り込むタグ（この行だけ書き換える）
+upstream_commit=$(git -C "$work/upstream" rev-parse "$ref^{commit}")
 git -C "$work/upstream" subtree split --prefix=packages/core -b core-split "$ref"
 split=$(git -C "$work/upstream" rev-parse core-split)
+git -C "$work/upstream" merge-base --is-ancestor 89040a88d66e035e8a0ed553efddfbb613409615 core-split && echo "前の切り出しの先にある"
 ```
 
-同じ分割をやり直すと同じ SHA になる（2.6.0 なら `89040a88…`）。前の切り出しが、新しい切り出しの祖先になる
-（`git -C "$work/upstream" merge-base --is-ancestor 89040a88d66e035e8a0ed553efddfbb613409615 core-split`）。
+同じ分割をやり直すと同じ SHA になる（2.6.0 なら `89040a88…`）。前の切り出しは、新しい切り出しの祖先になる。
 
 ### 3. 取り込む
 
 ```bash
 git fetch --no-tags "$work/upstream" core-split
 git subtree merge --prefix=open-slide --squash "$split" \
-  -m "open-slide の core を更新する: $ref（コミット <上流のコミット>）"
+  -m "open-slide の core を更新する: $ref（コミット $upstream_commit）"
 git show -s --format=%B HEAD^2          # git-subtree-split が $split であること
-```
-
-`-m` はマージのコミットにだけ付く。squash のコミットの本文（`git-subtree-split` の行）は直さない。
-
-上流の根の `LICENSE` は切り出しに含まれないので、変わっていないかを見て、変わっていれば写し直す
-（`THIRD-PARTY-NOTICES.md` の版と著作権表示も直す）。
-
-```bash
 git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ```
 
-第三者由来の部品（`open-slide/src` の shadcn/ui・svgl。`THIRD-PARTY-NOTICES.md`）が増えていないかも見て、
-増えていれば表示を足す。
+`-m` はマージのコミットにだけ付く。squash のコミットの本文（`git-subtree-split` の行）は直さない。
+最後の行は、上流の根の `LICENSE`（切り出しに含まれない）が変わっていないかを見る。差が出たら写し直し、
+`THIRD-PARTY-NOTICES.md` の版と著作権表示も直す。
 
 ### 4. ぶつかったとき
 
@@ -74,44 +67,60 @@ git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ファイルを直して `git add` し、`git commit` する。こちらの直しの意図を残し、上流の新しい形に合わせる。
 `dist/` の衝突は直さない。どちらかを選んで進め、次の作り直しで置き換える。やめるときは `git merge --abort`。
 
-### 5. dist を作り直す
+### 5. 切り出した物との差を確かめる（dist を作り直す前に）
 
 ```bash
-python3 tools/open_slide_dist.py update   # 作り直して、dist と控え（tools/open_slide_dist.json）を書き換える
-QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist
+git diff --exit-code --name-status "$split^{tree}" HEAD:open-slide -- . \
+  ':(exclude)LICENSE' ':(exclude)LICENSE.third-party.md' ':(exclude)dist' && echo "上流と一致"
 ```
 
-上流の `pnpm-lock.yaml` で `tsdown`・`rolldown`・`typescript` の版が変わっていたら、先に
-`tools/open_slide_dist.py` の `TOOLS` を合わせる。作り直した `dist` と控えは、まとめてコミットする。
-
-### 6. 切り出した物との差を確かめる
-
-このリポで足したのは `LICENSE` と `dist/` だけ（中身を直していないあいだ）。次の出力が `A LICENSE` と
-`A dist/…` だけなら、上流と一致している。
-
-```bash
-git diff-tree -r --name-status "$split^{tree}" HEAD:open-slide
-```
+このリポで足した `LICENSE`・`LICENSE.third-party.md`・`dist/` を除いて、差が無いことを見る（中身を直していないあいだ）。
+`HEAD:open-slide` はコミットした中身なので、この時点の `dist/` は前の版のもの（作り直してもコミットするまで変わらない）。
 
 2.6.0 の切り出した木は `89a5e1aef2304059f08a1c9e02296b5e4b0fc73d`。取り込んだ直後は
 `git rev-parse HEAD:open-slide` がこの値になる。この木は squash コミットの木なので、どの clone にもあり、
-上流を取り直さずに `git diff-tree -r --name-status 89a5e1aef2304059f08a1c9e02296b5e4b0fc73d HEAD:open-slide` で確かめられる。
+上流を取り直さずに `git diff-tree -r --name-status 89a5e1aef2304059f08a1c9e02296b5e4b0fc73d HEAD:open-slide` で確かめられる
+（出るのは、足したファイルの `A` だけ）。
 
 上流の履歴が入っていないことは、取り込みのマージの 2 番目の親（squash コミット）で見る。
-親が無い 1 コミット（更新のあとは、取り込みの回数と同じ数）になる。
+squash コミットだけが並ぶ（取り込みの回数と同じ数）。
 
 ```bash
-git log --oneline <取り込みのマージのコミット>^2
+git log --oneline HEAD^2
 ```
 
-### 7. 全体を確かめる
-
-`AGENTS.md` の「テスト」と `python3 core/audit/audit.py`。push の前の `public_check` が上流の行に当たったら、
-例外を足す前に人に確かめる。追跡しているパスの長さは次で見る（200 文字以内）。
+### 6. 第三者の表示を見直す
 
 ```bash
-git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1
+git diff --name-status --diff-filter=A HEAD^1 HEAD -- open-slide/src
+git grep -niE "adapted (from|by)|copied from|based on|ported from|marks from|copyright" -- open-slide/src open-slide/skills open-slide/e2e
 ```
+
+増えた部品・素材に第三者由来のものがあれば、`open-slide/LICENSE.third-party.md` に表示を足し、
+`THIRD-PARTY-NOTICES.md` の置き場所も直す。
+
+### 7. dist を作り直す
+
+```bash
+python3 tools/open_slide_dist.py update   # 作り直して、dist と控え（tools/open_slide_dist.json）を書き換える
+git add -A open-slide tools/open_slide_dist.json
+python3 tools/open_slide_dist.py check
+QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist
+```
+
+`git add -A` は E2E の前にする。`dist` はファイル名が入れ替わり、試験は追跡している一覧（インデックス）と比べる。
+上流の `pnpm-lock.yaml` で `tsdown`・`rolldown`・`typescript` の版が変わっていたら、先に
+`tools/open_slide_dist.py` の `TOOLS` を合わせる（直した道具と通知も一緒にコミットする）。
+
+### 8. コミットして、全体を確かめる
+
+```bash
+git commit -m "open-slide の dist を $ref で作り直す"
+git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パスの長さ（200 文字以内）
+```
+
+`AGENTS.md` の「テスト」と `python3 core/audit/audit.py` も通す。push の前の `public_check` が上流の行に当たったら、
+例外を足す前に人に確かめる。
 
 ## 実際に通した記録（2026-12-30）
 

@@ -15,7 +15,7 @@ open-slide（MIT）の画面を、Quick Slide の画面として配る。名前�
   ルートの `LICENSE` の対象から `open-slide/` を除き、`THIRD-PARTY-NOTICES.md` に出どころを書く
 - 配布ファイルは **(A)**: `open-slide/dist` を生成物としてリポに入れ（約 0.5 MB）、導入のときに
   `npm pack --ignore-scripts` で tarball を作る
-- この Issue では上流の中身を 1 バイトも変えない。`open-slide/` に足したのは `LICENSE` と `dist/` だけ
+- この Issue では上流の中身を 1 バイトも変えない。`open-slide/` に足したのは `LICENSE`・`LICENSE.third-party.md`・`dist/` だけ
 
 ## 却下した案
 
@@ -40,8 +40,9 @@ open-slide（MIT）の画面を、Quick Slide の画面として配る。名前�
 
 **`dist` に npm の依存は混ざっていない。** `#region` の印はすべて上流の `src/` を指す。
 
-**`src` には第三者由来の部品がある。** 表示は `THIRD-PARTY-NOTICES.md` に置き、`open-slide/` の中には足さない
-（`open-slide/src/app` は `dist` と違い、そのまま配布ファイルに入る）。
+**`src` には第三者由来の部品がある。** `open-slide/src/app` はそのまま npm の tarball に入るので、著作権表示と
+MIT の全文は `open-slide/LICENSE.third-party.md` に置く（`package.json` の `files` を変えなくても、npm が tarball に
+入れる）。ルートの `THIRD-PARTY-NOTICES.md` は出どころと置き場所を書き、全文はそのファイルを指す。
 
 - shadcn/ui（MIT）: `components.json`（`style` は `new-york`、`registries` の指定は無し）と、`components/ui/` の
   部品を原典（コミット `00d00f6a`）の同じ名前の部品と比べた。`data-slot` の構成とクラスの並びが共通で、

@@ -26,32 +26,7 @@
 | 置き場所 | `open-slide/src/app/components/ui/`（部品）と `components/command/command.tsx`、それらが使う `open-slide/src/app/lib/utils.ts` の `cn`、`open-slide/src/app/styles.css` の `data-*` の variant と角丸の段階（上流が手を入れたもの） |
 | 出どころ | <https://github.com/shadcn-ui/ui> |
 | ライセンス | MIT |
-
-原典の `LICENSE.md` の全文:
-
-```text
-MIT License
-
-Copyright (c) 2023 shadcn
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+| ライセンスの全文 | [`open-slide/LICENSE.third-party.md`](open-slide/LICENSE.third-party.md)（npm の tarball にも入る） |
 
 ## svgl
 
@@ -60,31 +35,6 @@ SOFTWARE.
 | 置き場所 | `open-slide/src/app/components/agent/provider-logo.tsx` の 2 つのロゴ（`claude-ai-icon`・`openai`） |
 | 出どころ | <https://github.com/pheralb/svgl>（<https://svgl.app>） |
 | ライセンス | MIT |
+| ライセンスの全文 | [`open-slide/LICENSE.third-party.md`](open-slide/LICENSE.third-party.md)（npm の tarball にも入る） |
 
 ロゴは各社の商標です。svgl の MIT ライセンスは、商標を使う権利を与えるものではありません。
-
-原典の `LICENSE` の全文:
-
-```text
-MIT License
-
-Copyright (c) 2022 Pablo Hdez
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```

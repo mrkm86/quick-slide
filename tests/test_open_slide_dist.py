@@ -30,6 +30,11 @@ sys.modules[spec.name] = od
 spec.loader.exec_module(od)  # type: ignore[union-attr]
 
 
+# 第三者の表示（open-slide/LICENSE.third-party.md）に無くてはならない行
+NOTICE_LINES = ("Copyright (c) 2023 shadcn", "Copyright (c) 2022 Pablo Hdez")
+PERMISSION = "The above copyright notice and this permission notice shall be included in all"
+
+
 class FastTests(unittest.TestCase):
     def copy(self) -> tuple[Path, Path]:
         tmp = temp_dir(self)
@@ -37,6 +42,12 @@ class FastTests(unittest.TestCase):
         shutil.copytree(od.PACKAGE, package, ignore=shutil.ignore_patterns("node_modules"))
         shutil.copy(od.RECORD, record)
         return package, record
+
+    def test_third_party_notices_travel_with_the_package(self) -> None:
+        text = (od.PACKAGE / "LICENSE.third-party.md").read_text(encoding="utf-8")
+        for line in NOTICE_LINES:
+            self.assertIn(line, text.splitlines())
+        self.assertEqual(text.count(PERMISSION), len(NOTICE_LINES))
 
     def test_dist_matches_the_record(self) -> None:
         self.assertEqual(od.check(), [])
@@ -119,7 +130,12 @@ class RealTests(unittest.TestCase):
         [tarball] = packed.glob("*.tgz")
         with tarfile.open(tarball) as tar:
             names = tar.getnames()
-            self.assertEqual(tar.extractfile("package/LICENSE").read(), (od.PACKAGE / "LICENSE").read_bytes())
+            for name in ("LICENSE", "LICENSE.third-party.md"):
+                self.assertEqual(tar.extractfile(f"package/{name}").read(), (od.PACKAGE / name).read_bytes(), name)
+            notices = tar.extractfile("package/LICENSE.third-party.md").read().decode("utf-8")
+        for line in NOTICE_LINES:
+            self.assertIn(line, notices.splitlines())
+        self.assertEqual(notices.count(PERMISSION), len(NOTICE_LINES))
         self.assertEqual(sorted(n.removeprefix("package/dist/") for n in names if n.startswith("package/dist/")),
                          sorted(od.hashes(od.PACKAGE / "dist")))
         # 3. 空の作業場所に入れて、画面が開く
