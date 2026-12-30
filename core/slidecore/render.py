@@ -10,15 +10,19 @@ from __future__ import annotations
 import base64
 import io
 import json
+import queue
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from . import browser as B
 from . import deckio as D
 from . import modes as M
+from . import oscompat as OS
 from . import fonts as F
 from . import palette as P
 from . import places as PL
@@ -115,17 +119,52 @@ def lacking() -> str:
 
 def _node(cmd: list[str], env: dict) -> tuple[int, str, str]:
     """engine.mjs を起こし、終わるまで進みの行（`@ページ 何番目 全部 番号` など）を文にして出す。(rc, 進み以外の stdout, stderr)。"""
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    # 時間切れ・中断では、node の組に SIGTERM を送って待つ（node が Chrome を閉じる。いきなり SIGKILL すると残る・docs/adr/0068）
+    p = OS.popen_group(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
     late, errs, said = threading.Event(), [], []
+    stopping, stopped, gave_up = threading.Lock(), threading.Event(), threading.Event()
+    state, why = OS.STOPPED, ""      # 最後の停止の結果
+
+    def stop():
+        # node が先に終わっても、組に孫が残りうるので、終了コードは見ない。空の組には合図を送らない
+        nonlocal state, why
+        with stopping:                      # タイマーと後片付けが重なっても、止め終わるのは 1 回
+            if not stopped.is_set():
+                state, why = OS.stop_own(p)
+                if state != OS.FAILED:
+                    stopped.set()           # 失敗したら、後片付けがもう一度止める
 
     def end():
         late.set()
-        p.kill()
+        try:
+            stop()
+        finally:
+            # 停止の結果に関係なく、残りを読む少しの間のあと打ち切る（孫が出力の口を握ると、読み取りが終わらない）
+            reader.join(1)
+            gave_up.set()
+
+    lines: queue.Queue = queue.Queue()
+
+    def read():
+        try:
+            for line in p.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
     clock = threading.Timer(TIMEOUT, end)
+    reader = threading.Thread(target=read, daemon=True)
     drain = threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True)
-    clock.start(), drain.start()
+    done = False
     try:
-        for line in p.stdout:
+        clock.start(), reader.start(), drain.start()
+        while not gave_up.is_set():
+            try:
+                line = lines.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
             w = line.split()
             if w[:1] == ["@page"]:
                 PR.say(PR.pages(int(w[1]), int(w[2]), int(w[3]), "確かめている"))
@@ -133,14 +172,26 @@ def _node(cmd: list[str], env: dict) -> tuple[int, str, str]:
                 PR.say("PDF を書き出している")
             else:
                 said.append(line)
-        p.wait()
-        drain.join(5)
+        while not gave_up.is_set() and p.poll() is None:
+            time.sleep(0.05)
+        if not gave_up.is_set():
+            drain.join(5)
+        done = True
     finally:
-        clock.cancel()
-        if p.poll() is None:
-            p.kill()
+        with OS.hold_signals():             # 停止の途中の Ctrl+C・SIGTERM は、止め終わってから受ける
+            try:
+                clock.cancel()
+                if clock.ident is not None:
+                    clock.join()            # 動きだした停止を待ってから、下の後始末をする
+            finally:
+                stop()
+                # 正常に終わった子の「確認できない」は成功。時間切れ・例外・中断では知らせる
+                if state == OS.FAILED or (state == OS.UNVERIFIED and (late.is_set() or not done)):
+                    print(f"NG: {why}", file=sys.stderr, flush=True)
     if late.is_set():
         raise RenderError(f"Chrome の処理が {TIMEOUT} 秒で終わらない")
+    if state == OS.FAILED:
+        raise RenderError(why)
     return p.returncode, "".join(said), "".join(errs)
 
 

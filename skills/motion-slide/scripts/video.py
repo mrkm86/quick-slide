@@ -27,6 +27,7 @@ from slidecore import browser as B
 from slidecore import cli
 from slidecore import deckio as D
 from slidecore import modes as M
+from slidecore import oscompat as OS
 from slidecore import places as PL
 from slidecore import render as R
 
@@ -85,12 +86,15 @@ def main(argv: list[str], locked: bool = False) -> int:
         return 2
     # build の出力を撮るときは、同じ順番待ちに並ぶ（撮っている間に、描き直しが deck.html を書き換えない・同じ mp4 を 2 つで書かない）
     mine = not locked and not a.times and (src.parent / "deck-info.json").is_file()
+    restore = OS.exit_on_stop()      # 止められても、録画の node の組を止めて終わる（build の中では、cli が差してある）
     try:
         with cli.alone(src.parent) if mine else contextlib.nullcontext():
             return _record(a, m, src, out)
-    except R.RenderError as e:
+    except (R.RenderError, OS.StopFailed) as e:
         err(f"NG: {e}")
         return 1
+    finally:
+        restore()
 
 
 def _record(a, m, src: Path, out: Path) -> int:
@@ -100,7 +104,7 @@ def _record(a, m, src: Path, out: Path) -> int:
         job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
                "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
         (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
-        r = subprocess.run([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
+        r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
         if r.returncode or not (t / "result.json").is_file():
             err("NG: 動画にできなかった")
             return 1

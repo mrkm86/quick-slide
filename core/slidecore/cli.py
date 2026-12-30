@@ -25,7 +25,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import sys
 import tempfile
 import time
@@ -632,5 +631,8 @@ def run(skill: str, argv=None) -> int:
     HOME_MODE = {"image-slide": "image", "motion-slide": "motion"}.get(skill, "html")
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
-    signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))     # 止められたら、後始末（描いている子を止める・錠を外す）を通って終わる
-    return main(argv)
+    restore = OS.exit_on_stop(always=("SIGTERM",))     # 止められたら、後始末（描いている子を止める・錠を外す）を通って終わる
+    try:
+        return main(argv)
+    finally:
+        restore()

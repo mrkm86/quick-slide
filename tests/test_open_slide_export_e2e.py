@@ -98,8 +98,9 @@ class OpenSlideExportEndToEndTests(unittest.TestCase):
         self.ws = self.tmp / "ws"
 
     def run_cmd(self, cmd: list, *, cwd: Path | None = None, timeout: float = 900, env: dict | None = None) -> str:
-        r = subprocess.run([str(c) for c in cmd], cwd=str(cwd or self.tmp), env=env or self.env, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+        # 時間切れでは、node が Chrome を閉じる暇を作ってから止める（docs/adr/0068）
+        r = oscompat.run_group([str(c) for c in cmd], cwd=str(cwd or self.tmp), env=env or self.env, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, encoding="utf-8", timeout=timeout)
         self.assertEqual(r.returncode, 0, f"{cmd}\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
         return r.stdout
 
