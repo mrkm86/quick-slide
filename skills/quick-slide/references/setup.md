@@ -40,7 +40,7 @@ python3 "${SKILL_DIR}/scripts/quick_slide_setup.py" --doctor
 
 ## open-slide の画面
 
-画面は open-slide 由来の 1 つだけ。今までの形の資料（`deck.json` のフォルダ）は画面に出ないので、直すときは言葉で頼んで組み直す。画面を開くときは次を流す。作業場所が無ければ作り（Quick Slide の置き場の `open-slide/workspace/`。初回だけ数十秒〜数分。通信する）、サーバが起きていなければ起こして、ブラウザで開く。サーバは命令が終わっても動き続ける（常駐の登録はしない）。開けない場では URL が出るので、利用者に伝える。
+画面は open-slide 由来の 1 つだけ。今までの形の資料（`deck.json` のフォルダ）は画面に出ないので、直すときは言葉で頼んで組み直す。画面を開くときは次を流す。作業場所が無ければ作り（Quick Slide の置き場の `open-slide/workspace/`。初回だけ 20〜30 秒ほど（回線しだいでは数分）。通信する）、サーバが起きていなければ起こして、ブラウザで開く。サーバは命令が終わっても動き続ける（常駐の登録はしない）。開けない場では URL が出るので、利用者に伝える。
 
 ```bash
 python3 "${SKILL_DIR}/scripts/slide.py" open-slide               # --port N（既定 4970。使われていれば別の番号）・--no-open

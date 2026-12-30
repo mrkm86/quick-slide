@@ -8,6 +8,7 @@
 `slide.py export-open-slide` を足し、open-slide のデッキを PDF・PPTX 2 形式に書き出す。使い方は `skills/quick-slide/references/export-open-slide.md`。
 
 - **置き場は共通の芯**（`core/slidecore/open_slide_export.py` と `core/web/open_slide_*.mjs`）。どの描き方のページでも、デッキを丸ごと出すだけなので、3 つの描き方に寄せない。共通の `cli.py` の口には足さない（`video`・`screen` と同じく `slide.py` が振り分ける）
+- **`--workspace` は省ける（Issue 174 で追記）。** 省けば、`image_slide.py open-slide`・`open-slide-check` と同じ既定の作業場所（`places.open_slide_workspace()`）。無ければ作らずに、`slide.py open-slide` で作るよう 1 行で案内して終了コード 4。指定したときの動きは変えない
 - **作業場所の写しから出す。** `node_modules/` はドットで始まるもの（`.open-slide`・`.vite` など）を除いて 1 つずつリンクする。scope（`@…`）は実フォルダにして中身を 1 つずつ（Windows はフォルダを junction、ファイルは写し）
 - **作業場所の外を指すリンクは断る**（終了コード 2）。写す 1 つずつの実体を見る。たどると外の中身が出力に入りうる。中を指すリンクは中身を写す
 - **置き場は、写しの側で Vite の `loadConfigFromFile` に読ませて知る。** open-slide の起動と同じ読み方なので、関数の形の設定も扱える。静的な解析はしない。写すのは `package.json`・設定・`slides/`・`themes/`・`assets/`（置き場を設定で変えていればその先）だけで、import の先は追わない

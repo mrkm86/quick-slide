@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${PYTHON:-python3}"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$ROOT/src"
-unset QUICK_SLIDE_HOME QUICK_SLIDE_BROWSER
+unset QUICK_SLIDE_BROWSER
 REFUSE="$ROOT/tests/fakes/refuse.py"
 chmod +x "$REFUSE" "$ROOT"/skills/*/tests/fake_codex.py "$ROOT"/core/tests/fake_codex.py 2>/dev/null
 export SLIDE_CODEX="$REFUSE" HTML_SLIDE_CODEX="$REFUSE" IMAGE_SLIDE_CODEX="$REFUSE"
@@ -29,8 +29,20 @@ trap 'rm -rf "$SCRATCH"' EXIT
 # 試験が tempfile で作る一時フォルダもここへ寄せ、落ちた試験の分も最後にまとめて消す
 mkdir -p "$SCRATCH/tmp"
 export TMPDIR="$SCRATCH/tmp"
+export QUICK_SLIDE_TEST_ROOT="$SCRATCH"
+: > "$SCRATCH/.quick-slide-test-root"   # 試験の側の確かめ（core/tests/isolated.py）が見る目印
+# Chrome と Node の在りかだけは、置き場を使い捨てに替える前に引いておく
+if [ -z "${HTML_SLIDE_CHROME:-}" ] || [ -z "${HTML_SLIDE_NODE_MODULES:-}" ]; then
+  eval "$("$PY" "$ROOT/core/slidecore/browser.py" | "$PY" -c '
+import json, shlex, sys
+r = json.load(sys.stdin)
+for name, key in (("HTML_SLIDE_CHROME", "chrome"), ("HTML_SLIDE_NODE_MODULES", "node_modules")):
+    if r[key]["ok"]: print("export " + name + "=" + shlex.quote(r[key]["path"]))')"
+fi
+export QUICK_SLIDE_HOME="$SCRATCH/home"
 export SLIDE_CACHE="$SCRATCH/slide-cache" IMAGE_SLIDE_CACHE="$SCRATCH/image-slide-cache"
 export CODEX_HOME="$SCRATCH/no-codex-home"
+export SLIDE_CONFIG="" HTML_SLIDE_CONFIG="" IMAGE_SLIDE_CONFIG=""
 
 cd "$ROOT"
 # `python -m unittest` と同じ。ただし試験を回すこのプロセスの表示（-v の試験名・失敗の報告）だけは UTF-8 にする

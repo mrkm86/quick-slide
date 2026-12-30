@@ -27,6 +27,9 @@ def one(case):
 
 
 def main() -> int:
+    sys.dont_write_bytecode = True
+    import isolated
+    isolated.require(run="bash core/tests/run.sh")
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8")
     want = sys.argv[1:]

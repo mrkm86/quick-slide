@@ -17,9 +17,13 @@ trap 'rm -rf "$SCRATCH"' EXIT
 # 試験が tempfile で作る一時フォルダもここへ寄せ、落ちた試験の分も最後にまとめて消す
 mkdir -p "$SCRATCH/tmp" "$SCRATCH/quick-slide-home" "$SCRATCH/image-slide-cache"
 export TMPDIR="$SCRATCH/tmp"
+export QUICK_SLIDE_TEST_ROOT="$SCRATCH"
+: > "$SCRATCH/.quick-slide-test-root"   # 試験の側の確かめ（core/tests/isolated.py）が見る目印
 # 実の置き場（~/.quick-slide・~/Library/Caches/quick-slide）を読まない・書かない
 export QUICK_SLIDE_HOME="$SCRATCH/quick-slide-home"
 export IMAGE_SLIDE_CACHE="$SCRATCH/image-slide-cache"
+export SLIDE_CACHE="$SCRATCH/slide-cache"
+export SLIDE_CONFIG="" HTML_SLIDE_CONFIG="" IMAGE_SLIDE_CONFIG=""
 
 pass=0
 fail=0
@@ -128,6 +132,11 @@ run "描いている間にデッキが対応できない形に変わったら、
 run "描けないページがあり、書き込みも失敗したら、両方を言う" drawing_and_writing_both_fail test_open_slide.py
 run "呼び出し元を守る: auth/check/deck/revise/convert・slide.py・TYPES" existing_entries test_open_slide.py
 run "--workspace を省くと、足すのも差し替えも既定の作業場所・無ければ rc=4" default_workspace test_open_slide.py
+run "描き手を呼ぶ回数の上限を描く前に言う・実際の回数は超えない" calls_are_announced_and_capped test_open_slide.py
+run "書けない作業場所は日本語の 1 行（何が・どこ・次の手）で止まる" unwritable_place_is_said_in_japanese test_open_slide.py
+run "OS の失敗の文は日本語の 1 行（errno ごと・画像・まとめた失敗）" os_errors_in_japanese test_open_slide.py
+run "ハードリンクの失敗の番号ごとの文（置く所に注入）" hard_link_failure_at_the_call test_open_slide.py
+run "解析の node を起こせないときは PATH を案内する" parser_launch_failure test_open_slide.py
 run "SKILL.md の open-slide の節と、入口の 2 行" skill_text test_open_slide.py
 run "差し替え: 画像の指定 1 か所だけが変わる（BOM・CRLF・末尾の改行・絵文字・二重引用符・手直し）・前の絵は残る" replace_changes_only_the_picture test_open_slide.py
 run "差し替え: --note は今の絵の原画を土台に・2 回続けられる・--remake・土台が無ければ断る" replace_note test_open_slide.py

@@ -34,6 +34,7 @@ from pathlib import Path
 from . import clidirs as CLI
 from . import oscompat as OS
 from . import places as PL
+from .oserrors import describe
 
 # --- 取得先と版（変えるときはここだけ）---------------------------------------------------------
 # `@open-slide/core` は公開の npm から取らず、同梱の `open-slide/` を作業場所で `npm pack` して入れる（docs/adr/0066）。
@@ -377,7 +378,7 @@ def _ensure_locked(base: Path | None) -> Path:
     npm, npx = _npm_tools()
     _check_source()
     root = PL.open_slide_root(base)
-    say(f"open-slide を {ws} に導入します（数十秒〜数分かかります）。")
+    say(f"open-slide を {ws} に導入します（初回は 20〜30 秒ほど。回線しだいでは数分かかります）。")
     log = root / "install.log"
     log.write_bytes(b"")
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=root))
@@ -709,8 +710,9 @@ def start_server(base: Path | None, ws: Path, node: str, port: int) -> int:
             try:
                 proc = subprocess.Popen(cmd, cwd=ws, env=_env(), stdin=subprocess.DEVNULL, stdout=out,
                                         stderr=subprocess.STDOUT, close_fds=True, **OS.group_kwargs())
-            except OSError:
+            except OSError as e:
                 _record_file(base).unlink(missing_ok=True)
+                e.launch = True                  # 起こせなかった失敗。文は入口の describe が作る
                 raise
         ready, stopped = False, True
         record.update(pid=proc.pid, pgid=proc.pid, start=None)
@@ -884,5 +886,5 @@ def main(argv: list[str]) -> int:
         print(f"NG: {e}", file=sys.stderr)
         return e.rc
     except OSError as e:
-        print(f"NG: {e}", file=sys.stderr)
+        print(f"NG: {describe(e, '画面の操作に失敗した')}", file=sys.stderr)
         return 1

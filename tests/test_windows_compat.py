@@ -19,6 +19,8 @@ import time
 import unittest
 from pathlib import Path
 
+import helpers  # noqa: F401 — 置き場の確かめ
+
 ROOT = Path(__file__).resolve().parent.parent
 # エンジンのプログラムと試験の置き場（スキル・共通の芯）
 SCRIPT_DIRS = [*sorted((ROOT / "skills").glob("*/scripts")), ROOT / "core" / "slidecore"]

@@ -109,7 +109,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 open-slide の画面に今までの形の資料は出ない。**今までの形（`deck.json`）の資料は画面では直せないので、言葉で直して組み直す。** 見るときは `out/deck.html` を開く。
 
-画面は `slide.py open-slide` で開く（[`setup.md`](references/setup.md) の「open-slide の画面」。止めるのは `--stop`）。初回は、始める前に「数十秒〜数分かかります」と伝える。
+画面は `slide.py open-slide` で開く（[`setup.md`](references/setup.md) の「open-slide の画面」。止めるのは `--stop`）。初回は、始める前に「20〜30 秒ほどかかります（回線しだいでは数分）」と伝える。
 
 開いたら、**開いたこと・URL・見えるもの**を伝える。コマンド名・引数・終了コードなど CLI の言葉は利用者に見せない。
 
@@ -124,6 +124,9 @@ open-slide の画面に今までの形の資料は出ない。**今までの形�
 - `out/deck.html` は 1 枚で開ける（←→ で送る。`?check` で検査を重ねる）。動きのあるページは HTML で見せる。PDF は出し切った形になる
 - 動画は `build <フォルダ> --here --no-fill --format mp4`（`out/deck.mp4`。順に出るページのある資料だけ・`ffmpeg` が要る）
 - 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）。**台本は、PPTX のノートと、`player.notes` を入れた資料の `deck.html` にも入る。** 台本を渡さないなら、PPTX でなく PDF にし、`deck.json` の `player` から `notes` を外して作り直す
+
+**open-slide のデッキを PDF・PPTX にする**ときは `slide.py export-open-slide --deck <id> --out <出力先>`（[`export-open-slide.md`](references/export-open-slide.md)）。
+前提は Chrome（headless shell）。無くて終了コード 4 で止まったら、入れてよいかを聞いてから `quick_slide_setup.py --setup` で入れる。
 
 **「open-slide に出す」と言われたら**、上の `build` ではなく、image-slide の出し先（`image_slide.py open-slide`）を使う。
 デッキを聞き（作業場所は、利用者が自分の場所を挙げたときだけ `--workspace` で渡す。省けば既定の場所）、[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う。

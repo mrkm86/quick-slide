@@ -9,6 +9,11 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.append(str(REPO / "core" / "tests"))
+import isolated  # noqa: E402
+
+isolated.require(run="bash tests/run.sh")
 SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))

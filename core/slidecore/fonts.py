@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import oscompat as OS
 from . import places as PL
+from .oserrors import describe
 
 SKILL = "slide"
 KEEP = 60           # 作ったサブセットを残す数（同じ字なら作り直さない）
@@ -108,7 +109,8 @@ def faces(wanted: list[dict], taste_dir: Path, texts: list[str], cfg: dict) -> t
             data = subset(file, chars, cache)
         except Exception as e:  # noqa: BLE001 - 字体の形はさまざま。埋め込めなくても描ける
             data = None
-            notes.append(f"字体 {what} をサブセットにできなかった（{type(e).__name__}: {str(e)[:80]}）。deck.html には埋め込んでいない")
+            why = describe(e, "処理に失敗した") if isinstance(e, OSError) else f"{type(e).__name__}: {str(e)[:80]}"
+            notes.append(f"字体 {what} をサブセットにできなかった（{why}）。deck.html には埋め込んでいない")
         else:
             if data is None:
                 notes.append(f"fontTools が無いので、字体 {what} を deck.html に埋め込んでいない（`pip install fonttools brotli` で埋め込める。PDF・画像には影響しない）")

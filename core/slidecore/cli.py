@@ -46,6 +46,7 @@ from . import oscompat as OS  # noqa: E402
 from . import render as R  # noqa: E402
 from . import review as V  # noqa: E402
 from . import tastes as T  # noqa: E402
+from .oserrors import describe  # noqa: E402
 
 SKILL = "slide"
 HOME_MODE = "html"          # `new` の雛形の描き方（run が、呼んだスキルに合わせる）
@@ -221,7 +222,8 @@ def draw_hidden(deck: D.Deck, taste: T.Taste) -> None:
             for i, p in enumerate(lack, 1):
                 shutil.copyfile(shots / f"slide-{i:02d}.png", to / f"{p.id}.png")
     except Exception as e:  # noqa: BLE001 - 控えが無くても、出力はできる
-        err(f"隠したページの絵を描けなかった: {type(e).__name__}: {e}")
+        why = describe(e, "処理に失敗した") if isinstance(e, OSError) else f"{type(e).__name__}: {e}"
+        err(f"隠したページの絵を描けなかった: {why}")
 
 
 def make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill_rc: int = 0, review: bool = False, wanted: list[int] | None = None, again=None) -> int:
@@ -288,7 +290,8 @@ def _make(deck: D.Deck, taste: T.Taste, out: Path, fmts, slots: list[dict], fill
                 made[name] = make()
             except Exception as e:  # noqa: BLE001 - 1 つの出力の失敗で、ほかの出力を捨てない
                 failed.append(name)
-                err(f"NG: {name} を作れなかった: {type(e).__name__}: {e}")
+                why = describe(e, "処理に失敗した") if isinstance(e, OSError) else f"{type(e).__name__}: {e}"
+                err(f"NG: {name} を作れなかった: {why}")
     if "mp4" in fmts:                                  # 書き終えた deck.html を撮る（錠はもう持っているので、資料のフォルダは渡さない）
         PR.say("動画を撮っている（動画の長さの 2〜4 倍かかる）")
         if M.video().main([str(out / "deck.html"), "--out", str(out / "deck.mp4"), "--overwrite"], locked=True) == 0:
@@ -515,8 +518,9 @@ def c_where(a) -> int:
     return 0
 
 
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def parser(epilog: str | None = None) -> argparse.ArgumentParser:
+    """epilog は、この parser の外で受ける口の一覧（入口が自分の分を渡す）。"""
+    ap = argparse.ArgumentParser(description=__doc__, epilog=epilog, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def drawing(p):
@@ -607,8 +611,8 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv=None) -> int:
-    a = parser().parse_args(argv)
+def main(argv=None, epilog: str | None = None) -> int:
+    a = parser(epilog).parse_args(argv)
     PR.on = getattr(a, "progress", False)
     try:
         if getattr(a, "here", False):
@@ -625,7 +629,7 @@ def main(argv=None) -> int:
         return e.rc
 
 
-def run(skill: str, argv=None) -> int:
+def run(skill: str, argv=None, epilog: str | None = None) -> int:
     """それぞれのスキルの scripts/*.py から呼ぶ。skill が変えるのは、`new` の雛形の描き方だけ（読むときの既定は、どこから呼んでも html）。"""
     global HOME_MODE
     HOME_MODE = {"image-slide": "image", "motion-slide": "motion"}.get(skill, "html")
@@ -633,6 +637,6 @@ def run(skill: str, argv=None) -> int:
         _out.reconfigure(encoding="utf-8", newline="\n")
     restore = OS.exit_on_stop(always=("SIGTERM",))     # 止められたら、後始末（描いている子を止める・錠を外す）を通って終わる
     try:
-        return main(argv)
+        return main(argv, epilog)
     finally:
         restore()

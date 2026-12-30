@@ -104,7 +104,11 @@ def _record(a, m, src: Path, out: Path) -> int:
         job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
                "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
         (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
-        r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
+        try:
+            r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
+        except OSError as e:
+            e.launch = True                      # 起こせなかった失敗。文は入口の describe が作る
+            raise
         if r.returncode or not (t / "result.json").is_file():
             err("NG: 動画にできなかった")
             return 1
@@ -138,8 +142,12 @@ def _record(a, m, src: Path, out: Path) -> int:
         else:
             chain = ";".join(f"[{i}:a]aresample=44100,{v}[a{i}]" for i, v in enumerate(mix, 1))
             fc = f"{chain};{''.join(f'[a{i}]' for i in range(1, len(mix) + 1))}amix=inputs={len(mix)}:normalize=0:duration=longest,apad,alimiter=limit=0.95[out]"
-            r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
-                                "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")])
+            try:
+                r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
+                                    "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")])
+            except OSError as e:
+                e.launch = True
+                raise
             if r.returncode:
                 err("NG: 音を重ねられなかった")
                 return 1

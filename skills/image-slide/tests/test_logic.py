@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""image-slide のテスト。`python3 test_logic.py <名前>` で1つ走らせる（run.sh が全部回す）。
+"""image-slide のテスト。run.sh が 1 件ずつ起こして全部回す（直接は起こせない。置き場の確かめで止まる）。
 
 本物の Codex は呼ばない。偽物（fake_codex.py）を IMAGE_SLIDE_CODEX で差し、実ホームも偽の CODEX_HOME にする。
 """
@@ -17,6 +17,11 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent
+sys.dont_write_bytecode = True
+sys.path.append(str(HERE.parents[2] / "core" / "tests"))
+import isolated  # noqa: E402
+
+isolated.require(run="bash skills/image-slide/tests/run.sh")
 sys.path.insert(0, str(SKILL / "scripts"))
 sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 ENTRY = SKILL / "scripts" / "image_slide.py"
@@ -925,6 +930,7 @@ def t_retry_on_failure():
     rc, so, se, calls = run(["deck", "--script", str(SAMPLE), "--out", str(root / "out"), "--no-pdf"], root, mode="fail_first")
     ex = _execs(calls)
     check(rc == 0 and len(ex) == 10, f"失敗のあと1回描き直していない: rc={rc} exec={len(ex)} {se}")
+    check("描く 5 枚は、失敗すると 1 枚につき最大 1 回描き直す（描き手の呼び出しは最大 10 回）" in se, se)
     root = tmpdir()
     rc, so, se, calls = run(["deck", "--script", str(SAMPLE), "--out", str(root / "out"), "--retries", "0"], root, mode="none")
     check(rc == 1 and "描けなかった" in se and not (root / "out" / "deck.pptx").exists(), f"rc={rc} {se}")
@@ -1374,6 +1380,7 @@ def t_revise():
     # 微修正（既定）: 2枚目だけ描く。土台（前の絵の写し）を最後に添え、直しの節を足す
     rc, so, se, calls = rv("--page", "2", "--note", "見出しを大きく")
     check(rc == 0, se)
+    check("描く 1 枚は、失敗すると 1 枚につき最大 1 回描き直す（描き手の呼び出しは最大 2 回）" in se, se)
     ex = _execs(calls)
     check([c["page"] for c in ex] == [2], f"2枚目だけを描いていない: {[c['page'] for c in ex]}")
     hist = sorted((rawdir(root, out) / "history").glob("slide-02-*.png"))

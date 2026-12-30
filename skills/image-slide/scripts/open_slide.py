@@ -43,6 +43,7 @@ from slidecore import oscompat as OS
 from slidecore import painter as PT
 from slidecore import places as PL
 from slidecore.open_slide_workspace import Stop
+from slidecore.oserrors import describe, describe_link
 
 SKILL = "image-slide"
 CLI_ENV = ("IMAGE_SLIDE_CODEX",)
@@ -146,7 +147,7 @@ def create(path: Path, data: bytes) -> bool:
         except FileExistsError:
             return False
         except OSError as e:
-            raise Stop(f"この場所はハードリンクを使えないので、安全に置けない: {path}（{e.strerror or e}）", 1)
+            raise Stop(describe_link(e, path), 1)
     return True
 
 
@@ -330,6 +331,14 @@ def order_revision(rep: dict, pl: dict, run_dir: Path) -> None:
     pg["text"] += "\n\n" + P.revision_part(rep["mode"], rep["note"], base_no)
 
 
+def say_calls(host, cfg: dict, drawing: int, retries: int) -> None:
+    """描く前に、描き手を呼ぶ回数の上限を言う。"""
+    if PT.chosen(cfg) == PT.HAND:
+        log(f"描く {drawing} 枚。描き手は hand なので、ここからは呼ばない（呼び出し 0 回）")
+    else:
+        log(host.redraw_note(drawing, retries))
+
+
 def replace_page(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, cfg: dict) -> int:
     run_id, rep = record["id"], record["replace"]
     if rep["done"]:
@@ -349,6 +358,7 @@ def replace_page(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, 
             same_target(ws, target, rep)
             order_revision(rep, pl, run_dir)
             if not drawn(raw_path(run_dir, pg["no"])):
+                say_calls(host, cfg, 1, a.retries)
                 rc = draw(host, pl, run_dir, [pg], cfg, a.parallel, a.retries)
             if not drawn(raw_path(run_dir, pg["no"])):
                 say_failed([pg], run_dir, cfg)
@@ -360,7 +370,8 @@ def replace_page(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, 
         rep["done"] = True
         save_record(run_dir, record)
     except (Stop, T.Refused, OSError) as e:
-        print(f"NG: 差し替えられなかった: {e}", file=sys.stderr)
+        why = describe(e, "書けなかった") if isinstance(e, OSError) else e
+        print(f"NG: 差し替えられなかった: {why}", file=sys.stderr)
         print(again, file=sys.stderr)
         return 4 if rc == 4 else e.rc if isinstance(e, Stop) else 1
     print(f"差し替えた: デッキの {number} ページ目の画像 → {ws.index}（前の絵は assets/ に残る）")
@@ -523,6 +534,9 @@ def main(argv: list[str], host) -> int:
     except ValueError as e:
         print(f"NG: {e}", file=sys.stderr)
         return 2
+    except OSError as e:
+        print(f"NG: {describe(e, '読み書きできなかった')}", file=sys.stderr)
+        return 1
 
 
 def run(a, host) -> int:
@@ -618,6 +632,7 @@ def advance(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, cfg: 
     rc, failed = 0, []
     try:
         todo = [pg for pg in waiting if not drawn(raw_path(run_dir, pg["no"]))]
+        say_calls(host, cfg, len(todo), a.retries)
         if todo:
             rc = draw(host, pl, run_dir, todo, cfg, a.parallel, a.retries)
         ready = [pg for pg in waiting if drawn(raw_path(run_dir, pg["no"]))]
@@ -639,7 +654,8 @@ def advance(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, cfg: 
             report(ws, [pg["no"] for pg in ready if asset_name(run_id, pg["no"]) not in here],
                    [pg["no"] for pg in ready if asset_name(run_id, pg["no"]) in here], record, made)
     except (Stop, T.Refused, OSError) as e:
-        print(f"NG: デッキに足せなかった: {e}", file=sys.stderr)
+        why = describe(e, "書けなかった") if isinstance(e, OSError) else e
+        print(f"NG: デッキに足せなかった: {why}", file=sys.stderr)
         say_failed(failed, run_dir, cfg)
         print(again, file=sys.stderr)
         return 4 if rc == 4 else e.rc if isinstance(e, Stop) else 1

@@ -12,6 +12,29 @@
 - 取り込みを含むブランチは **rebase しない**。PR は **merge commit** で入れる（squash・rebase のマージはしない。
   次の取り込みの起点が失われる）
 
+## このリポで当てた直し
+
+`open-slide/` の中で上流と違うのは、次のファイルと、足した `LICENSE`・`LICENSE.third-party.md`・作り直した `dist/`。
+理由の元は [`adr/0066-quick-slide-open-slide-brand.md`](adr/0066-quick-slide-open-slide-brand.md)。直しを足す・外すときは、
+この表・ADR 0066・`tests/test_open_slide_dist.py` の `CHANGED` をそろえる。
+
+| ファイル（`open-slide/` から） | 何を | なぜ |
+|---|---|---|
+| `src/app/index.html` | 初期のタブの題を Quick Slide にする | 画面を Quick Slide の名前で配る |
+| `src/app/lib/use-document-title.ts` | 開いたあとのタブの題を Quick Slide にする | 同上 |
+| `src/app/favicon.svg` | タブのアイコンを差し替える | Quick Slide の印にする |
+| `src/app/favicon.ico` | タブのアイコン（ICO）を差し替える | 同上 |
+| `src/app/assets/open-slide.svg` | 画面のロゴを差し替える（ファイル名は変えない） | 同上 |
+| `src/locale/en.ts` | 画面に出る名前を替え、エージェント無効の文から設定ファイル名を外す | 画面に上流の名前を出さない |
+| `src/locale/ja.ts` | 同上 | 同上 |
+| `src/locale/es.ts` | 同上 | 同上 |
+| `src/locale/zh-cn.ts` | 同上 | 同上 |
+| `src/locale/zh-tw.ts` | 同上 | 同上 |
+| `src/app/components/sidebar/sidebar-footer.tsx` | 更新のカード・「新機能」の入口・更新の確認を外し、由来の 1 行を足す | 版の更新は Quick Slide の更新だけで行う。由来は示す |
+| `src/app/components/command/command-menu.tsx` | 更新と「新機能」のコマンドを外す | 画面から `open-slide` を更新させない |
+| `src/app/app.tsx` | 「新機能」の画面を外す | 同上 |
+| `src/vite/api-plugin.ts` | 更新の API を登録しない | 同上 |
+
 ## 手順
 
 作業は main から切ったブランチ（または `git worktree`）で、変更が無い状態から始める。
@@ -46,6 +69,13 @@ git -C "$work/upstream" merge-base --is-ancestor 89040a88d66e035e8a0ed553efddfbb
 ```
 
 同じ分割をやり直すと同じ SHA になる（2.6.0 なら `89040a88…`）。前の切り出しは、新しい切り出しの祖先になる。
+
+**取り込む前に**、当てている直しを控える（手順 5-2 で比べる。`$OLD` は、いま入っている版を切り出した木で、下は 2.6.0 の値）。
+
+```bash
+OLD=89a5e1aef2304059f08a1c9e02296b5e4b0fc73d
+git diff "$OLD" HEAD:open-slide -- src > "$work/ours.patch"
+```
 
 ### 3. 取り込む
 
@@ -97,6 +127,33 @@ squash コミットだけが並ぶ（取り込みの回数と同じ数）。
 ```bash
 git log --oneline HEAD^2
 ```
+
+### 5-2. 直しが残っているかを確かめ、外れたものを当て直す
+
+手順 5 の一覧が上の表と同じことに加えて、直しの行が、手順 2 の末尾で取った控え（`ours.patch`）と同じことを見る。
+
+```bash
+git diff "$split^{tree}" HEAD:open-slide -- src > "$work/ours-after.patch"
+for p in ours ours-after; do grep -E '^[-+]' "$work/$p.patch" | grep -vE '^(\+\+\+|---)' > "$work/$p.lines"; done
+diff "$work/ours.lines" "$work/ours-after.lines" && echo "直しは同じ"
+```
+
+差が出たら、上流が同じ所を変えたのか、直しが外れたのかを 1 つずつ見る。一覧から消えたファイルは、直しが丸ごと外れている。
+外れたファイルは、控えから当て直す（衝突したら、手順 4 と同じ考えで直す）。
+
+```bash
+git apply --3way --directory=open-slide --include="open-slide/src/app/app.tsx" "$work/ours.patch"   # ファイル名は外れたものに
+```
+
+当て直したあとは `git diff HEAD -- open-slide` で、まだコミットしていない中身も見る。
+
+**試験で気づける範囲**（`tests/test_open_slide_dist.py` の `FastTests`。14 ファイルを 1 つずつ上流の中身に戻して確かめた）:
+
+- ファイルの直しが丸ごと外れた: 14 ファイルのどれでも `test_only_the_listed_upstream_files_are_changed` が落ちる。
+  `dist/` を作り直す前は `test_dist_matches_the_record` と `test_a_change_in_source_or_dist_is_reported` も落ちる。
+  言語の 5 つは、`test_no_screen_text_in_the_locales_has_the_upstream_name` も落ちる
+- **ファイルの中の一部だけが外れた: 一覧の試験は落ちない。** `dist/` を作り直すと記録の試験も通るようになるので、
+  上の行の差で見る。言語のファイルは、上流の名前が戻った行だけは名前の試験が落ちる
 
 ### 6. 第三者の表示を見直す
 
@@ -153,3 +210,16 @@ git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パ�
 - 追跡しているパスの最長は 64 文字。`public_check.py`（tree・pre-push）は当たりなし
 - 流していないもの: 「4. ぶつかったとき」（衝突が無かった）、`AGENTS.md` の全部の試験と `core/audit`、
   更新した版での画面の見た目の確認
+
+## 当て直しを通した記録（2026-12-31）
+
+使い捨ての複製（`git clone --no-local`）で流し、複製ごと捨てた（このリポにはコミットしていない）。
+
+- 上流の `origin/main`（`9259ebe624c7b0e8fa4b4468e4043ad661456925`・切り出し `5adbbc78b380018c05eb6e2f86b802f272cf5075`）を
+  `git subtree merge` で取り込んだ。衝突は無かった
+- 手順 5 の一覧は上の表の 14 ファイル（どれも `M`）。直しの行は、取り込みの前後で同じだった
+- 直しを 1 ファイルずつ外して `FastTests` を流した結果は、5-2 の「試験で気づける範囲」のとおり
+- `src/app/app.tsx` の直しを外して `git apply --3way` で当て直すと、衝突なく戻り、`HEAD` との差は無くなった
+- `src/locale/en.ts` の直しの 1 か所だけを外すと、`test_only_the_listed_upstream_files_are_changed` は落ちなかった
+  （記録の 2 件と、名前の試験が落ちた）
+- 流していないもの: 当て直しで衝突が出る場合、`dist/` の作り直しと E2E
