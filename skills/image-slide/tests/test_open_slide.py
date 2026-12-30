@@ -1187,31 +1187,53 @@ TYPES = {
 
 
 def t_default_workspace():
-    """--workspace を省くと既定の作業場所に足す。無ければ rc=4、指定と --resume は今までどおり"""
+    """--workspace を省くと、足すのも差し替えも既定の作業場所。無ければ rc=4、指定と --resume は今までどおり"""
     stub()
+    O.NOW = lambda: time.time() + 60          # 直前の保存を待つ所は、ここでは見ない
     root = tmpdir()
     env(root)
-    rc, _, err = call("--deck", "demo", "--script", script(root), "--retries", "0")
-    check(rc == 4 and "quick_slide_setup.py --setup --open-slide" in err, f"{rc} {err}")
-    check(not (root / "home" / "open-slide").exists() and not painted(root), "作った・描いた")
+
+    def default_call(*more):
+        return call("--deck", "demo", "--script", script(root), "--retries", "0", *more)
+
+    for more in ((), ("--page", "1")):
+        rc, _, err = default_call(*more)
+        check(rc == 4 and "quick_slide_setup.py --setup --open-slide" in err, f"{more}: {rc} {err}")
+        check(not (root / "home" / "open-slide").exists() and not painted(root), "作った・描いた")
     rc, _, err = call("--script", script(root))
     check(rc == 2 and "--deck・--script が要る" in err, f"{rc} {err}")
-    rc, _, err = call("--workspace", "", "--deck", "demo", "--script", script(root))
-    check(rc == 2, f"空の --workspace: {rc} {err}")
+    for more in ((), ("--page", "1")):
+        rc, _, err = call("--workspace", "", "--deck", "demo", "--script", script(root), *more)
+        check(rc == 2, f"空の --workspace: {rc} {err}")
+    for more in (("--note", "明るく"), ("--page", "0")):     # 引数の誤りは、作業場所より先
+        rc, _, err = default_call(*more)
+        check(rc == 2, f"{more}: {rc} {err}")
+
     ws = workspace(root, deck=INIT)
     default = root / "home" / "open-slide" / "workspace"
     default.parent.mkdir(parents=True)
     ws.rename(default)
-    rc, out, err = call("--deck", "demo", "--script", script(root), "--retries", "0")
-    check(rc == 0 and len(list((default / "slides" / "demo" / "assets").glob("qs-*.png"))) == 3, out + err)
-    # 差し替えは、既定の作業場所があっても --workspace を省けない
+    rc, out, err = default_call()
     index = default / "slides" / "demo" / "index.tsx"
-    before, drawn = index.read_bytes(), painted(root)
-    rc, _, err = call("--deck", "demo", "--script", script(root), "--page", "1")
-    check(rc == 2 and "--workspace・--deck・--script が要る" in err, f"{rc} {err}")
-    check(index.read_bytes() == before and painted(root) == drawn, "差し替えが既定の場所に働いた")
-    rc, _, err = call("--deck", "demo", "--script", script(root), "--note", "明るく")
-    check(rc == 2 and "--page と一緒に使う" in err, f"{rc} {err}")
+    check(rc == 0 and len(list((index.parent / "assets").glob("qs-*.png"))) == 3, out + err)
+
+    other = root / "other"
+    shutil.copytree(default, other)
+    before = index.read_bytes()
+    old = sources(before)[1]
+    O.secrets.token_hex = lambda n: "000000000002"          # 保存した解析結果と同じ名前にする
+    os.environ["SHADE"] = "200"
+    page = ("--page", "4", "--script-page", "2")
+    rc, out, err = replace(other, root, *page[1:])          # 指定した場所だけが変わる
+    check(rc == 0 and index.read_bytes() == before, f"既定の場所が変わった: {err}")
+    only_swapped(before, (other / "slides" / "demo" / "index.tsx").read_bytes(), old, "./assets/qs-000000000002-p02.png")
+    shutil.rmtree(run_dir(root, "000000000002"))
+    assets = snapshot(index.parent / "assets")
+    rc, out, err = default_call(*page)                       # 省けば、既定の場所の 1 ページを差し替える
+    check(rc == 0, err)
+    only_swapped(before, index.read_bytes(), old, "./assets/qs-000000000002-p02.png")
+    after = snapshot(index.parent / "assets")
+    check(all(after[k] == v for k, v in assets.items()) and len(after) == len(assets) + 1, "ほかの絵が変わった")
 
 
 def t_existing_entries():

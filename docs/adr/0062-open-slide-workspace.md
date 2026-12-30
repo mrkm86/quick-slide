@@ -23,7 +23,7 @@ Quick Slide を入れた人が open-slide（`@open-slide/core`。MIT）を別に
 - **開く判定と止める判定**: 二重に起こさないかは PID と開始時刻で見る。止めるには組の番号も合うことが要る。組だけが違うときは、PID を示して手で終了してもらう
 - **作業場所の確定**: 置き換えない rename（`oscompat.rename_new`。mac は `renamex_np` の RENAME_EXCL、Linux は `renameat2` の RENAME_NOREPLACE、Windows は `os.rename`）。確定先に仮のフォルダは置かない。使えないファイルシステムでは、普通の rename に落とさず rc=1 で案内する
 - **終了コード**: 0=できた（動いていないときの `--stop` も）/ 1=導入・起動・停止の失敗 / 2=引数 / 4=Node・npm・作業場所が足りない
-- **絵のページの出し先**: `image_slide.py open-slide` は `--workspace` が無ければ既定の作業場所に足す。指定した場所と `--resume` の動きは変えない。1 ページの差し替え（`--page`・[0061](0061-replace-one-page-on-open-slide.md)）は、今までどおり指定が要る。指定した（または既定の）作業場所のデッキには書き込む。画面を開くだけの操作と、デッキを足す操作は別
+- **絵のページの出し先**: `image_slide.py open-slide` は `--workspace` が無ければ既定の作業場所を使う（足すときも、1 ページの差し替え（`--page`・[0061](0061-replace-one-page-on-open-slide.md)）も）。指定した場所と `--resume` の動きは変えない。指定した（または既定の）作業場所のデッキには書き込む。画面を開くだけの操作と、デッキを足す操作は別
 
 ## 採らなかった案
 

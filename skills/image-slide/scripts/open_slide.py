@@ -561,10 +561,7 @@ def run(a, host) -> int:
             raise Stop(f"その実行の記録が無い: {a.resume}")
         args = types.SimpleNamespace(**record["args"])
     else:
-        if a.page is not None:          # 差し替えは、既存のデッキのある作業場所を指定する（省けない）
-            if not (a.workspace and a.deck and a.script):
-                raise Stop("--workspace・--deck・--script が要る（続きは --resume <実行ID>）")
-        elif not (a.deck and a.script) or a.workspace == "":
+        if not (a.deck and a.script) or a.workspace == "":
             raise Stop("--deck・--script が要る（--workspace は省けば既定の作業場所。続きは --resume <実行ID>）")
         check_replace_args(a)
         if a.workspace is None:
