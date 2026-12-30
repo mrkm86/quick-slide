@@ -1,5 +1,5 @@
 import { a as printUrls, i as printShortcutsHint, o as shortcutsEnabled, r as printHeader, s as startupDuration, t as createCliLogger } from "./cli/bin.js";
-import { t as createViteConfig } from "./config-B6HQpTXg.js";
+import { t as createViteConfig } from "./config-B2mk3ZaQ.js";
 import { mergeConfig, preview as preview$1 } from "vite";
 //#region src/cli/preview.ts
 async function preview(opts = {}) {

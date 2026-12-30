@@ -1,39 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
-  <defs>
-    <linearGradient id="tile" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#EFEBE6"/>
-    </linearGradient>
-    <linearGradient id="tile-edge" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="1" stop-color="#000000" stop-opacity="0.08"/>
-    </linearGradient>
-    <linearGradient id="slide" x1="256" y1="172" x2="256" y2="340" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF8A5E"/>
-      <stop offset="0.45" stop-color="#FE5226"/>
-      <stop offset="1" stop-color="#EE4316"/>
-    </linearGradient>
-    <linearGradient id="slide-edge" x1="256" y1="172" x2="256" y2="340" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
-      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="0.8" stop-color="#B8300C" stop-opacity="0"/>
-      <stop offset="1" stop-color="#B8300C" stop-opacity="0.5"/>
-    </linearGradient>
-    <radialGradient id="slide-sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(196 184) rotate(32) scale(200 110)">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="lift" x="60" y="140" width="392" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#FE5226" flood-opacity="0.32"/>
-      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#8A2306" flood-opacity="0.22"/>
-    </filter>
-  </defs>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
-  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" stroke="url(#tile-edge)" stroke-width="3"/>
-  <g filter="url(#lift)">
-    <rect x="112" y="172" width="288" height="168" rx="34" fill="url(#slide)"/>
-  </g>
-  <rect x="112" y="172" width="288" height="168" rx="34" fill="url(#slide-sheen)"/>
-  <rect x="113.5" y="173.5" width="285" height="165" rx="32.5" stroke="url(#slide-edge)" stroke-width="3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect x="24" y="24" width="34" height="24" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="4.5"/>
+<path d="M30 32h14M30 38h10" stroke="#9db8ee" stroke-width="4.5" stroke-linecap="round"/>
+<rect x="47" y="35" width="5" height="8" rx="1" fill="#1d4ed8"/>
+<path d="M20 6v4M8 11l3 3M32 11l-3 3" stroke="#f5a524" stroke-width="5" stroke-linecap="round"/>
+<path d="M20 15a11 11 0 0 0-7 19.5c1.6 1.4 2.5 3 2.5 5V41h9v-1.5c0-2 .9-3.6 2.5-5A11 11 0 0 0 20 15z" fill="#ffffff" stroke="#1d4ed8" stroke-width="4.5" stroke-linejoin="round"/>
+<path d="M17 33l1.5-5 1.5 3 1.5-3 1.5 5" fill="none" stroke="#c98a12" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="15.5" y="43" width="9" height="3.2" rx="1.6" fill="#9db8ee"/><rect x="16.5" y="48" width="7" height="3.2" rx="1.6" fill="#9db8ee"/><path d="M18 53h4l-1 2.5h-2z" fill="#1d4ed8"/>
 </svg>

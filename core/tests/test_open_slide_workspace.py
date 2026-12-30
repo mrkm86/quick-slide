@@ -96,10 +96,17 @@ ws.mkdir()
 '''
 
 FAKE_NPM = r'''
-import json, os, sys, time
+import base64, hashlib, json, os, sys, time
 from pathlib import Path
+args = sys.argv[1:]
+mode = os.environ.get("FAKE_NPM", "")
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
-    f.write(f"npm {' '.join(sys.argv[1:])} {sys.stdin.read()!r}\n")
+    f.write(f"npm {' '.join(args)} {sys.stdin.read()!r}\n")
+if args[0] == "pack":                          # 配布ファイルは、決まった中身の 1 ファイルで真似る
+    if mode == "pack-fail":
+        sys.exit("pack に失敗")
+    (Path(args[args.index("--pack-destination") + 1]) / "open-slide-core-2.6.0.tgz").write_bytes(b"tarball")
+    sys.exit(0)
 if os.environ.get("FAKE_RACE"):
     Path(os.environ["FAKE_RACE"]).mkdir()
 core = Path("node_modules/@open-slide/core")
@@ -107,12 +114,19 @@ core.mkdir(parents=True)
 if os.environ.get("FAKE_NPM_PID"):
     Path(os.environ["FAKE_NPM_PID"]).write_text(str(os.getpid()), encoding="utf-8")
 time.sleep(float(os.environ.get("FAKE_NPM_SLEEP", "0")))
-if os.environ.get("FAKE_NPM") == "fail":
+if mode == "fail":
     sys.exit("通信に失敗")
 (core / "package.json").write_text(json.dumps({"version": "2.6.0"}), encoding="utf-8")
 (core / "bin.js").write_text("", encoding="utf-8")
-Path("package.json").write_text(json.dumps({"dependencies": {"@open-slide/core": "2.6.0"}}), encoding="utf-8")
-Path("package-lock.json").write_text("{}", encoding="utf-8")
+spec = "file:" + args[-1].removeprefix("./")
+Path("package.json").write_text(json.dumps({"dependencies": {"@open-slide/core": spec}}), encoding="utf-8")
+integrity = "sha512-" + base64.b64encode(hashlib.sha512(Path(args[-1]).read_bytes()).digest()).decode()
+if mode == "registry":
+    spec = "https://registry.npmjs.org/@open-slide/core/-/core-2.6.0.tgz"
+if mode == "integrity":
+    integrity = "sha512-" + base64.b64encode(b"other").decode()
+Path("package-lock.json").write_text(json.dumps(
+    {"packages": {"node_modules/@open-slide/core": {"resolved": spec, "integrity": integrity}}}), encoding="utf-8")
 '''
 
 
@@ -275,7 +289,12 @@ def t_create_open_reuse_stop():
         check("に導入します（数十秒〜数分かかります）" in out and "エージェント" not in out, out)
         port, pid = url_port(out), b.info()["pid"]
         check(b.calls("npx")[0].endswith("--yes @open-slide/cli@2.0.1 init workspace --no-install --no-git ''"), str(b.calls("npx")))
-        check(b.calls("npm")[0].endswith("install --no-audit --no-fund --save-exact @open-slide/core@2.6.0 ''"), str(b.calls("npm")))
+        pack, install = b.calls("npm")          # 同梱の open-slide を作業場所の中で pack してから、その相対の指定で入れる
+        check(pack.startswith("npm pack --ignore-scripts --pack-destination ") and pack.endswith(f" {ROOT / 'open-slide'} ''")
+              and f"{os.sep}creating-" in pack and f"{os.sep}workspace " in pack, pack)
+        check(install == "npm install --no-audit --no-fund --save-exact ./open-slide-core-2.6.0.tgz ''", install)
+        deps = json.loads((b.ws / "package.json").read_text(encoding="utf-8"))["dependencies"]
+        check(deps["@open-slide/core"] == "file:open-slide-core-2.6.0.tgz" and (b.ws / "open-slide-core-2.6.0.tgz").is_file(), str(deps))
         check(b.calls("dev")[0].endswith(" ''"), "dev の標準入力が閉じていない")
         check("agent" not in (b.ws / "open-slide.config.ts").read_text(encoding="utf-8"), "agent の設定を足した")
         check(not list((b.qs / "open-slide").glob("creating-*")), "一時フォルダが残った")
@@ -283,7 +302,7 @@ def t_create_open_reuse_stop():
         before = snapshot(b.ws)
         rc, out2, err = b.up()
         check(rc == 0 and url_port(out2) == port and b.info()["pid"] == pid, out2 + err)
-        check(snapshot(b.ws) == before and len(b.calls("npm")) == 1 and len(b.calls("dev")) == 1, "作り直した・二重に起こした")
+        check(snapshot(b.ws) == before and len(b.calls("npm")) == 2 and len(b.calls("dev")) == 1, "作り直した・二重に起こした")
         rc, out, err = b.run("--stop")
         check(rc == 0 and "停止しました" in out and closed(port) and not b.record.exists(), out + err)
         rc, out, _ = b.run("--stop")
@@ -302,7 +321,7 @@ def t_two_at_once():
         for t in threads:
             t.join()
         check([r[0] for r in results] == [0, 0], str(results))
-        check(len({url_port(r[1]) for r in results}) == 1 and len(b.calls("npm")) == 1 and len(b.calls("dev")) == 1, str(results))
+        check(len({url_port(r[1]) for r in results}) == 1 and len(b.calls("npm")) == 2 and len(b.calls("dev")) == 1, str(results))
 
 
 def t_other_server_on_the_port():
@@ -733,7 +752,7 @@ def t_stop_during_install():
         caller = subprocess.Popen([sys.executable, str(SLIDE), "open-slide", "--no-open", "--port", str(port)], env=b.env,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
         try:
-            wait_until(lambda: b.calls("npm"), "導入が始まらない")
+            wait_until(lambda: len(b.calls("npm")) == 2, "導入が始まらない")
             check(not b.record.exists(), "導入中なのに記録がある")
             rc, out, err = b.run("--stop")
             check(rc == 0 and "導入中です" in out and "停止しました" in out and "動いていません" not in out, out + err)
@@ -1060,7 +1079,7 @@ def t_setup_and_doctor():
         rc, out, err = b.run("--setup", "--open-slide", "--yes", script=SETUP)
         data = json.loads(out.strip().splitlines()[-1])
         check(rc == 0 and data["ok"] and Path(data["open_slide"]).name == "workspace", out + err)
-    check(len(b.calls("npm")) == 1 and not b.calls("dev"), "作り直した・起こした")
+    check(len(b.calls("npm")) == 2 and not b.calls("dev"), "作り直した・起こした")
     rc1, ready1, item = doctor(b)
     check(item["level"] == "ok" and item["detail"].startswith("ok") and (rc1, ready1) == (rc0, ready0), str(item))
     (b.ws / "open-slide.config.ts").unlink()
@@ -1069,6 +1088,89 @@ def t_setup_and_doctor():
     other = tmp() / "別の置き場"
     rc, out, err = b.run("--setup", "--open-slide", "--home", str(other), script=SETUP)
     check(rc == 0 and (other / "open-slide" / "workspace" / "package-lock.json").is_file(), out + err)
+
+
+def nothing_made(b):
+    check(not b.ws.exists() and not list((b.qs / "open-slide").glob("creating-*")), "作業場所か一時フォルダが残った")
+
+
+def t_one_fixed_version():
+    """固定する版は 1 か所で、同梱の open-slide の版と一致する"""
+    manifest = json.loads((ROOT / "open-slide" / "package.json").read_text(encoding="utf-8"))
+    check(W.CORE_SOURCE == ROOT.resolve() / "open-slide" and manifest["version"] == W.CORE_VERSION, str(manifest["version"]))
+    check(W.CORE_TARBALL == f"open-slide-core-{W.CORE_VERSION}.tgz" and W.CORE_DEPENDENCY == f"file:{W.CORE_TARBALL}", W.CORE_TARBALL)
+
+
+@contextlib.contextmanager
+def patched_env(env):
+    """このプロセスで導入を呼ぶときの、偽の道具と使い捨ての置き場。"""
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def t_missing_or_wrong_source():
+    """同梱の配布元が無い・版が違うなら、npm を呼ばずに止まり、公開の版に切り替えない"""
+    if not posix_only():
+        return
+    for manifest in (None, {"name": W.CORE_NAME, "version": "0.0.1"}, {"name": "other", "version": W.CORE_VERSION}):
+        source = tmp()
+        if manifest:
+            (source / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with box() as b:
+            with patched(W, CORE_SOURCE=source), patched_env(b.env):
+                try:
+                    W.ensure_workspace()
+                except W.Problem as e:
+                    check(e.rc == 1 and "同梱の open-slide" in str(e) and "通信" not in str(e), str(e))
+                else:
+                    check(False, f"受け付けた: {manifest}")
+            check(not b.calls("npm") and not b.calls("npx") and not b.ws.exists(), "何かを呼んだ")
+
+
+def t_pack_failure_is_not_a_network_error():
+    """pack の失敗は通信とは別の案内で止まり、途中の物を残さない"""
+    if not posix_only():
+        return
+    with box(FAKE_NPM="pack-fail") as b:
+        rc, _, err = b.up()
+        check(rc == 1 and "配布ファイルを作れませんでした" in err and "通信" not in err, f"{rc} {err}")
+        check(len(b.calls("npm")) == 1 and not b.calls("dev"), str(b.calls("npm")))
+        nothing_made(b)
+
+
+def t_install_that_is_not_the_bundled_one():
+    """lock が公開の registry を指す・integrity が違う・install の失敗は、作業場所を確定しない"""
+    if not posix_only():
+        return
+    for mode in ("registry", "integrity", "fail"):
+        with box(FAKE_NPM=mode) as b:
+            rc, _, err = b.up()
+            check(rc == 1 and "導入に失敗しました" in err and not b.calls("dev"), f"{mode} {rc} {err}")
+            nothing_made(b)
+
+
+def t_existing_workspace_is_left_alone():
+    """公開の版を入れてある作業場所は、pack も検証もせず、中身と時刻を変えない"""
+    if not posix_only():
+        return
+    with box() as b:
+        core = b.ws / "node_modules" / "@open-slide" / "core"
+        core.mkdir(parents=True)
+        (core / "package.json").write_text('{"version": "2.5.0"}', encoding="utf-8")
+        (core / "bin.js").write_text("", encoding="utf-8")
+        (b.ws / "package.json").write_text('{"dependencies": {"@open-slide/core": "2.5.0"}}', encoding="utf-8")
+        (b.ws / "open-slide.config.ts").write_text(CONFIG, encoding="utf-8")
+        before = snapshot(b.ws)
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc == 0, out + err)
+        rc, out, err = b.up()
+        check(rc == 0 and not b.calls("npm") and snapshot(b.ws) == before, out + err)
 
 
 def note_lines(path: Path) -> int:

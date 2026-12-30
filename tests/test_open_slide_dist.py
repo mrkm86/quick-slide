@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -35,6 +36,15 @@ spec.loader.exec_module(od)  # type: ignore[union-attr]
 LICENSE_SHA256 = "c9d162644eab18fee59327c901e0b94dcc34f5bdc68c513b92c6d938aa96052f"
 # 第三者の表示（open-slide/LICENSE.third-party.md）の節と、その節に無くてはならない著作権の行
 NOTICE_SECTIONS = {"shadcn/ui": "Copyright (c) 2023 shadcn", "svgl": "Copyright (c) 2022 Pablo Hdez"}
+# 上流から切り出した木（2.6.0）。取り込みを更新したら、docs/UPSTREAM.md の値とそろえて直す
+UPSTREAM_TREE = "89a5e1aef2304059f08a1c9e02296b5e4b0fc73d"
+# このリポで足したファイルと、直したファイル（docs/adr/0066）。dist は src から作り直す物なので別に見る
+ADDED = {"LICENSE", "LICENSE.third-party.md"}
+CHANGED = {f"src/{name}" for name in (
+    "app/index.html", "app/lib/use-document-title.ts", "app/favicon.svg", "app/favicon.ico", "app/assets/open-slide.svg",
+    "locale/en.ts", "locale/ja.ts", "locale/es.ts", "locale/zh-cn.ts", "locale/zh-tw.ts",
+    "app/components/sidebar/sidebar-footer.tsx", "app/components/command/command-menu.tsx", "app/app.tsx",
+    "vite/api-plugin.ts")}
 
 
 def mit_terms(text: str) -> str:
@@ -79,6 +89,29 @@ class FastTests(unittest.TestCase):
                 self.assertEqual(len(kept), len(paragraphs) - 1, f"{name}: {start}")
                 cut = [*sections[:i], "\n\n".join(kept), *sections[i + 1:]]
                 self.assertEqual(notice_problems("\n## ".join([head, *cut])), [f"{name}: 許諾の全文が無い"], start)
+
+    def test_only_the_listed_upstream_files_are_changed(self) -> None:
+        def git(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, encoding="utf-8")
+
+        if not (ROOT / ".git").exists() or git("cat-file", "-e", f"{UPSTREAM_TREE}^{{tree}}").returncode:
+            self.skipTest("上流の切り出した木が無い（配った写し・浅い clone）")
+        upstream = {line.split("\t")[1]: line.split()[2] for line in git("ls-tree", "-r", UPSTREAM_TREE).stdout.splitlines()}
+        here = {line.split("\t")[1].removeprefix("open-slide/"): line.split()[1]
+                for line in git("ls-files", "-s", "open-slide").stdout.splitlines()}
+        upstream, here = ({k: v for k, v in files.items() if not k.startswith("dist/")} for files in (upstream, here))
+        self.assertEqual(sorted(upstream.keys() - here.keys()), [], "消したファイル")
+        self.assertEqual(here.keys() - upstream.keys(), ADDED, "足したファイル")
+        self.assertEqual({k for k in upstream.keys() & here.keys() if upstream[k] != here[k]}, CHANGED, "直したファイル")
+
+    def test_no_screen_text_in_the_locales_has_the_upstream_name(self) -> None:
+        """画面の試験で出せない状態（失敗時・条件付き表示）の文も、言語ファイルの全部の行で確かめる。"""
+        files = sorted((od.PACKAGE / "src" / "locale").glob("*.ts")) + sorted((od.PACKAGE / "dist").glob("zh-tw-*.js"))   # 文の実体はこの chunk
+        self.assertGreaterEqual(len(files), 6)
+        self.assertIn("appTitle", files[-1].read_text(encoding="utf-8"))
+        found = [f"{f.name}: {line.strip()}" for f in files for line in f.read_text(encoding="utf-8").splitlines()
+                 if re.search(r"open[ -]?slide", line, re.I) and not line.lstrip().startswith(("import", "export", "//"))]
+        self.assertEqual(found, [])
 
     def test_dist_matches_the_record(self) -> None:
         self.assertEqual(od.check(), [])

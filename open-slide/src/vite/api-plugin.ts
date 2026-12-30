@@ -9,7 +9,6 @@ import { registerGfontsRoutes } from './routes/gfonts.ts';
 import { registerRestartRoutes } from './routes/restart.ts';
 import { registerSlideRoutes } from './routes/slides.ts';
 import { registerSvglRoutes } from './routes/svgl.ts';
-import { registerUpdateRoutes } from './routes/update.ts';
 import { registerWatchers } from './routes/watchers.ts';
 
 // All open-slide dev-server endpoints in one plugin. To see the routes
@@ -35,7 +34,6 @@ export function apiPlugin(opts: ApiPluginOptions): Plugin {
       registerSvglRoutes(server);
       registerGfontsRoutes(server);
       registerFolderRoutes(server, ctx);
-      registerUpdateRoutes(server, ctx);
       registerRestartRoutes(server);
       const closeAgent = registerAgentRoutes(server, ctx);
       running = closeAgent;
