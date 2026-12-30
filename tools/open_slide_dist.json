@@ -1,0 +1,27 @@
+{
+ "dist": {
+  "build-Cmja649j.js": "a92d94ebde1cb76a91ba0cfd7f092eeb6bd6dc8290d23e855f9cb02db55caed9",
+  "cli/bin.d.ts": "f4c5cf9bb78e85f15dc27180260637cf24b2a24bc39e0788783a3accc4dde614",
+  "cli/bin.js": "ec0d63b4bff40a568cb114fcb4fdd6a85b79f70da3ea7cfadfe75db1f57f6a70",
+  "config-99ppNd30.d.ts": "47b0786d40656bbeed5b4dbb6fa4de03139ab8028907a4b2067c8ab098752e6e",
+  "config-B6HQpTXg.js": "80b9fdea56cc3e829f5b4ec8725f02b1f6e5685ba947f6c3f3535b63adced875",
+  "design-Cpqx7SJs.js": "73918892c6bd164aaeec7b6bd4e84ed8bf91246c2888a1d18d2c7734cac39f03",
+  "dev-U_tMF8jF.js": "664bd1683165cb9367a1095576091d6ce6accd1d73ab5e7cbe8be2ab332119f5",
+  "index.d.ts": "dcc86b46378a568fb46d5fe8ae978b2ca52810564f18e811d4804d9f326fcf5d",
+  "index.js": "e585748e398488fd67312871fbb761a45fdcffcb6a32ede6179206d4801f3eef",
+  "locale/index.d.ts": "9e1d733bd26a147d19f916748a834dff43500ead086829d6ba38ff7e8948a7ed",
+  "locale/index.js": "c932a8285a1cde0d6d0cbdec4d9c3f767dba3f6e29e26f882721a18820f49bbb",
+  "preview-Ztps6Ow2.js": "c03eda5b5e40f7e725aa6300b62958dd995feb01368bd23a7de316ed10479747",
+  "types-DwxTa0Ox.d.ts": "c0714350f2c60c92ab667dd172da5232196d1ff63f0de080483d07a567c44c49",
+  "update-ZPQ9zEpw.js": "a11d8e9eecbb773fd105edac95c5c1dbc6ad6236a87138bb8568a53f2f4aebde",
+  "vite/index.d.ts": "774c065207d02826d57201ef43018d849f36ea27f864dcd9f2ee4fd5a51ae68b",
+  "vite/index.js": "2fcaf1b5ac68c74e7c18af9f5f48865ac95e7ab3b71795c534553b2a02953bd1",
+  "zh-tw-BYLaj3Fp.js": "01c51d8966a043f086a1837e94370cf8f15dd02c8a55e193500e52a855171abe"
+ },
+ "inputs": "5950a236b2ff0ac9103328c98491b48b1563d84dc73376fbc05066f114b2640c",
+ "tools": {
+  "rolldown": "1.2.5",
+  "tsdown": "0.22.14",
+  "typescript": "7.0.2"
+ }
+}
