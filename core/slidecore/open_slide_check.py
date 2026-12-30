@@ -43,6 +43,11 @@ def _one_line(text: object) -> str:
     return " ".join(str(text).split())[:300]
 
 
+def _reason(text: str, deck: str) -> str:
+    """測れない理由を出す形にする。デッキが無いときの open-slide の英語の文だけ、日本語にする。"""
+    return f"そのデッキがありません（{deck}）" if text.strip() == f"Slide not found: {deck}" else text
+
+
 def _given_url(url: str) -> str:
     u = urllib.parse.urlsplit(url)
     u.port  # noqa: B018 - 数でないポートはここで ValueError
@@ -171,7 +176,7 @@ def _measure(base: str, deck: str, out: Path, left: list[str]) -> tuple[int, dic
             left.append(remains)
     if total is None:
         tail = next((ln.strip() for ln in reversed(log) if ln.strip()), "")
-        raise Unmeasured(why or tail or "測る処理が始まりませんでした")
+        raise Unmeasured(_reason(why, deck) or tail or "測る処理が始まりませんでした")
     broken = ""
     if not (done and rc == 0):                    # 結果の無いページは、測れなかったページにする
         broken = why or "測る処理が途中で終わりました"

@@ -77,6 +77,8 @@ def snapshot_all(root: Path) -> dict:
                 out[key] = ("link", os.readlink(p), st.st_mtime_ns)
             elif p.is_dir():
                 out[key] = ("dir", st.st_mtime_ns)
+            elif not p.is_file():                         # 名前付きパイプなどは、読むと止まる
+                out[key] = ("other", st.st_mtime_ns)
             else:
                 out[key] = (hashlib.sha256(p.read_bytes()).hexdigest(), st.st_mtime_ns)
     return out

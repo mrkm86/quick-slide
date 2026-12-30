@@ -65,6 +65,8 @@ class Site:
                     page = pages[no - 1]
                     if page is None:
                         return self.reply("<p>まだ描けていない</p>")
+                    if isinstance(page, tuple) and page[0] == "missing":      # 本物と同じく、総数を返さない
+                        return self.reply(preview(page[1], no, 0, "error"))
                     if isinstance(page, tuple):
                         return self.reply(preview(page[1], no, len(pages), "error"))
                     return self.reply(preview(page, no, len(pages)))
@@ -301,6 +303,13 @@ def t_cannot_measure():
         only_line(run("deck", "--url", s.url, HTML_SLIDE_CHROME=str(tmp() / "none")), "Chrome")
         only_line(run("deck", "--url", s.url, HTML_SLIDE_NODE=str(tmp() / "none")), "node")
     check("usage" in run(ok=2), "引数の誤り")
+
+
+def t_missing_deck_reason():
+    """デッキが無いときの英語の文だけを日本語にする。ほかの文はそのまま"""
+    with site({"gone": [("missing", "Slide not found: gone")], "other": [("missing", "Slide not found: elsewhere")]}) as s:
+        check(run("gone", "--url", s.url).strip() == "測れなかった: そのデッキがありません（gone）", "日本語にならない")
+        check(run("other", "--url", s.url).strip() == "測れなかった: Slide not found: elsewhere", "ほかの文を変えた")
 
 
 def t_out_keeps_old_files():
@@ -625,7 +634,9 @@ def t_real_open_slide():
         out = run("check-e2e", home=home)
         print(out)
         check("2 ページ・指摘 0 件" in out, out)
-        only_line(run("no-such-deck", home=home), "")
+        out = run("no-such-deck", home=home)
+        print(out)
+        only_line(out, "そのデッキがありません（no-such-deck）")
     finally:
         r = slide("open-slide", "--stop")
         print(r.stdout + r.stderr)

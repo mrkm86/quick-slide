@@ -1082,54 +1082,147 @@ def t_check_note_once():
     with box() as b:
         for _ in range(2):
             rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
-            check(rc == 0, out + err)
+            check(rc == 0 and not err, out + err)
         agents = b.ws / "AGENTS.md"
         check((b.ws / "CLAUDE.md").is_symlink() and os.readlink(b.ws / "CLAUDE.md") == "AGENTS.md", "リンクが変わった")
         check(note_lines(agents) == 1 and agents.read_text(encoding="utf-8").endswith(W.CHECK_NOTE + "\n"), agents.read_text(encoding="utf-8"))
         check("slide.py" not in W.CHECK_NOTE and "/" not in W.CHECK_NOTE.split("<!--")[0], "実行ファイルの場所を書いた")
 
 
+def noted(make) -> tuple[Path, bool]:
+    """make で案内文を置いた一時の場所に 1 行を足し、(場所, 見送ったか) を返す。2 回流しても同じ。"""
+    stage = tmp()
+    make(stage)
+    first = W._add_check_note(stage)
+    before = snapshot_all(stage)
+    check(W._add_check_note(stage) is first and snapshot_all(stage) == before, "2 回目で変わった")
+    return stage, first
+
+
 def t_check_note_shapes():
-    """別の実体の CLAUDE.md にも同じ行を足し、案内文が欠ける・通常のファイルでない・外を指すときは何も書かずに失敗する"""
+    """案内文のどの形でも失敗せず、足せる方に 1 回だけ足し、足せない物があれば知らせる。外のファイルは変えない"""
     if not posix_only():
         return
-    stage = tmp()
-    (stage / "AGENTS.md").write_text("改行なし", encoding="utf-8")
-    (stage / "CLAUDE.md").write_text("別の中身\n", encoding="utf-8")
-    W._add_check_note(stage)
-    W._add_check_note(stage)
-    for name, first in (("AGENTS.md", "改行なし\n"), ("CLAUDE.md", "別の中身\n")):
-        text = (stage / name).read_text(encoding="utf-8")
-        check(text.startswith(first) and note_lines(stage / name) == 1, text)
-    outside = tmp() / "outside.md"
+    outer = tmp()
+    outside = outer / "outside.md"
     outside.write_text("外\n", encoding="utf-8")
+    before = snapshot_all(outer)
 
-    def refused(make):
+    def write(name, body="中身\n"):
+        return lambda s: (s / name).write_text(body, encoding="utf-8")
+
+    def link(name, to):
+        return lambda s: (s / name).symlink_to(to)
+
+    def both(*makes):
+        return lambda s: [m(s) for m in makes]
+
+    def inner(s):
+        (s / "docs").mkdir()
+        (s / "docs" / "guide.md").write_text("中の別の案内\n", encoding="utf-8")
+        (s / "CLAUDE.md").symlink_to("docs/guide.md")
+
+    agents, claude = write("AGENTS.md"), write("CLAUDE.md", "別の中身\n")
+    # (置き方, 見送るか, 1 行が入るファイル)
+    for n, (make, skipped, added) in enumerate((
+            (write("AGENTS.md", "改行なし"), False, ["AGENTS.md"]),
+            (both(agents, link("CLAUDE.md", "AGENTS.md")), False, ["AGENTS.md"]),
+            (both(agents, claude), False, ["AGENTS.md", "CLAUDE.md"]),
+            (both(agents, inner), False, ["AGENTS.md", "docs/guide.md"]),
+            (lambda s: None, True, []),
+            (claude, True, ["CLAUDE.md"]),
+            (both(lambda s: (s / "AGENTS.md").mkdir(), claude), True, ["CLAUDE.md"]),
+            (lambda s: os.mkfifo(s / "AGENTS.md"), True, []),
+            (both(link("AGENTS.md", outside), link("CLAUDE.md", "AGENTS.md")), True, []),
+            (both(agents, link("CLAUDE.md", outside)), True, ["AGENTS.md"]),
+            (both(agents, link("CLAUDE.md", "無い.md")), True, ["AGENTS.md"]),
+            (both(agents, link("CLAUDE.md", "CLAUDE.md")), True, ["AGENTS.md"]),
+            (both(agents, lambda s: (s / "CLAUDE.md").mkdir()), True, ["AGENTS.md"]),
+    )):
+        stage, said = noted(make)
+        check(said is skipped, f"{n}: 見送り {said}")
+        files = [p for p in stage.rglob("*") if p.is_file() and not p.is_symlink()]
+        got = sorted(p.relative_to(stage).as_posix() for p in files if note_lines(p))
+        check(got == added and all(note_lines(p) <= 1 for p in files), f"{n}: {got}")
+        check(snapshot_all(outer) == before, f"{n}: 外が変わった")
+
+
+def t_check_note_io_failures():
+    """読み・書き・行き先の解決に失敗しても例外にせず、元の中身を残し、もう片方には足す"""
+    if not posix_only():
+        return
+    for method, broken in (("read_bytes", "AGENTS.md"), ("open", "AGENTS.md"), ("read_bytes", "CLAUDE.md"), ("open", "CLAUDE.md"),
+                           ("resolve", "CLAUDE.md")):
         stage = tmp()
-        make(stage)
-        try:
-            W._add_check_note(stage)
-        except W.Problem as e:
-            check(e.rc == 1, str(e))
-        else:
-            check(False, "受け付けた")
-        check(outside.read_text(encoding="utf-8") == "外\n", "外に書いた")
-
-    def both(stage, link):
         (stage / "AGENTS.md").write_text("a\n", encoding="utf-8")
-        (stage / "CLAUDE.md").symlink_to(link)
+        (stage / "CLAUDE.md").write_text("c\n", encoding="utf-8")
+        real = getattr(Path, method)
 
-    refused(lambda s: None)
-    refused(lambda s: (s / "AGENTS.md").mkdir())
-    refused(lambda s: (s / "AGENTS.md").symlink_to(outside))
-    refused(lambda s: both(s, outside))
-    refused(lambda s: both(s, "無い.md"))
-    with box() as b:                       # 案内文が作られなければ、作業場所は確定しない
-        npx = b.bin / "npx"
-        kept = [ln for ln in npx.read_text(encoding="utf-8").splitlines() if "AGENTS.md" not in ln]
-        npx.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        def fail(path, *a, **k):
+            mode = a[0] if a else k.get("mode", "r")
+            if path.name == broken and (method != "open" or mode == "ab"):
+                raise (RuntimeError if method == "resolve" else PermissionError)("注入した失敗")
+            return real(path, *a, **k)
+
+        with patched(Path, **{method: fail}):
+            said = W._add_check_note(stage)
+        other = "CLAUDE.md" if broken == "AGENTS.md" else "AGENTS.md"
+        check(said and note_lines(stage / other) == 1 and note_lines(stage / broken) == 0, f"{method} {broken}: {said}")
+        check((stage / broken).read_text(encoding="utf-8") == ("a\n" if broken == "AGENTS.md" else "c\n"), "元の中身が変わった")
+
+
+def without_agents(b) -> None:
+    """偽の init が AGENTS.md を作らないようにする（CLAUDE.md は行き先の無いリンクになる）。"""
+    npx = b.bin / "npx"
+    kept = [ln for ln in npx.read_text(encoding="utf-8").splitlines() if '"AGENTS.md").write_text' not in ln]
+    npx.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
+def t_check_note_skipped_setup():
+    """足せなくても導入は成功し、標準エラーに 1 行だけ出る。もう一度流しても、書かず知らせない"""
+    if not posix_only():
+        return
+    with box() as b:
+        without_agents(b)
         rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
-        check(rc != 0 and "案内文" in out + err and not b.ws.exists(), f"{rc} {out} {err}")
+        check(rc == 0 and err.splitlines() == [W.CHECK_SKIPPED], f"{rc} {out} {err}")
+        check("導入しました" in out and json.loads(out.strip().splitlines()[-1])["ok"] and "案内:" not in out, out)
+        check(not (b.ws / "AGENTS.md").exists(), "作った")
+        before = snapshot_all(b.ws)
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc == 0 and not err and snapshot_all(b.ws) == before, f"{rc} {out} {err}")
+
+
+def t_check_note_skipped_open():
+    """画面を開く入口でも同じ 1 行が出て、最後の行は URL の成功文のまま"""
+    if not posix_only():
+        return
+    with box() as b:
+        without_agents(b)
+        rc, out, err = b.up()
+        check(rc == 0 and err.splitlines() == [W.CHECK_SKIPPED] and url_port(out) == b.info()["port"], f"{rc} {out} {err}")
+        rc, out, err = b.up()
+        check(rc == 0 and not err, err)
+
+
+RACE = """
+import shutil, sys
+sys.path.insert(0, sys.argv[1])
+from slidecore import open_slide_workspace as W
+W._commit = lambda stage, ws: shutil.copytree(stage, ws, symlinks=True) is None
+W.ensure_workspace()
+"""
+
+
+def t_check_note_silent_when_beaten():
+    """ほかが先に作業場所を置いたら、捨てる側の知らせは出さない"""
+    if not posix_only():
+        return
+    with box() as b:
+        without_agents(b)
+        r = subprocess.run([sys.executable, "-c", RACE, str(ROOT / "core")], env=b.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, encoding="utf-8", timeout=120)
+        check(r.returncode == 0 and not r.stderr and b.ws.is_dir(), r.stdout + r.stderr)
 
 
 def t_existing_workspace_untouched():
@@ -1169,5 +1262,5 @@ def t_setup_touches_nothing_in_existing_workspace():
         (b.ws / "CLAUDE.md").symlink_to("AGENTS.md")
         before = snapshot_all(b.ws)
         rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
-        check(rc == 0, out + err)
+        check(rc == 0 and not err, out + err)
         check(snapshot_all(b.ws) == before, "既にある作業場所が変わった")
