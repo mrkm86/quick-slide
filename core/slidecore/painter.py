@@ -58,6 +58,7 @@ def command(exe: str, text: str, refs: list[Path], to: Path, *, shape: str, time
             p = OS.popen_group([found], stdin=inp, stdout=subprocess.DEVNULL, stderr=err)
         except OSError as e:
             raise X.CodexError("gen", describe(e, "起動できない", found, command=True))
+        done = False
         try:
             while p.poll() is None:
                 if should_stop():
@@ -65,10 +66,11 @@ def command(exe: str, text: str, refs: list[Path], to: Path, *, shape: str, time
                 if time.monotonic() - started > timeout:
                     raise X.CodexError("timeout", f"{timeout} 秒で終わらない")
                 time.sleep(0.2)
+            done = True
         finally:
-            if p.poll() is None:
-                OS.kill_group(p)
-            OS.end_group(p)
+            _, stuck = OS.stop_reported(p, done=done)
+        if stuck:
+            raise X.CodexError("gen", stuck)
         err.seek(0)
         said = err.read().decode("utf-8", "replace").strip().splitlines()
     if p.returncode or not to.is_file():

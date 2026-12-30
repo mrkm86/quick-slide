@@ -195,16 +195,18 @@ def _run_step(cmd: list[str], cwd: Path, log: Path, timeout: float, message: str
             proc = OS.popen_group(cmd, cwd=cwd, env=_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         except OSError:
             raise failed
+        done = False
         try:
             rc = proc.wait(timeout=timeout)
+            done = True
         except subprocess.TimeoutExpired:
             raise failed
         finally:
-            if proc.poll() is None:
-                OS.kill_group(proc)
-            OS.end_group(proc)
+            _, stuck = OS.stop_reported(proc, done=done)
     if rc != 0:
         raise failed
+    if stuck:
+        raise Problem(f"{stuck}（ログ: {log}）")
 
 
 def _configure(config: Path) -> None:
@@ -684,8 +686,13 @@ def _abandon(base: Path | None, ws: Path, proc: subprocess.Popen, record: dict) 
     if OS.WINDOWS:
         if proc.poll() is None:         # 握っている間は、PID が使い回されない
             OS.kill_group(proc)
-    elif not _terminate(record, ws, proc):
-        return False
+    else:
+        # 記録する前に例外が出ると、SIGTERM で親が終わった後は孫を自分の組と照合できず、SIGKILL を送れない
+        if proc.returncode is None:              # 回収した後は、組の番号が使い回されうる
+            with contextlib.suppress(Exception):     # 補えなくても停止へ進む。書けないだけなら、手元の record には載る
+                _note_children(base, record)
+        if not _terminate(record, ws, proc):
+            return False
     with contextlib.suppress(OSError):
         _record_file(base).unlink()
     return True
@@ -731,7 +738,8 @@ def start_server(base: Path | None, ws: Path, node: str, port: int) -> int:
                 return info["port"]
         finally:
             if not ready:                      # 失敗・中断: 自分が起こした組だけを止める
-                stopped = _abandon(base, ws, proc, record)
+                with OS.hold_signals():        # 停止と記録の扱いの途中で、合図を例外にしない
+                    stopped = _abandon(base, ws, proc, record)
         if not stopped:                        # 記録を次の起動で上書きしない
             break
         port = _free_port()
@@ -878,6 +886,7 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     if a.stop and (a.port is not None or a.no_open):
         ap.error("--stop は --port・--no-open と一緒に使えません")
+    restore = OS.exit_on_stop()      # 止められても、起こした子の組を止めて終わる
     try:
         if a.stop:
             return stop_server()
@@ -888,3 +897,5 @@ def main(argv: list[str]) -> int:
     except OSError as e:
         print(f"NG: {describe(e, '画面の操作に失敗した')}", file=sys.stderr)
         return 1
+    finally:
+        restore()

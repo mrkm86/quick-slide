@@ -1,9 +1,8 @@
 """画面の上の検査（checks/check.js・ADR 0010）: 手元の道具が無い場でも、deck.html だけで同じ結果が出る。"""
 import json
-import subprocess
 from pathlib import Path
 
-from common import EXAMPLE, check, cli, deck, png, tmp
+from common import EXAMPLE, check, cli, deck, png, run_probe, tmp
 
 BAD = {
     "over": '<section><h2>外へ出る文がある</h2><p style="position:absolute;left:1700px;top:500px;white-space:nowrap">右の端から外へ出ていく長い文</p></section>',
@@ -20,8 +19,8 @@ BAD = {
 ONLY_HERE = {"off-taste-color", "off-taste-font", "off-taste-size"}         # CSS の元の文を読む規則。組み終えた 1 枚からは見ない
 
 
-def probe(html: Path, shot: Path) -> dict:
-    r = subprocess.run(["node", str(Path(__file__).with_name("live_probe.mjs")), str(html), str(shot)], capture_output=True, text=True, encoding="utf-8")
+def probe(html: Path, shot: Path, timeout: float = 300) -> dict:
+    r = run_probe(["node", str(Path(__file__).with_name("live_probe.mjs")), str(html), str(shot)], text=True, encoding="utf-8", timeout=timeout)
     check(r.returncode == 0, r.stderr)
     return json.loads(r.stdout)
 

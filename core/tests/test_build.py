@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from common import CLI, EXAMPLE, ROOT, WEB, check, cli, deck, inspect, png, rules, tmp
+from common import CLI, EXAMPLE, ROOT, WEB, check, cli, deck, inspect, png, rules, run_probe, tmp
 
 
 def t_no_copies():
@@ -371,13 +371,17 @@ def t_new():
     cli("new", d, ok=2)
 
 
+def player_probe(html: Path, timeout: float = 300) -> subprocess.CompletedProcess:
+    js = Path(__file__).with_name("player_probe.mjs")
+    return run_probe(["node", str(js), str(html)], text=True, encoding="utf-8", timeout=timeout)
+
+
 def t_player():
     """deck.html の再生: → でページ送り・data-step は 1 つずつ・← で戻る・?print で全ページ"""
     root = deck({"a": '<section><p>最初から出ている文</p><p data-step="1">一つめ</p><p data-step="2">二つめ</p></section>', "b": "<section><p>次のページの文</p></section>"})
     out = tmp()
     cli("build", root, "--out", out, "--format", "png", ok=0)
-    js = Path(__file__).with_name("player_probe.mjs")
-    r = subprocess.run(["node", str(js), str(out / "deck.html")], capture_output=True, text=True, encoding="utf-8")
+    r = player_probe(out / "deck.html")
     check(r.returncode == 0, r.stderr)
     got = json.loads(r.stdout)
     check(got["seq"] == ["a0", "a1", "a2", "b0", "a2", "a1"], str(got))

@@ -76,10 +76,11 @@ def _served_url(workspace: Path) -> str:
     return url.rstrip("/")
 
 
-def _events(job: dict, env: dict, node: str, log: list[str]):
+def _events(job: dict, env: dict, node: str, log: list[str], left: list[str] | None = None):
     """node を起こし、経過を 1 つずつ返し、最後に終了コードを {"exit": rc} で返す。黙ったままなら打ち切る。
 
     node の標準入力は開いたままにする。閉じる（この呼び出しを抜ける・この Python が落ちる）と、node は Chrome を閉じて終わる。
+    子の組を止められなかった理由は left に足す。
     """
     try:
         proc = OS.popen_group([node, str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -98,6 +99,7 @@ def _events(job: dict, env: dict, node: str, log: list[str]):
     drain = threading.Thread(target=lambda: log.extend(proc.stderr), daemon=True)
     reader.start()
     drain.start()
+    done = False
     try:
         try:
             proc.stdin.write(json.dumps(job) + "\n")
@@ -111,23 +113,29 @@ def _events(job: dict, env: dict, node: str, log: list[str]):
                 raise Unmeasured("時間内に応答がありません")
             if line is None:
                 try:
-                    yield {"exit": proc.wait(timeout=STOP_TIMEOUT)}
+                    code = proc.wait(timeout=STOP_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     raise Unmeasured("測る処理が終わりません")
+                done = True
+                yield {"exit": code}
                 return
             if line.startswith("@@ "):
                 yield json.loads(line[3:])
     finally:
         try:
-            proc.stdin.close()                    # Chrome は node が閉じる
-        except OSError:
-            pass
-        if proc.poll() is None:
             try:
-                proc.wait(timeout=STOP_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                OS.kill_group(proc)
-        OS.end_group(proc)
+                proc.stdin.close()                # Chrome は node が閉じる
+            except OSError:
+                pass
+            if proc.poll() is None:               # この待ちは、合図で打ち切れる
+                try:
+                    proc.wait(timeout=STOP_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:                                  # 打ち切られても、必ず止める
+            _, stuck = OS.stop_reported(proc, done=done)
+            if stuck and left is not None:
+                left.append(stuck)
         drain.join(timeout=2)
 
 
@@ -167,7 +175,7 @@ def _measure(base: str, deck: str, out: Path, left: list[str]) -> tuple[int, dic
     job["profile"] = str(PL.open_slide_check_profile().resolve())
     chromes: list[int] = []
     try:
-        for event in _events(job, B.child_env(cfg), B.node(cfg)[0], log):
+        for event in _events(job, B.child_env(cfg), B.node(cfg)[0], log, left):
             if "total" in event:
                 total = event["total"]
             elif "page" in event:
@@ -256,6 +264,7 @@ def _run(a: argparse.Namespace, left: list[str]) -> list[str]:
 def main(argv: list[str]) -> int:
     a = parser().parse_args(argv)
     left: list[str] = []
+    restore = OS.exit_on_stop()      # 止められても、測る node の組を止めて終わる
     try:
         lines, unmeasured = _run(a, left), False
     except Exception as e:  # noqa: BLE001 - 検査は資料づくりを止めない。理由を 1 行出して 0 で終わる
@@ -264,6 +273,8 @@ def main(argv: list[str]) -> int:
         for remains in left:
             _say(f"片付けが終わっていません: {remains}", sys.stderr)
         raise
+    finally:
+        restore()
     if left:                                    # 最後の行だけ読んでも、正常に終わったと読めないようにする
         note = f"片付けが終わっていません: {' / '.join(left)}"
         lines = [f"{lines[0]} {note}"] if unmeasured else [*lines, note]
