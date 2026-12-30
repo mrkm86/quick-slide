@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -30,9 +31,29 @@ sys.modules[spec.name] = od
 spec.loader.exec_module(od)  # type: ignore[union-attr]
 
 
-# 第三者の表示（open-slide/LICENSE.third-party.md）に無くてはならない行
-NOTICE_LINES = ("Copyright (c) 2023 shadcn", "Copyright (c) 2022 Pablo Hdez")
-PERMISSION = "The above copyright notice and this permission notice shall be included in all"
+# 上流の根の LICENSE（改行は .gitattributes で LF）。許諾の本文・条件・免責の基準にするので、中身を固定する
+LICENSE_SHA256 = "c9d162644eab18fee59327c901e0b94dcc34f5bdc68c513b92c6d938aa96052f"
+# 第三者の表示（open-slide/LICENSE.third-party.md）の節と、その節に無くてはならない著作権の行
+NOTICE_SECTIONS = {"shadcn/ui": "Copyright (c) 2023 shadcn", "svgl": "Copyright (c) 2022 Pablo Hdez"}
+
+
+def mit_terms(text: str) -> str:
+    """MIT の `Permission is hereby granted` から末尾まで。空白と改行は 1 つの空白にそろえる。"""
+    return " ".join(text[text.index("Permission is hereby granted"):].split())
+
+
+def notice_problems(notices: str) -> list[str]:
+    """節ごとに、著作権の行と許諾の全文があるかを見る（どちらの原典も、本文は open-slide/LICENSE と同じ）。"""
+    terms = mit_terms((od.PACKAGE / "LICENSE").read_text(encoding="utf-8"))
+    sections = {part.splitlines()[0]: part for part in notices.replace("\r\n", "\n").split("\n## ")[1:]}
+    problems = []
+    for name, copyright_line in NOTICE_SECTIONS.items():
+        section = sections.get(name, "")
+        if copyright_line not in section.splitlines():
+            problems.append(f"{name}: 著作権の行が無い")
+        if terms not in " ".join(section.split()):
+            problems.append(f"{name}: 許諾の全文が無い")
+    return problems
 
 
 class FastTests(unittest.TestCase):
@@ -44,10 +65,20 @@ class FastTests(unittest.TestCase):
         return package, record
 
     def test_third_party_notices_travel_with_the_package(self) -> None:
+        self.assertEqual(hashlib.sha256((od.PACKAGE / "LICENSE").read_bytes()).hexdigest(), LICENSE_SHA256)
+        self.assertEqual(notice_problems((od.PACKAGE / "LICENSE.third-party.md").read_text(encoding="utf-8")), [])
+
+    def test_a_cut_in_either_notice_is_reported(self) -> None:
         text = (od.PACKAGE / "LICENSE.third-party.md").read_text(encoding="utf-8")
-        for line in NOTICE_LINES:
-            self.assertIn(line, text.splitlines())
-        self.assertEqual(text.count(PERMISSION), len(NOTICE_LINES))
+        head, *sections = text.split("\n## ")
+        self.assertEqual([part.splitlines()[0] for part in sections], list(NOTICE_SECTIONS))
+        for i, name in enumerate(NOTICE_SECTIONS):
+            for start in ("Permission is hereby granted", "The above copyright notice", 'THE SOFTWARE IS PROVIDED "AS IS"'):
+                paragraphs = sections[i].split("\n\n")
+                kept = [p for p in paragraphs if not p.startswith(start)]
+                self.assertEqual(len(kept), len(paragraphs) - 1, f"{name}: {start}")
+                cut = [*sections[:i], "\n\n".join(kept), *sections[i + 1:]]
+                self.assertEqual(notice_problems("\n## ".join([head, *cut])), [f"{name}: 許諾の全文が無い"], start)
 
     def test_dist_matches_the_record(self) -> None:
         self.assertEqual(od.check(), [])
@@ -133,9 +164,7 @@ class RealTests(unittest.TestCase):
             for name in ("LICENSE", "LICENSE.third-party.md"):
                 self.assertEqual(tar.extractfile(f"package/{name}").read(), (od.PACKAGE / name).read_bytes(), name)
             notices = tar.extractfile("package/LICENSE.third-party.md").read().decode("utf-8")
-        for line in NOTICE_LINES:
-            self.assertIn(line, notices.splitlines())
-        self.assertEqual(notices.count(PERMISSION), len(NOTICE_LINES))
+        self.assertEqual(notice_problems(notices), [])
         self.assertEqual(sorted(n.removeprefix("package/dist/") for n in names if n.startswith("package/dist/")),
                          sorted(od.hashes(od.PACKAGE / "dist")))
         # 3. 空の作業場所に入れて、画面が開く
