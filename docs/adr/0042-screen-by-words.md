@@ -1,6 +1,7 @@
 # 0042. 言葉で直す画面（studio）と、描き手・書き手の差し替え
 
 - 状態: 採用（2026-12-26）
+- 追記（2026-12-31）: この画面は [ADR 0067](0067-drop-studio-screen.md) で外した（ここの決定は記録として残す）
 - 関わる所: `src/quick_slide/studio/`・`web/studio/`・`core/slidecore/painter.py`・`skills/quick-slide/scripts/slide.py` の `screen`
 
 ## 困っていたこと

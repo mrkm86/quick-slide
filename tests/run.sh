@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 言葉で直す画面・導入と更新・公開前の検査のテスト。これ1本で全部走る（芯と描き方のテストは core/tests・skills/image-slide/tests の run.sh）。
+# 導入と更新・公開前の検査のテスト。これ1本で全部走る（芯と描き方のテストは core/tests・skills/image-slide/tests の run.sh）。
 #
 # 方針:
-#   - 実の置き場（~/.quick-slide）を読まない・書かない。画面は使い捨てのフォルダと、空いている番号で立てる
-#   - 本物のブラウザ（ヘッドレス Chrome）で画面を開く試験は tests/live。Chrome が無ければ skip する
+#   - 実の置き場（~/.quick-slide）を読まない・書かない。使い捨てのフォルダを使う
+#   - 本物のブラウザ（ヘッドレス Chrome）を使う試験の道具は tests/live。Chrome が無ければ skip する
 #   - 本物の claude / codex は呼ばない。絵を描く手の既定を「呼ばれたら落ちる」偽物にしておき、
 #     試験は自分で偽物を差す。描いた絵のキャッシュも使い捨てのフォルダへ
 #   - .pyc を書かない（このリポは配布物そのもので、__pycache__ を残さない）

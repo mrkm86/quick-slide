@@ -31,8 +31,8 @@
 | `skills/quick-slide/` | 会話の入口。3 つの描き方を選んで混ぜ、言葉での直しを「どのページの・どの層を・どうする」に読み替える（`docs/adr/0041-edits-by-name.md`）。導入と更新は `references/setup.md` |
 | `open-slide/` | 上流 open-slide（MIT）の core を取り込んだもの。手で直す前に `docs/UPSTREAM.md`（更新の取り込み・dist の作り直し。`docs/adr/0062-open-slide-in-this-repo.md`） |
 | `samples/decks/` | 資料のフォルダの見本 4 冊（図解・1 枚絵・動き・混ぜた 1 冊）。試験と一覧の画像もここを読む |
-| `src/quick_slide/studio/`・`web/studio/` | 言葉で直す画面（`slide.py screen <作業フォルダ>`）。資料のフォルダをそのまま映す。DB は使わない（`docs/adr/0042-screen-by-words.md`） |
-| `src/quick_slide/`（上のほか） | 画面が使う部品（CLI の探し方・子プロセスの起こし方・文を書く CLI の呼び方）と、版の番号・更新の確かめ。**`__init__.py` の場所と `__version__ = "…"` の形は変えない**（手元に入っている前の版の更新の道具が、ここを読んで成功を判定する） |
+| `web/assets/` | 画面のロゴとアイコンの元（`icon.svg`・`favicon.png`） |
+| `src/quick_slide/` | 版の番号・更新の確かめと、芯の CLI の探し方・OS の違いを読むだけの入口。**`__init__.py` の場所と `__version__ = "…"` の形は変えない**（手元に入っている前の版の更新の道具が、ここを読んで成功を判定する） |
 | `CHANGELOG.md`・`tools/release.py` | 版ごとの変更（そのまま GitHub のリリースの本文になる）と、版を上げる手伝い。手順は `docs/RELEASING.md` |
 
 何を芯に置き、何を描き方ごとに置くかは [`core/PRINCIPLES.md`](core/PRINCIPLES.md)。18 観点のいまの状態は [`core/MATRIX.md`](core/MATRIX.md)。
@@ -51,7 +51,7 @@
 ```bash
 bash skills/image-slide/tests/run.sh   # 本物の Codex は呼ばない
 bash core/tests/run.sh                 # 芯と 3 つの描き方（本物の Chrome で描いて測る）
-bash tests/run.sh                      # 画面・導入・更新（本物のヘッドレス Chrome で画面を開く試験を含む）
+bash tests/run.sh                      # 導入・更新・公開前の検査（open-slide の画面を本物のブラウザで開く試験は、環境変数で有効にする）
 QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh   # 上に加えて「配った機体」の通し（写しと空の HOME で導入から書き出しまで。puppeteer-core と Chrome を落とす）
 ```
 
