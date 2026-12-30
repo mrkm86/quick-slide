@@ -12,7 +12,11 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import sys
+import tempfile
+import time
+import uuid
 
 APP = "quick-slide"
 FALLBACK = {"slide": "html-slide"}
@@ -60,6 +64,19 @@ def open_slide_root(base: pathlib.Path | None = None) -> pathlib.Path:
 def open_slide_workspace(base: pathlib.Path | None = None) -> pathlib.Path:
     """Quick Slide が作る open-slide の作業場所（docs/adr/0063）。"""
     return open_slide_root(base) / "workspace"
+
+
+def open_slide_check_run(deck: str, parent: pathlib.Path | None = None) -> pathlib.Path:
+    """open-slide の検査 1 回分の PNG の置き場を、新しく作って返す。parent を省けばデータの置き場の下（docs/adr/0065）。"""
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", deck)[:60] or "deck"
+    parent = parent or home() / "open-slide-check"
+    parent.mkdir(parents=True, exist_ok=True)
+    return pathlib.Path(tempfile.mkdtemp(prefix=f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-", dir=parent))
+
+
+def open_slide_check_profile() -> pathlib.Path:
+    """open-slide の検査 1 回分の Chrome のプロファイルの置き場（まだ無いパス）。ここでは何も作らない。作るのは Chrome を起こす側。"""
+    return home() / "open-slide-check-profiles" / uuid.uuid4().hex
 
 
 def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:

@@ -1,4 +1,5 @@
 """試験の小道具。"""
+import hashlib
 import json
 import os
 import subprocess
@@ -63,3 +64,21 @@ def inspect(root: Path, *args, rc=None) -> dict:
 def rules(rep: dict, pid: str, level="error") -> list:
     p = next(p for p in rep["pages"] if p["id"] == pid)
     return [f["rule"] for f in p["findings"] if f["level"] == level]
+
+
+def snapshot_all(root: Path) -> dict:
+    """root の下の全部（ファイルの内容と更新時刻・リンクの先・フォルダ）。何も除かない。"""
+    out = {}
+    for base, dirs, files in os.walk(root):
+        for name in (*dirs, *files):
+            p = Path(base) / name
+            key, st = p.relative_to(root).as_posix(), p.lstat()
+            if p.is_symlink():
+                out[key] = ("link", os.readlink(p), st.st_mtime_ns)
+            elif p.is_dir():
+                out[key] = ("dir", st.st_mtime_ns)
+            elif not p.is_file():                         # 名前付きパイプなどは、読むと止まる
+                out[key] = ("other", st.st_mtime_ns)
+            else:
+                out[key] = (hashlib.sha256(p.read_bytes()).hexdigest(), st.st_mtime_ns)
+    return out

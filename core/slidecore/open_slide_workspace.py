@@ -63,6 +63,12 @@ NODE_MISSING = f"Node.js が見つかりません。{NODE_MESSAGE}"
 NPM_MESSAGE = "npm を含む Node.js を入れてください。"
 RESTART_MESSAGE = "起動中のサーバを確認できません。`--stop` で止めてから開き直してください。"
 NOT_RUNNING = "動いていません"
+# 新しく作る作業場所の案内文に足す 1 行（docs/adr/0065）。印があれば足さない。版で変わる実行ファイルの場所は書かない
+CHECK_MARK = "<!-- quick-slide:open-slide-check -->"
+CHECK_NOTE = ("ページを書いた・直したあとは、検査を流して、出た物を直してから渡す"
+              f"（Quick Slide の入口のスキルの手順に従う）。 {CHECK_MARK}")
+CHECK_SKIPPED = ("案内: 作業場所の案内文に検査手順を追記できませんでした。"
+                 "ページを書いた・直した後は Quick Slide の入口のスキルの検査手順に従ってください。")
 DECK_ID = re.compile(r"[A-Za-z0-9_-]+")
 STAGING_PREFIX = "creating-"
 STAGING_NAME = re.compile(STAGING_PREFIX + r"[a-z0-9_]{8}")     # tempfile.mkdtemp が付ける形
@@ -230,6 +236,41 @@ def _remove_sample(stage: Path) -> None:
     (stage / "slides").mkdir(exist_ok=True)
 
 
+def _add_check_note(stage: Path) -> bool:
+    """確定前の作業場所の案内文（AGENTS.md と、別の実体の CLAUDE.md）の末尾に 1 行足す。足せなかった物があれば True。
+
+    案内文の形が想定と違っても、導入は止めない。2 つは別々に扱い、足せる方には足す。追記だけなので、元の中身は切り詰めない。
+    AGENTS.md はリンクを追わない。CLAUDE.md のリンクは、行き先が一時の場所の中の通常のファイルのときだけ追う。
+    """
+    agents, claude = stage / "AGENTS.md", stage / "CLAUDE.md"
+    skipped = noted = False                               # noted: AGENTS.md の実体に 1 行がある
+    for note in (agents, claude):
+        try:
+            if note == claude:
+                if not os.path.lexists(claude):
+                    continue                              # 無くてよい
+                target = claude.resolve()
+                if not (target.is_relative_to(stage.resolve()) and target.is_file()):
+                    skipped = True
+                    continue
+                if noted and os.path.samefile(agents, target):
+                    continue                              # 同じ実体に、もう 1 行がある
+            elif agents.is_symlink() or not agents.is_file():
+                skipped = True
+                continue
+            else:
+                target = agents
+            data = target.read_bytes()
+            if CHECK_MARK.encode("utf-8") not in data:
+                gap = b"" if not data or data.endswith(b"\n") else b"\n"
+                with target.open("ab") as out:
+                    out.write(gap + f"\n{CHECK_NOTE}\n".encode("utf-8"))
+            noted = noted or note == agents
+        except (OSError, RuntimeError):                   # RuntimeError は、輪になったリンクの resolve()
+            skipped = True
+    return skipped
+
+
 def _check_source() -> None:
     """同梱の配布元が、入れる版のものであること。合わなければ、公開の版に切り替えずに止まる。"""
     try:
@@ -351,10 +392,13 @@ def _ensure_locked(base: Path | None) -> Path:
         integrity = _pack(npm, stage, log)
         _run_step([npm, "install", "--no-audit", "--no-fund", "--save-exact", f"./{CORE_TARBALL}"], stage, log, INSTALL_TIMEOUT)
         _verify(stage, integrity)
+        skipped = _add_check_note(stage)
         if not _commit(stage, ws):                # 待っている間に、ほかが置いた
             status, detail = workspace_status(base)
             if status != "ok":
                 raise _incomplete(ws, detail)
+        elif skipped:                             # 知らせるのは、自分の作った物が作業場所になったときだけ
+            print(CHECK_SKIPPED, file=sys.stderr, flush=True)
     finally:
         _remove_staging(staging)
     return ws
