@@ -43,14 +43,14 @@ def _one_line(text: object) -> str:
     return " ".join(str(text).split())[:300]
 
 
+def _say(line: str, file=None) -> None:
+    """1 行出す。画面の側が絵文字の途中で切った字（片割れ）は、そのまま書くと例外になるので置き換える。"""
+    print(line.encode("utf-8", "replace").decode("utf-8"), file=file, flush=True)
+
+
 def _reason(text: str, deck: str) -> str:
     """測れない理由を出す形にする。デッキが無いときの open-slide の英語の文だけ、日本語にする。"""
-    head = "Slide not found: "
-    if not text.startswith(head):
-        return text
-    named = text[len(head):].strip()
-    cut = len(text.encode("utf-16-le")) // 2 >= 160       # node の側が 160 字で切る（長い id は途中まで）
-    return f"そのデッキがありません（{deck}）" if named == deck or (cut and deck.startswith(named)) else text
+    return f"そのデッキがありません（{deck}）" if text.strip() == f"Slide not found: {deck}" else text
 
 
 def _given_url(url: str) -> str:
@@ -255,11 +255,11 @@ def main(argv: list[str]) -> int:
         lines, unmeasured = [f"測れなかった: {_one_line(e) or type(e).__name__}"], True
     except BaseException:                       # 中断でも、残した物は言う
         for remains in left:
-            print(f"片付けが終わっていません: {remains}", file=sys.stderr, flush=True)
+            _say(f"片付けが終わっていません: {remains}", sys.stderr)
         raise
     if left:                                    # 最後の行だけ読んでも、正常に終わったと読めないようにする
         note = f"片付けが終わっていません: {' / '.join(left)}"
         lines = [f"{lines[0]} {note}"] if unmeasured else [*lines, note]
     for line in lines:
-        print(line, flush=True)
+        _say(line)
     return 0

@@ -306,19 +306,30 @@ def t_cannot_measure():
 
 
 def t_missing_deck_reason():
-    """デッキが無いときの英語の文だけを日本語にする（長い id で文が切れても）。ほかの文はそのまま"""
+    """デッキが無いときの英語の文だけを日本語にする。文が途中で切れた長い id は、英語のままで 1 行。ほかの文はそのまま"""
     long = "long-" * 36                                    # 180 字
     unrelated = "このページは描けない " + "x" * 200
     decks = {name: [("missing", text)] for name, text in (
         ("gone", "Slide not found: gone"), (long, f"Slide not found: {long}"), ("broken", unrelated),
-        ("other", "Slide not found: elsewhere"), ("oth", "Slide not found: other"))}
+        ("other", "Slide not found: elsewhere"))}
     with site(decks) as s:
         said = {name: run(name, "--url", s.url).strip() for name in decks}
-    for name in ("gone", long):
-        check(said[name] == f"測れなかった: そのデッキがありません（{name}）", said[name])
+    check(said["gone"] == "測れなかった: そのデッキがありません（gone）", said["gone"])
+    only_line(said[long], "Slide not found: long-")
     check(said["broken"] == f"測れなかった: {unrelated[:160]}", said["broken"])
     check(said["other"] == "測れなかった: Slide not found: elsewhere", said["other"])
-    check(said["oth"] == "測れなかった: Slide not found: other", said["oth"])       # 短い文は、先頭が合うだけでは替えない
+
+
+def t_cut_emoji():
+    """node の側が絵文字の途中で切った文も、例外にせず出す（長い id の理由・指摘の字の先頭 20 字）"""
+    deck = "a" * 142 + "\U0001F600" + "b" * 30                  # 理由の 160 字目が、絵文字の片割れ
+    body = text("あ" * 19 + "\U0001F600の続き", style="font-size:20px")
+    with site({deck: [("missing", f"Slide not found: {deck}")], "cut": [body]}) as s:
+        for name, want in ((deck, "測れなかった: Slide not found: "), ("cut", "p1: 小さい字「" + "あ" * 19)):
+            r = subprocess.run([sys.executable, str(SLIDE), "open-slide-check", name, "--url", s.url],
+                               env={**os.environ, "QUICK_SLIDE_HOME": str(tmp())}, stdin=subprocess.DEVNULL, capture_output=True,
+                               encoding="utf-8", timeout=300)
+            check(r.returncode == 0 and "Traceback" not in r.stderr and r.stdout.startswith(want), f"{r.returncode}\n{r.stdout}\n{r.stderr}")
 
 
 def t_out_keeps_old_files():
