@@ -1,4 +1,4 @@
-// 起きている Chrome につなぎ、open-slide の画面の Download のメニューを押して書き出す（docs/adr/0060）。
+// 起きている Chrome につなぎ、open-slide の画面の Download のメニューを押して書き出す（docs/adr/0064）。
 //
 //   node open_slide_export.mjs <job.json>
 //

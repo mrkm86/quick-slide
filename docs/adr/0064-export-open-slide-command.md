@@ -1,4 +1,4 @@
-# 0060 open-slide の書き出しの命令は、共通の芯に置き、作業場所の写しから出す
+# 0064 open-slide の書き出しの命令は、共通の芯に置き、作業場所の写しから出す
 
 - 状態: 採用（2026-12-30）
 - 関係: [ADR 0058](0058-export-open-slide-from-outside.md)（外から命令で動かせることの確かめ）
@@ -26,7 +26,7 @@
 - **読み込んだ面は積み上げて覚える。** stylesheet に規則を足した直後は `document.fonts` の `loaded` が一時的に消える。その瞬間の状態で絞ると、画像の字が黙って代わりの書体になる
 - **取れない・応答しない配信元と、合計 64 MB を超えるフォントは、作り始める前に断る。** 画像の PPTX と編集できる PPTX が対象。open-slide の画面自身の書体は見ない。画面が読み直されたら前の失敗は捨て、あとで取れた URL は外す。あとのページで読み込まれる分は、公開の前にもう一度確かめる。`--format pdf` だけのときは、返らない URL を切って代わりの書体で出し、警告する（切らないと PDF も時間切れになる）
 - **編集できる PPTX では擬似要素の背景が落ちることがある。** open-slide の変換の限界で、この命令では直さない。画像の PPTX を使う
-- 作業場所の判定は `core/slidecore/open_slide_ws.py` に移し、`image_slide.py open-slide` と共に使う
+- 作業場所の確かめ（`check`・`Stop`・`DECK_ID`）は `core/slidecore/open_slide_workspace.py`（[ADR 0063](0063-open-slide-workspace.md)）に置き、`image_slide.py open-slide` と共に使う。Node の版と、パッケージの名前と版も同じ所を読む
 
 ## 却下した案
 

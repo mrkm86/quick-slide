@@ -1,4 +1,4 @@
-"""open-slide のデッキを、作業場所の写しから、裏のブラウザで PDF・PPTX に書き出す（`slide.py export-open-slide`・docs/adr/0060）。
+"""open-slide のデッキを、作業場所の写しから、裏のブラウザで PDF・PPTX に書き出す（`slide.py export-open-slide`・docs/adr/0064）。
 
 利用者の作業場所には書かない。写した先で `open-slide dev` と Chrome（headless shell）を起こし、画面の Download の
 メニューを押して保存する（core/web/open_slide_export.mjs）。全部の形式がそろい、子プロセスを止めてから、出力先を置き換える。

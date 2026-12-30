@@ -1,4 +1,4 @@
-// open-slide の画像化（html-to-image）に渡るフォントの CSS を、画面が実際に読み込んだ面だけに減らす（docs/adr/0060）。
+// open-slide の画像化（html-to-image）に渡るフォントの CSS を、画面が実際に読み込んだ面だけに減らす（docs/adr/0064）。
 //
 // html-to-image は、@import や別の場所の <link> の CSS を見つけると、中の url() を使う使わないに関係なく全部取って
 // data URL にし、画面の stylesheet に足す。呼ぶたびに・@import の数だけ積み上がるので、細かく分かれた日本語の Web
