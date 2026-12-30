@@ -1,4 +1,5 @@
 """絵のページを、open-slide の作業場所のデッキに足す（`image_slide.py open-slide`・docs/adr/0057）。
+`--page` を付けると、既にあるページ 1 枚を描き直して、画像の指定だけを差し替える（docs/adr/0061）。
 
 流れ: 台本から注文を組む → 作業場所とデッキを確かめる（書けない形なら描かない）→ 絵を描く（codex・hand）→ 16:9 にそろえて
 ロゴを焼く → 新しい名前で assets/ に置く → index.tsx を書く直前に読み直して、足すページの分だけ挿入し、一度に置き換える。
@@ -6,7 +7,11 @@
 1 回の実行には ID が付く。描いた絵と記録は、置き場（places.open_slide_run）に残り、`--resume <ID>` で続きから流せる。
 描けた絵は描き直さず、仕上げた絵は作り直さず、追記済みのページは足さない。
 
-終了コード: 0=全部足した / 1=足せなかったページがある・書けなかった / 2=台本・引数・作業場所の誤り / 4=依存不足・認証
+差し替えの流れ: デッキのページ番号で対象を固定する（部品の名前・import・画像の中身）→ 台本の 1 枚を描く → 新しい名前で
+assets/ に置く → 書く直前に対象を部品の名前で確かめ直して、画像の import の文字だけを置き換える。古い絵は消さない。
+
+終了コード: 0=全部足した・差し替えた / 1=足せなかったページがある・書けなかった・描く間に対象が変わった /
+2=台本・引数・作業場所・指定したページの誤り / 4=依存不足・認証
 """
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ from pathlib import Path
 import compose as C
 import layout as L
 import open_slide_tsx as T
+import prompt as P
 import script_io as S
 import styles as ST
 from slidecore import browser as B
@@ -48,6 +54,9 @@ DECK_ID = re.compile(r"[A-Za-z0-9_-]+")
 # 続きで同じ注文を組み直すのに要る引数（パスは、始めたときの作業フォルダに対する絶対パスにして残す）
 ARGS = ("script", "theme", "logo", "logo_white", "logo_position", "watermark", "ref", "style", "style_note", "image_look", "layout")
 PATH_ARGS = ("script", "logo", "logo_white", "ref", "style", "layout")   # theme の相対パスは、台本のフォルダから読む
+REPLACE_ARGS = ("page", "script_page", "note", "remake")      # 差し替えの指定。0 や空の文字も「指定した」と数える
+MADE = re.compile(r"qs-([0-9a-f]{12})-p(\d{2,})\.png")          # asset_name() が付ける名前
+RETRY = object()
 
 
 class Stop(Exception):
@@ -171,8 +180,43 @@ def place_asset(ws: Workspace, name: str, final: Path) -> None:
         raise Stop(f"assets/{name} に別の中身がある。上書きしないのでやめた", 1)
 
 
+def edit_index(ws: Workspace, edit):
+    """index.tsx を 1 回書き換えてみる。edit(読んだ bytes) は (書く bytes か None, 返す値)。
+
+    直前の保存から QUIET 秒は待ち、一時ファイルを書き切ってから、読んだときと変わっていないことを見て置き換える。
+    待った・置き換える前に変わったときは RETRY（呼ぶ側が読み直す）。"""
+    st = ws.index.stat()
+    age = NOW() - st.st_mtime
+    if age < QUIET:
+        SLEEP(min(QUIET - age, QUIET) + 0.05)
+        return RETRY
+    old = ws.index.read_bytes()
+    new, result = edit(old)
+    if new is None:
+        return result
+
+    def unchanged() -> bool:
+        ws.check_place()
+        now = ws.index.stat()
+        return (now.st_mtime_ns, now.st_size) == (st.st_mtime_ns, st.st_size) and ws.index.read_bytes() == old
+
+    return result if put(ws.index, new, mode=st.st_mode & 0o777, check=unchanged) else RETRY
+
+
 def write_deck(ws: Workspace, pages: list[dict], title: str, theme: str | None) -> tuple[list[dict], bool]:
     """pages（{file, final, alt, notes}）をデッキに足す。(すでに index.tsx にあって足さなかったページ, デッキを作ったか)。"""
+    def add(old: bytes):
+        here = [p for p in pages if p["file"].encode("ascii") in old]
+        todo = [p for p in pages if p not in here]
+        if not todo:
+            return None, here
+        before = ws.parse(old)
+        new = T.add_pages(old, before, todo)
+        T.check_result(before, ws.parse(new), todo)
+        for p in todo:
+            place_asset(ws, p["file"], p["final"])
+        return new, here
+
     deadline = time.monotonic() + WRITE_LIMIT
     while time.monotonic() < deadline:
         ws.check_place()
@@ -184,30 +228,168 @@ def write_deck(ws: Workspace, pages: list[dict], title: str, theme: str | None) 
             if create(ws.index, data):
                 return [], True
             continue                                    # 先に作られた。そのデッキへの追記にする
-        st = ws.index.stat()
-        age = NOW() - st.st_mtime
-        if age < QUIET:
-            SLEEP(min(QUIET - age, QUIET) + 0.05)
-            continue
-        old = ws.index.read_bytes()
-        here = [p for p in pages if p["file"].encode("ascii") in old]
-        todo = [p for p in pages if p not in here]
-        if not todo:
-            return here, False
-        before = ws.parse(old)
-        new = T.add_pages(old, before, todo)
-        T.check_result(before, ws.parse(new), todo)
-        for p in todo:
-            place_asset(ws, p["file"], p["final"])
-
-        def unchanged() -> bool:
-            ws.check_place()
-            now = ws.index.stat()
-            return (now.st_mtime_ns, now.st_size) == (st.st_mtime_ns, st.st_size) and ws.index.read_bytes() == old
-
-        if put(ws.index, new, mode=st.st_mode & 0o777, check=unchanged):
+        here = edit_index(ws, add)
+        if here is not RETRY:
             return here, False
     raise Stop("デッキが書き換わり続けているので、書くのをやめた", 1)
+
+
+# --- 1 ページの差し替え ------------------------------------------------------------------
+
+def picture(ws: Workspace, name: str) -> bytes:
+    """assets/ の中の通常のファイルの中身。作業場所の外を指すもの・リンクは読まない。"""
+    ws.check_place()
+    path = ws.assets / name
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(ws.root):
+        raise Stop(f"画像が通常のファイルではない: {path}", 1)
+    return path.read_bytes()
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def find_target(ws: Workspace, source: bytes, rep: dict) -> tuple[dict, dict]:
+    """始めたときに固定した部品のページ。番号は使わない（並べ替えてあってもよい）。(解析, 対象)。"""
+    ast = ws.parse(source)
+    return ast, T.read_target(ast, source, component=rep["component"])
+
+
+def same_target(ws: Workspace, target: dict, rep: dict) -> None:
+    if (target["local"], target["source"]) != (rep["local"], rep["source"]) or sha(picture(ws, target["name"])) != rep["sha256"]:
+        raise Stop(f"描く間に、{target['component']} のページの画像の指定か中身が変わったので、差し替えない", 1)
+
+
+def applied(ws: Workspace, target: dict, new_file: str, final: Path) -> bool:
+    """対象が、もうこの実行の絵を指しているか（書いた直後に止まった実行の続き）。"""
+    if target["name"] != new_file:
+        return False
+    if not final.is_file() or picture(ws, new_file) != final.read_bytes():
+        raise Stop(f"assets/{new_file} が、この実行で仕上げた絵と違う", 1)
+    return True
+
+
+def write_replaced(ws: Workspace, rep: dict, new_file: str, final: Path) -> int:
+    """対象のページの画像の指定を差し替える。返すのは、書いた時点のページ番号。"""
+    new_source = f"./assets/{new_file}"
+
+    def swap(old: bytes):
+        before, target = find_target(ws, old, rep)
+        if applied(ws, target, new_file, final):
+            return None, target["number"]
+        same_target(ws, target, rep)
+        new = T.replace_image(old, target, new_source)
+        T.check_replaced(before, ws.parse(new), target, new_source)
+        place_asset(ws, new_file, final)
+        return new, target["number"]
+
+    deadline = time.monotonic() + WRITE_LIMIT
+    while time.monotonic() < deadline:
+        ws.check_place()
+        number = edit_index(ws, swap)
+        if number is not RETRY:
+            return number
+    raise Stop("デッキが書き換わり続けているので、書くのをやめた", 1)
+
+
+def prepare_replace(a, host, pl: dict, ws: Workspace) -> tuple[dict, Path | None]:
+    """描く前の確かめ。(記録に残す指定, 微修正の土台にする原画)。何も書かない。"""
+    if not ws.index.exists():
+        raise Stop(f"差し替えるデッキが無い: {ws.index}")
+    no = a.page if a.script_page is None else a.script_page
+    if no > len(pl["pages"]):
+        raise Stop(f"台本の {no} 枚目は無い（台本は {len(pl['pages'])} 枚。--script-page で指定できる）")
+    source = ws.index.read_bytes()
+    try:
+        target = T.read_target(ws.parse(source), source, number=a.page)
+    except T.Refused as e:
+        raise Stop(f"{ws.index} には書かない: {e}")
+    try:
+        current = picture(ws, target["name"])
+    except Stop as e:
+        raise Stop(str(e))                                  # 描く前の誤りは rc=2
+    mode = "new" if a.note is None else "remake" if a.remake else "minor"
+    base = None
+    if mode == "minor":
+        made = MADE.fullmatch(target["name"])
+        old = PL.open_slide_run(made.group(1)) if made else None
+        final = old / "final" / f"p{made.group(2)}.png" if old else None
+        raw = old / "assets" / "gen" / f"p{made.group(2)}-image.png" if old else None
+        if not (final and final.is_file() and final.read_bytes() == current and drawn(raw)):
+            raise Stop(f"{a.page} ページ目の今の絵の原画が確かめられないので、微修正の土台が無い。--remake --note で作り直す")
+        base = raw
+        refs = len(pl["pages"][no - 1]["refs"]) + 1
+        if refs > host.MAX_REFS:
+            raise Stop(f"台本の {no} 枚目: 参照画像が土台を足して {refs} 枚（上限 {host.MAX_REFS} 枚）。--remake --note で作り直す")
+    return {"page": a.page, "script_page": no, "mode": mode, "note": a.note, "component": target["component"],
+            "local": target["local"], "source": target["source"], "sha256": sha(current), "alt": target["alt"],
+            "base_sha256": sha(base.read_bytes()) if base else None, "done": False}, base
+
+
+def announce(rep: dict, pl: dict) -> None:
+    """何を何で描き直すかを、描く前に言う（台本のページの取り違えに気づけるように）。"""
+    no = rep["script_page"]
+    print(f"デッキの {rep['page']} ページ目（今の alt「{rep['alt']}」）を、台本の {no} 枚目（見出し「{pl['pages'][no - 1]['alt']}」）で描き直す",
+          flush=True)
+    made = MADE.fullmatch(rep["source"].rsplit("/", 1)[1])
+    if made and int(made.group(2)) != no:
+        log(f"警告: 今の画像は台本の {int(made.group(2))} 枚目で作った名前だが、台本の {no} 枚目で描く。違うときは --script-page で指定する")
+
+
+def order_revision(rep: dict, pl: dict, run_dir: Path) -> None:
+    """追加の言葉と土台を、描く指示に足す。始めも続きも、記録から同じように組む。"""
+    if rep["note"] is None:
+        return
+    pg = pl["pages"][rep["script_page"] - 1]
+    base_no = None
+    if rep["mode"] == "minor":
+        base = run_dir / "base.png"
+        if not base.is_file() or sha(base.read_bytes()) != rep["base_sha256"]:
+            raise Stop(f"土台の絵が、始めたときと違う: {base}", 1)
+        pg["refs"] = [*pg["refs"], base]
+        base_no = len(pg["refs"])
+    pg["text"] += "\n\n" + P.revision_part(rep["mode"], rep["note"], base_no)
+
+
+def replace_page(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, cfg: dict) -> int:
+    run_id, rep = record["id"], record["replace"]
+    if rep["done"]:
+        print("この実行の差し替えは、終わっている")
+        return 0
+    pg = pl["pages"][rep["script_page"] - 1]
+    new_file = asset_name(run_id, pg["no"])
+    final = run_dir / "final" / f"p{pg['no']:02d}.png"
+    again = f"続きは: image_slide.py open-slide --resume {run_id}"
+    rc = 0
+    try:
+        ws.check_place()
+        target = find_target(ws, ws.index.read_bytes(), rep)[1]
+        if applied(ws, target, new_file, final):
+            number = target["number"]
+        else:
+            same_target(ws, target, rep)
+            order_revision(rep, pl, run_dir)
+            if not drawn(raw_path(run_dir, pg["no"])):
+                rc = draw(host, pl, run_dir, [pg], cfg, a.parallel, a.retries)
+            if not drawn(raw_path(run_dir, pg["no"])):
+                say_failed([pg], run_dir, cfg)
+                log("index.tsx は変えていない")
+                print(again, file=sys.stderr)
+                return rc or 1
+            compose(host, pl, run_dir, [pg], cfg)
+            number = write_replaced(ws, rep, new_file, final)
+        rep["done"] = True
+        save_record(run_dir, record)
+    except (Stop, T.Refused, OSError) as e:
+        print(f"NG: 差し替えられなかった: {e}", file=sys.stderr)
+        print(again, file=sys.stderr)
+        return 4 if rc == 4 else e.rc if isinstance(e, Stop) else 1
+    print(f"差し替えた: デッキの {number} ページ目の画像 → {ws.index}（前の絵は assets/ に残る）")
+    print("ページの alt とノートは変えていない")
+    if ws.slides != "slides":
+        print("注: slidesDir を変えた作業場所では、open-slide 2.6.0 の Design パネルの保存が効かない")
+    print("画面で同じデッキを開いているときは、再読み込みしてください")
+    return rc
 
 
 # --- 実行の記録 --------------------------------------------------------------------------
@@ -339,6 +521,10 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--style-note", help="スタイルへの追加の注文")
     ap.add_argument("--image-look", choices=list(ST.IMAGE_LOOKS), help="絵の部分の画風")
     ap.add_argument("--layout", action="append", help="持ち込みのレイアウト（YAML）。何度でも")
+    ap.add_argument("--page", type=int, help="差し替えるページ（デッキの 1 から数えた番号）。付けなければページを足す")
+    ap.add_argument("--script-page", type=int, help="描くのに使う台本のページ（省けば --page と同じ番号）")
+    ap.add_argument("--note", help="差し替える絵の直しの指示（今の絵を土台にする）")
+    ap.add_argument("--remake", action="store_true", default=None, help="--note の直しで、今の絵を土台にせず作り直す")
     ap.add_argument("--parallel", type=int, help="同時に描く数")
     ap.add_argument("--retries", type=int, default=1, help="1 枚ごとの描き直しの回数（既定 1）")
     ap.add_argument("--resume", metavar="実行ID", help="前の実行の続き（ほかは --parallel と --retries だけ）")
@@ -364,7 +550,7 @@ def run(a, host) -> int:
     cfg = S.load_config()
     if a.resume:
         extra = [k for k in (*ARGS, "workspace", "deck", "open_slide_theme") if getattr(a, k, None)]
-        if extra:
+        if extra or any(getattr(a, k) is not None for k in REPLACE_ARGS):
             raise Stop("--resume に足せるのは --parallel と --retries だけ")
         if not RUN_ID.fullmatch(a.resume):
             raise Stop(f"実行 ID の形ではない: {a.resume!r}")
@@ -377,6 +563,7 @@ def run(a, host) -> int:
     else:
         if not (a.workspace and a.deck and a.script):
             raise Stop("--workspace・--deck・--script が要る（続きは --resume <実行ID>）")
+        check_replace_args(a)
         run_id, record = secrets.token_hex(6), None
         run_dir = PL.open_slide_run(run_id)
         args = types.SimpleNamespace(**absolute_args(a))
@@ -390,24 +577,50 @@ def run(a, host) -> int:
     mark = fingerprint(pl)
     if record is None:
         ws = Workspace(a.workspace, a.deck)
-        ws.check_deck()
+        replace, base = None, None
+        if a.page is None:
+            ws.check_deck()
+        else:
+            replace, base = prepare_replace(a, host, pl, ws)
         record = {"id": run_id, "workspace": str(ws.root), "deck": ws.deck_id, "args": vars(args),
                   "theme": a.open_slide_theme, "fingerprint": mark, "added": []}
         run_dir.mkdir(parents=True)
+        if replace:
+            record["replace"] = replace
+            if base:                    # raw_path() には置かない（描き終えた絵と見なされる）
+                put(run_dir / "base.png", base.read_bytes())
         save_record(run_dir, record)
     else:
         if record["fingerprint"] != mark:
             raise Stop("台本・色・ロゴ・キャラの絵のどれかが、始めたときと変わっている。元に戻すか、残りのページを新しく実行する")
         ws = Workspace(record["workspace"], record["deck"])
     print(f"実行 ID: {run_id}", flush=True)
+    if "replace" in record and not record["replace"]["done"]:
+        announce(record["replace"], pl)
 
     fd = os.open(run_dir / "lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
     try:
         if not OS.lock_nowait(fd):
             raise Stop("同じ実行が動いている", 1)
-        return advance(a, host, pl, ws, run_dir, record, cfg)
+        step = replace_page if "replace" in record else advance
+        return step(a, host, pl, ws, run_dir, record, cfg)
     finally:
         os.close(fd)
+
+
+def check_replace_args(a) -> None:
+    if a.page is None:
+        if any(getattr(a, k) is not None for k in REPLACE_ARGS):
+            raise Stop("--script-page・--note・--remake は --page と一緒に使う")
+        return
+    if a.page < 1 or (a.script_page is not None and a.script_page < 1):
+        raise Stop("ページ番号は 1 から")
+    if a.note is not None and not a.note.strip():
+        raise Stop("--note が空")
+    if a.remake and a.note is None:
+        raise Stop("--remake は --note と一緒に使う（直しの言葉が無いときは、--page だけで台本から描き直す）")
+    if a.open_slide_theme is not None:
+        raise Stop("差し替えは meta を触らないので、--open-slide-theme は使えない")
 
 
 def advance(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, cfg: dict) -> int:
