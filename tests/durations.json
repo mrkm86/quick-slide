@@ -1,5 +1,4 @@
 {
-  "test_childenv": 0.1,
   "test_p5_fresh_machine": 0.3,
   "test_p5_setup": 5.5,
   "test_parallel_runner": 0.8,

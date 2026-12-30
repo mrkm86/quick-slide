@@ -33,8 +33,8 @@ from helpers import REPO, temp_dir
 from live import browser
 
 SCRIPTS = REPO / "skills" / "quick-slide" / "scripts"
-ICON = REPO / "web" / "studio" / "icon.svg"
-PNG = REPO / "web" / "studio" / "favicon.png"
+ICON = REPO / "web" / "assets" / "icon.svg"
+PNG = REPO / "web" / "assets" / "favicon.png"
 # 上流の favicon.ico・favicon.svg（ロゴも同じ中身）の SHA-256。画面の物がこれと違うことを見る
 UPSTREAM_ASSETS = {"a88444edd9d27b16ade07fdae634f44db5d3225db28f804a64684a7df3ec03f5",
                    "761935b363487ac9d3ee164f0fc03d8265f4a2e1935c25325448e7f9d02e3219"}

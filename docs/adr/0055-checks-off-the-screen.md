@@ -1,6 +1,7 @@
 # 0055. 検査の結果は、画面に出さない
 
 - 状態: 採用（2026-12-27）
+- 追記（2026-12-31）: この画面は [ADR 0067](0067-drop-studio-screen.md) で外した（ここの決定は記録として残す）
 - 関わる所: `web/studio/`・`src/quick_slide/studio/desk.py`・`skills/quick-slide/`。[0042](0042-screen-by-words.md) の 4 のうち、検査の結果を画面に並べる部分を置き換える。会話の側の振る舞いは ADR 0054（検査の後）
 
 ## 困っていたこと

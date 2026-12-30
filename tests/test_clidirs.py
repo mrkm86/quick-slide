@@ -1,7 +1,7 @@
 """CLI の探し方（clidirs.py）。PATH で見つからなければ、よくある置き場も見る。
 
 Codex のサンドボックスの中では、利用者のシェルの PATH を受け継がないことがある。そのときでも
-書き手（claude・codex）と、描く道具の子（codex・node）が見つかるか。
+CLI（claude・codex・node）が見つかるか。
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,8 +16,6 @@ from unittest import mock
 from helpers import REPO, temp_dir
 
 from quick_slide import clidirs
-from quick_slide.childenv import child_env
-from quick_slide.studio.writer import Writer
 
 
 def put_command(folder: Path, name: str) -> Path:
@@ -35,7 +32,7 @@ def put_command(folder: Path, name: str) -> Path:
 
 
 class OneSourceTest(unittest.TestCase):
-    def test_the_screen_and_the_setup_read_the_core(self) -> None:
+    def test_the_package_and_the_setup_read_the_core(self) -> None:
         core = REPO / "core" / "slidecore" / "clidirs.py"
         self.assertEqual(Path(clidirs.__file__).resolve(), core)
         code = "import sys; sys.path.insert(0, sys.argv[1]); import clidirs; print(clidirs.__file__)"
@@ -117,8 +114,6 @@ class SearchPathTest(unittest.TestCase):
                 found = clidirs.common_dirs({"HOME": str(home), "USERPROFILE": str(home)})
             self.assertNotIn(str(locked), found)
             self.assertIn(str(home / ".local" / "bin"), found)
-            env = child_env(home=self.tmp / "qs", base={"PATH": "/usr/bin", clidirs.ENV_DIRS: str(locked)})
-            self.assertEqual(env["PATH"], "/usr/bin")
 
     def test_which_looks_at_the_common_places_after_path(self) -> None:
         extra = self.tmp / "npm-global"
@@ -128,25 +123,6 @@ class SearchPathTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(Path(found).parent, extra)
         self.assertIsNone(clidirs.which("claude", {**env, clidirs.ENV_DIRS: ""}))
-
-
-class ScreenSideTest(unittest.TestCase):
-    """画面の側: 書き手の CLI を見つけ、子の PATH にもその置き場が入る。"""
-
-    def setUp(self) -> None:
-        self.tmp = temp_dir(self, "qs-clidirs-")
-        self.extra = self.tmp / "npm-global"
-        put_command(self.extra, "claude")
-        put_command(self.extra, "codex")
-
-    def test_the_writer_cli_is_found_outside_path(self) -> None:
-        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty"), clidirs.ENV_DIRS: str(self.extra)}):
-            kind, exe = Writer("auto", threading.Event())._pick()
-        self.assertEqual((kind, Path(exe).parent), ("claude", self.extra))
-
-    def test_children_get_the_common_places_on_path(self) -> None:
-        env = child_env(home=self.tmp / "qs", base={"PATH": "/usr/bin", clidirs.ENV_DIRS: str(self.extra)})
-        self.assertEqual(env["PATH"], os.pathsep.join(["/usr/bin", str(self.extra)]))
 
 
 if __name__ == "__main__":

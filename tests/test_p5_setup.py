@@ -82,12 +82,11 @@ class DoctorTests(SetupBase):
         self.assertEqual(out["status"], "doctor")
         c = self.checks(out)
         for key in ("python", "package:python-pptx", "package:lxml", "package:Pillow", "package:PyYAML", "node",
-                    "puppeteer-core", "chrome", "codex", "codex_login", "writer", "home"):
+                    "puppeteer-core", "chrome", "codex", "codex_login", "home"):
             self.assertIn(key, c)
         self.assertEqual((c["puppeteer-core"]["level"], c["chrome"]["level"]), ("ng", "ng"))
         self.assertIn(str(self.qs / "engines" / "html-slide"), c["chrome"]["detail"])
         self.assertEqual(c["codex_login"]["level"], "ok", "偽物の codex は ChatGPT でログイン済みと答える")
-        self.assertEqual((c["writer"]["level"], c["writer"]["found"]), ("warn", []), "書き手は画面を使うときだけ要る")
         self.assertEqual(out["ready"], {"pages": False, "images": False})
         self.assertIn("--setup", out["setup"])
         self.assertIn("足りない", text)
@@ -124,8 +123,8 @@ class DoctorTests(SetupBase):
                 rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="", **{marker: "1"})
                 c = self.checks(out)
                 self.assertTrue(out["inside_codex"])
-                self.assertEqual((c["codex"]["level"], c["writer"]["level"]), ("ng", "warn"))
-                for key in ("codex", "codex_login", "writer"):
+                self.assertEqual(c["codex"]["level"], "ng")
+                for key in ("codex", "codex_login"):
                     self.assertTrue(c[key]["fix"].startswith("Codex の中からは、入っているものが見えないことがあります"), c[key]["fix"])
                     self.assertIn("--doctor", c[key]["fix"])
                 self.assertIn("Codex の中で確かめています", text)
@@ -142,13 +141,14 @@ class DoctorTests(SetupBase):
         extra = self.tmp / "npm-global"
         extra.mkdir()
         if os.name == "nt":
-            (extra / "claude.cmd").write_text("@exit /b 0\r\n", encoding="ascii", newline="")
+            (extra / "codex.cmd").write_text("@exit /b 0\r\n", encoding="ascii", newline="")
         else:
-            (extra / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
-            (extra / "claude").chmod(0o755)
-        rc, text, out = self.run_tool("--doctor", QUICK_SLIDE_CLI_DIRS=str(extra))
+            (extra / "codex").write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
+            (extra / "codex").chmod(0o755)
+        rc, text, out = self.run_tool("--doctor", IMAGE_SLIDE_CODEX="", QUICK_SLIDE_CLI_DIRS=str(extra))
         c = self.checks(out)
-        self.assertEqual((c["writer"]["level"], c["writer"]["found"]), ("ok", ["claude"]))
+        self.assertEqual(c["codex"]["level"], "ok", c["codex"])
+        self.assertIn(str(extra), c["codex"]["detail"])
 
 
 @unittest.skipIf(shutil.which("node") is None, "node が無い")

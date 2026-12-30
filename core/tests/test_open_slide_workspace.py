@@ -964,12 +964,12 @@ def t_interrupted_install_is_swept():
 
 
 def t_screen_guide():
-    """画面の選び方と、開いた後に言うことが、案内にそろっている"""
+    """画面の開き方と、開いた後に言うことが、案内にそろっている"""
     entry = (ROOT / "skills" / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
     for words in ("画面を開くとき", "聞き返さずに", "open-slide の画面に今までの形の資料は出ない", "まだ資料はありません",
-                  "CLI の言葉は利用者に見せない", "`screen` の画面だけの話",
-                  "open-slide に出したデッキを「見せて」と言われたときも、open-slide の画面を開く",
-                  "- open-slide の画面: open-slide に出したデッキの一覧", "- `screen` の画面: その資料のページ", "`screen <作業フォルダ>`"):
+                  "CLI の言葉は利用者に見せない", "言葉で直して組み直す",
+                  "open-slide に出したデッキを「見せて」と言われたときも同じ",
+                  "open-slide に出したデッキの一覧"):
         check(words in entry, words)
     for path in ("skills/quick-slide/references/setup.md", "docs/adr/0063-open-slide-workspace.md", "skills/image-slide/SKILL.md"):
         text = (ROOT / path).read_text(encoding="utf-8")

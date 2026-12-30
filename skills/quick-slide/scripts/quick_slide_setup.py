@@ -7,7 +7,7 @@
     python3 quick_slide_setup.py --setup --open-slide   # open-slide の作業場所だけを作る（聞かない。始める前に 1 行言う）
 
 見るもの: Python と 4 つのパッケージ（python-pptx・lxml・Pillow・PyYAML）・Node・puppeteer-core・Chrome（headless shell）・
-`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・画面の書き手の CLI（`claude` / `codex`。画面を使うときだけ）・道具の置き場。
+`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・道具の置き場。
 
 入れるもの（`--setup`。どれも Quick Slide の置き場か利用者の場所。全体に入れるもの・ログインはしない。コマンドを言う）:
 
@@ -19,7 +19,7 @@
 
 Node・`codex` CLI は入れない（入れ方を言う）。`codex login` もしない（コマンドを言う）。
 
-`node`・`npm`・`codex`・`claude` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す
+`node`・`npm`・`codex` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す
 （芯の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID` などの印がある）は、入っているものが
 見えないことがあるので、それらが見つからなくても入れる案内はせず、利用者のターミナルで `--doctor` を走らせて確かめてもらう
 （JSON の `inside_codex`）。
@@ -262,14 +262,6 @@ def check_codex(rep: Report) -> None:
                 needed_for=("images",))
 
 
-def check_writers(rep: Report) -> None:
-    found = [n for n in ("claude", "codex") if which(n)]
-    rep.add("writer", "画面の書き手（claude / codex）", "ok" if found else "warn",
-            "・".join(found) if found else "どちらも見つかりません（画面で言葉から直すときだけ要ります。会話で作る・直すには要りません）",
-            fix=None if found else maybe_hidden("画面も使うなら、Claude Code（`claude`）か Codex（`codex`）を入れて、ログインしてください"),
-            found=found)
-
-
 def check_home(rep: Report, home: Path) -> dict[str, Any]:
     exists = home.is_dir()
     parent = home if exists else next((p for p in home.parents if p.exists()), Path("/"))
@@ -428,7 +420,6 @@ def doctor(home: Path) -> tuple[Report, dict[str, Any]]:
     facts.update(check_node(rep))
     facts["browser"] = check_browser(rep, home)
     check_codex(rep)
-    check_writers(rep)
     facts["home"] = check_home(rep, home)
     if os.name == "nt":
         check_home_windows(rep, home)
@@ -441,7 +432,7 @@ MARK = {"ok": "OK", "warn": "注意", "ng": "足りない"}
 def print_report(rep: Report, home: Path) -> None:
     say(f"Quick Slide の導入の確かめ（道具の置き場: {home}・{platform.system()} {platform.machine()}）")
     if inside_codex():
-        say("  ※ Codex の中で確かめています。Node・codex・claude が「足りない」と出ても、入っているのに見えないだけのことがあります")
+        say("  ※ Codex の中で確かめています。Node・codex が「足りない」と出ても、入っているのに見えないだけのことがあります")
     for i in rep.items:
         say(f"  [{MARK[i['level']]}] {i['label']}: {i['detail']}")
         if i["fix"] and i["level"] != "ok":
@@ -494,7 +485,7 @@ def plan_steps(rep: Report, facts: dict[str, Any], home: Path) -> tuple[list[dic
         else:
             steps.append({"id": "chrome", "what": f"Chrome（headless shell）を {engine / 'chrome'} に入れる（@puppeteer/browsers・全体には入れない）",
                           "cmd": None, "path": str(engine / "chrome"), "node_modules": str(target_nm)})
-    for key in ("codex", "codex_login", "writer"):
+    for key in ("codex", "codex_login"):
         item = rep.get(key)
         if item["level"] != "ok" and item["fix"]:
             manual.append(f"{item['label']}: {item['fix']}")
