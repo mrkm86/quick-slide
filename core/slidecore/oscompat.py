@@ -7,6 +7,7 @@
 | 二重起動のロック | `fcntl.flock` | `msvcrt.locking`（先頭の 1 バイト） |
 | PID が生きているか | `os.kill(pid, 0)` | `OpenProcess` ＋ `GetExitCodeProcess`（`os.kill(pid, 0)` は CTRL_C_EVENT になる） |
 | 子を自分の組で起こす | `start_new_session=True` | `CREATE_NEW_PROCESS_GROUP`・`CREATE_NO_WINDOW` |
+| 後から同じプロセスかを確かめて組を止める | 開始時刻（`/proc`・`ps`）と組の番号 | 調べられないので止めない |
 | 子を孫ごと止める | 組に SIGTERM → 待つ → SIGKILL | 起こした直後に入れた Job Object を止める（入れられなければ `taskkill /T /F`） |
 | 組が空になるまで止める（`stop_group`） | 組を見て SIGTERM → SIGKILL | Job Object を止める |
 | フォルダへのリンク（`link_entry`） | symlink | junction（ファイルは写し） |
@@ -23,12 +24,14 @@ Windows で孫ごと止めるのに Job Object を使うのは、`codex.cmd` の
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import re
 import shutil
 import signal
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -130,6 +133,50 @@ def replace(src: "str | os.PathLike[str]", dst: "str | os.PathLike[str]") -> Non
     os.replace(src, dst)
 
 
+class RenameUnsupported(OSError):
+    """置き換えない rename が、この OS かファイルシステムで使えない。"""
+
+
+def rename_new(src: "str | os.PathLike[str]", dst: "str | os.PathLike[str]") -> None:
+    """dst が無いときだけ名前を付け替える（空のフォルダも置き換えない）。あれば FileExistsError。
+    使えなければ RenameUnsupported（置き換えうる普通の rename には落とさない）。
+
+    mac は `renamex_np` の RENAME_EXCL、Linux は `renameat2` の RENAME_NOREPLACE。Windows の `os.rename` は
+    もともと置き換えない（一瞬つかまれて断られたら、dst が無い間は待って試し直す）。
+    """
+    if WINDOWS:
+        for wait in _REPLACE_WAITS:
+            try:
+                os.rename(src, dst)
+                return
+            except PermissionError:
+                if os.path.lexists(dst):
+                    break
+                time.sleep(wait)
+        os.rename(src, dst)
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    a, b = os.fsencode(src), os.fsencode(dst)
+    try:
+        if sys.platform == "darwin":
+            call = libc.renamex_np
+            call.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            args: tuple = (a, b, 0x00000004)                  # RENAME_EXCL（<sys/stdio.h>）
+        else:
+            call = libc.renameat2
+            call.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+            args = (-100, a, -100, b, 1)                      # AT_FDCWD・RENAME_NOREPLACE
+    except AttributeError:
+        raise RenameUnsupported(errno.ENOSYS, "置き換えない rename がありません")
+    if call(*args) == 0:
+        return
+    code = ctypes.get_errno()
+    if code in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):
+        raise RenameUnsupported(code, os.strerror(code))
+    raise OSError(code, os.strerror(code), os.fspath(dst))
+
+
 def unlink(path: "str | os.PathLike[str]") -> None:
     """あれば消す。Windows では、読まれている最中のファイルは消せない（WinError 32）ので、`replace` と同じだけ待って試し直す。
     画面は、描き直しの間も前の検査の結果を読んでいる。"""
@@ -217,6 +264,91 @@ def pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+# --- 後から（別の命令から）同じプロセスかを確かめて止める --------------------------------------------
+
+def process_start(pid: int) -> str | None:
+    """OS が持つそのプロセスの開始時刻（同じ PID の別のプロセスと見分ける）。分からなければ None。
+    Windows は調べない（止めない側に倒す）。"""
+    if pid <= 0 or WINDOWS:
+        return None
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+        return f"{boot}:{stat.rsplit(')', 1)[1].split()[19]}"
+    except (OSError, IndexError):
+        if Path("/proc/self/stat").exists():
+            return None
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], stdin=subprocess.DEVNULL, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=10, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = " ".join(r.stdout.split())
+    return text if r.returncode == 0 and text else None
+
+
+def process_group(pid: int) -> int | None:
+    """そのプロセスの組の番号。分からなければ（Windows も）None。"""
+    if pid <= 0 or WINDOWS:
+        return None
+    try:
+        return os.getpgid(pid)
+    except OSError:
+        return None
+
+
+def group_alive(pgid: int) -> bool:
+    """組にプロセスが残っているか。Windows は組で調べられないので False。"""
+    if pgid <= 1 or WINDOWS:
+        return False
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def group_members(pgid: int) -> list[tuple[int, str]] | None:
+    """組に残っている（終わっていない）プロセスの (PID, コマンドライン)。調べられなければ（Windows も）None。"""
+    if pgid <= 1 or WINDOWS:
+        return None
+    found: list[tuple[int, str]] = []
+    if Path("/proc/self/stat").exists():
+        for entry in Path("/proc").glob("[0-9]*"):
+            try:
+                fields = (entry / "stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()
+                if fields[0] == "Z" or int(fields[2]) != pgid:
+                    continue
+                cmd = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+            except (OSError, IndexError, ValueError):
+                continue
+            found.append((int(entry.name), cmd))
+        return found
+    try:       # mac の ps は、UTF-8 でないロケールだと日本語のパスを別の字にして出す
+        r = subprocess.run(["/bin/ps", "-A", "-ww", "-o", "pid=,pgid=,stat=,command="], stdin=subprocess.DEVNULL,
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=10,
+                           env={**os.environ, "LC_ALL": "en_US.UTF-8"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) == 4 and parts[1] == str(pgid) and not parts[2].startswith("Z"):
+            found.append((int(parts[0]), parts[3]))
+    return found
+
+
+def signal_group(pgid: int, *, force: bool = False) -> None:
+    """記録してある組に、終了を頼む（force は強制）。自分の組と 1 以下には送らない。Windows は何もしない。"""
+    if WINDOWS or pgid <= 1 or pgid == os.getpgrp():
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGKILL if force else signal.SIGTERM)
 
 
 # --- 子を組で起こし、孫ごと止める ------------------------------------------------------------

@@ -4,6 +4,7 @@
     python3 quick_slide_setup.py --doctor            # 何が揃っていて何が足りないか（何も書かない）
     python3 quick_slide_setup.py --setup             # 入れる前に、何をどこへ入れるかを出して聞く
     python3 quick_slide_setup.py --setup --yes       # 聞かずに入れる（会話で利用者に聞いてから使う）
+    python3 quick_slide_setup.py --setup --open-slide   # open-slide の作業場所だけを作る（聞かない。始める前に 1 行言う）
 
 見るもの: Python と 4 つのパッケージ（python-pptx・lxml・Pillow・PyYAML）・Node・puppeteer-core・Chrome（headless shell）・
 `codex` CLI と ChatGPT のログイン（絵を描くときだけ）・画面の書き手の CLI（`claude` / `codex`。画面を使うときだけ）・道具の置き場。
@@ -24,7 +25,7 @@ Node・`codex` CLI は入れない（入れ方を言う）。`codex login` も�
 （JSON の `inside_codex`）。
 
 出力: 日本語の行のあと、**stdout の最終行は JSON 1 行**。終了コードは 0=図解が作れる（入れ終えた）/ 2=入力の誤り /
-4=足りないものがある（入れられなかった）。標準ライブラリだけを使う。
+4=足りないものがある（入れられなかった）。`--setup --open-slide` だけは、導入の失敗が 1。標準ライブラリだけを使う。
 """
 
 from __future__ import annotations
@@ -383,6 +384,43 @@ def check_home_windows(rep: Report, home: Path) -> None:
                 fix=f"環境変数 {ENV_HOME} で短いパスを指すか、Windows の「長いパスを有効にする」（LongPathsEnabled）を有効にしてください")
 
 
+def open_slide_module():
+    """芯の open-slide の部品（標準ライブラリだけ）。__pycache__ は残さない。"""
+    sys.dont_write_bytecode = True
+    core = str(SKILLS_DIR.parent / "core")
+    if core not in sys.path:
+        sys.path.insert(0, core)
+    from slidecore import open_slide_workspace
+    return open_slide_workspace
+
+
+def check_open_slide(rep: Report, home: Path) -> None:
+    """open-slide の作業場所（`--doctor` だけ。何も書かず、ready にも数えない）。"""
+    status, detail = open_slide_module().workspace_status(home)
+    level, text, fix = {
+        "ok": ("ok", f"ok（{detail}）", None),
+        "ng": ("ng", f"ng（足りないもの: {detail}）", "作業場所の中身を確認してください（Quick Slide は消しも直しもしません）"),
+        "missing": ("warn", "未作成", f"画面を開くときに作ります。先に入れるなら {SETUP_CMD} --open-slide"),
+    }[status]
+    rep.add("open_slide", "open-slide の作業場所", level, text, fix=fix)
+
+
+def setup_open_slide(home: Path) -> int:
+    """open-slide の作業場所だけを作る。"""
+    mod = open_slide_module()
+    try:
+        status = mod.workspace_status(home)[0]
+        ws = mod.ensure_workspace(home)
+        message, rc = (f"open-slide の作業場所は導入済みです: {ws}" if status == "ok" else f"導入しました: {ws}"), EXIT_OK
+    except mod.Problem as exc:
+        ws, message, rc = None, str(exc), exc.rc
+    except OSError as exc:
+        ws, message, rc = None, f"導入できませんでした（{exc}）", 1
+    say(message)
+    emit({"status": "setup", "ok": rc == EXIT_OK, "open_slide": str(ws) if ws else None, "home": str(home), "message": message})
+    return rc
+
+
 def doctor(home: Path) -> tuple[Report, dict[str, Any]]:
     rep = Report()
     facts: dict[str, Any] = {}
@@ -545,15 +583,22 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--doctor", action="store_true", help="何が揃っていて何が足りないかを出す（既定。何も書かない）")
     g.add_argument("--setup", action="store_true", help="管理者の権限なしで入れられるものを Quick Slide の置き場に入れる")
     p.add_argument("--yes", action="store_true", help="--setup で聞かずに入れる（会話で利用者に聞いてから使う）")
+    p.add_argument("--open-slide", action="store_true", help="--setup で open-slide の作業場所だけを作る")
     p.add_argument("--home", help=f"道具の置き場（既定: ${ENV_HOME} または ~/.quick-slide）")
     args = p.parse_args(argv)
     if args.yes and not args.setup:
         emit({"status": "error", "code": "yes_without_setup", "message": "--yes は --setup と一緒に使います。"})
         return EXIT_INPUT
+    if args.open_slide and not args.setup:
+        emit({"status": "error", "code": "open_slide_without_setup", "message": "--open-slide は --setup と一緒に使います。"})
+        return EXIT_INPUT
     home = data_root(args.home)
+    if args.open_slide:
+        return setup_open_slide(home)
     if args.setup:
         return setup(home, yes=args.yes)
     rep, _ = doctor(home)
+    check_open_slide(rep, home)
     print_report(rep, home)
     ready = rep.ready()
     ok = ready["pages"]

@@ -5,13 +5,14 @@
 差し替えて使う。書き直すときと、本物の open-slide で確かめるときは、次の環境変数を使う:
 
     QUICK_SLIDE_OPEN_SLIDE_RECORD=<open-slide を入れた作業場所>   解析を本物に流して、fixtures の JSON を作り直す
-    QUICK_SLIDE_OPEN_SLIDE_E2E=1   `e2e` の試験: 標準の init で使い捨ての作業場所を作り、本物の parser・dev・build で通す
+    QUICK_SLIDE_OPEN_SLIDE_E2E=1   `e2e`・`e2e_workspace` の試験: 標準の init で使い捨ての作業場所を作り、本物の parser・dev・build で通す
                                    （ネットワークと Node が要る。無ければ skip）
 """
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -20,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -1184,6 +1186,57 @@ TYPES = {
 }
 
 
+def t_default_workspace():
+    """--workspace を省くと、足すのも差し替えも既定の作業場所。無ければ rc=4、指定と --resume は今までどおり"""
+    stub()
+    O.NOW = lambda: time.time() + 60          # 直前の保存を待つ所は、ここでは見ない
+    root = tmpdir()
+    env(root)
+
+    def default_call(*more):
+        return call("--deck", "demo", "--script", script(root), "--retries", "0", *more)
+
+    for more in ((), ("--page", "1")):
+        rc, _, err = default_call(*more)
+        check(rc == 4 and "quick_slide_setup.py --setup --open-slide" in err, f"{more}: {rc} {err}")
+        check(not (root / "home" / "open-slide").exists() and not painted(root), "作った・描いた")
+    rc, _, err = call("--script", script(root))
+    check(rc == 2 and "--deck・--script が要る" in err, f"{rc} {err}")
+    for more in ((), ("--page", "1")):
+        rc, _, err = call("--workspace", "", "--deck", "demo", "--script", script(root), *more)
+        check(rc == 2, f"空の --workspace: {rc} {err}")
+    for more in (("--note", "明るく"), ("--page", "0")):     # 引数の誤りは、作業場所より先
+        rc, _, err = default_call(*more)
+        check(rc == 2, f"{more}: {rc} {err}")
+
+    ws = workspace(root, deck=INIT)
+    default = root / "home" / "open-slide" / "workspace"
+    default.parent.mkdir(parents=True)
+    ws.rename(default)
+    rc, out, err = default_call()
+    index = default / "slides" / "demo" / "index.tsx"
+    check(rc == 0 and len(list((index.parent / "assets").glob("qs-*.png"))) == 3, out + err)
+    check("Download（日本語の画面では「ダウンロード」）" in out, out)
+
+    other = root / "other"
+    shutil.copytree(default, other)
+    before = index.read_bytes()
+    old = sources(before)[1]
+    O.secrets.token_hex = lambda n: "000000000002"          # 保存した解析結果と同じ名前にする
+    os.environ["SHADE"] = "200"
+    page = ("--page", "4", "--script-page", "2")
+    rc, out, err = replace(other, root, *page[1:])          # 指定した場所だけが変わる
+    check(rc == 0 and index.read_bytes() == before, f"既定の場所が変わった: {err}")
+    only_swapped(before, (other / "slides" / "demo" / "index.tsx").read_bytes(), old, "./assets/qs-000000000002-p02.png")
+    shutil.rmtree(run_dir(root, "000000000002"))
+    assets = snapshot(index.parent / "assets")
+    rc, out, err = default_call(*page)                       # 省けば、既定の場所の 1 ページを差し替える
+    check(rc == 0, err)
+    only_swapped(before, index.read_bytes(), old, "./assets/qs-000000000002-p02.png")
+    after = snapshot(index.parent / "assets")
+    check(all(after[k] == v for k, v in assets.items()) and len(after) == len(assets) + 1, "ほかの絵が変わった")
+
+
 def t_existing_entries():
     def help_of(entry, *args):
         r = subprocess.run([sys.executable, str(entry), *args, "--help"], capture_output=True, text=True, encoding="utf-8",
@@ -1221,6 +1274,88 @@ def t_existing_entries():
                   and all(any(x.startswith(k) for x in lines) for k in ("pdf: ", "png: ", "inspect: "))
                   and pathlib.Path(lines[-1]) == root / "out" / "deck.pptx", f"{args[0]}: {r.stdout}")
     check((root / "out" / "deck.pdf").is_file() and (root / "out" / "deck.pptx").is_file() and (root / "conv" / "deck.json").is_file(), "出力が無い")
+
+
+def t_e2e_workspace():
+    """Quick Slide の命令そのもので、作る → 2 回開く → デッキを足す → 止める"""
+    if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
+        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
+        return
+    import socket
+    base = tmpdir()
+    root = base / "空白 と.点"
+    home, cache = root / "user-home", base / "npm-cache"
+    home.mkdir(parents=True)
+    env(root)
+    os.environ["QUICK_SLIDE_HOME"] = str(root / ".quick-slide")
+    quiet = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "npm_config_cache": str(cache)}
+    slide = SKILL.parent / "quick-slide" / "scripts" / "slide.py"
+
+    def run(*args):
+        began = time.monotonic()
+        r = subprocess.run([sys.executable, str(slide), "open-slide", *args], env=quiet, capture_output=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, timeout=1000)     # 出力をパイプで受けても命令が戻る
+        print(f"open-slide {' '.join(args)}: rc={r.returncode} {time.monotonic() - began:.1f}秒\n{r.stdout}{r.stderr}")
+        return r
+
+    class Other(http.server.BaseHTTPRequestHandler):     # 指定のポートに居る、無関係のサーバ
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"other")
+
+        def log_message(self, *a):
+            pass
+
+    def doctor() -> str:
+        setup = SKILL.parent / "quick-slide" / "scripts" / "quick_slide_setup.py"
+        r = subprocess.run([sys.executable, str(setup), "--doctor"], env=quiet, capture_output=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, timeout=120)
+        item = next(c for c in json.loads(r.stdout.splitlines()[-1])["checks"] if c["id"] == "open_slide")
+        print("doctor:", item["detail"])
+        return item["detail"]
+
+    other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    port = other.server_address[1]
+    ws = root / ".quick-slide" / "open-slide" / "workspace"
+    stopped = False
+    try:
+        check(doctor() == "未作成", "導入前の doctor")
+        first = run("--port", str(port), "--no-open")
+        check(first.returncode == 0, first.stderr)
+        check(doctor().startswith("ok"), "導入後の doctor")
+        server = ws / "node_modules" / ".open-slide" / "server.json"
+        info = json.loads(server.read_text(encoding="utf-8"))
+        url = re.search(r"http://localhost:\d+/$", first.stdout.strip()).group(0)
+        core = json.loads((ws / "node_modules/@open-slide/core/package.json").read_text(encoding="utf-8"))
+        check(core["version"] == "2.6.0", core["version"])
+        config = (ws / "open-slide.config.ts").read_text(encoding="utf-8")
+        check("locale: ja" in config and "agent" not in config, config)
+        check((ws / "slides").is_dir() and not [p for p in (ws / "slides").iterdir() if p.is_dir()], "見本のデッキが残っている")
+        check(not list(ws.parent.glob("creating-*")), "導入の一時のフォルダが残っている")
+        with urllib.request.urlopen(url, timeout=30) as r:
+            check(r.status == 200, "命令の後にサーバが動いていない")
+        check(info["port"] != port and f":{info['port']}/" in url, f"ほかのサーバが居るポートを使った: {url}")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10) as r:
+            check(r.read() == b"other", "無関係のサーバが止まった")
+        second = run("--port", str(port), "--no-open")
+        check(second.returncode == 0 and second.stdout.strip() == first.stdout.strip().splitlines()[-1], second.stdout + second.stderr)
+        check(json.loads(server.read_text(encoding="utf-8"))["pid"] == info["pid"], "二重に起こした")
+        os.environ["QUICK_SLIDE_HOME"] = str(root / ".quick-slide")
+        rc, out, err = call("--deck", "from-default", "--script", script(root), "--retries", "0")
+        check(rc == 0 and (ws / "slides" / "from-default" / "index.tsx").is_file(), out + err)
+        done = run("--stop")
+        stopped = done.returncode == 0
+        check(stopped and "停止しました" in done.stdout, done.stderr)
+        with socket.socket() as s:
+            s.settimeout(2)
+            check(s.connect_ex(("127.0.0.1", info["port"])) != 0, "ポートが閉じていない")
+    finally:
+        if not stopped:
+            run("--stop")
+        other.shutdown()
+        other.server_close()
 
 
 def t_skill_text():

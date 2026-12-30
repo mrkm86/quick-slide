@@ -6,6 +6,7 @@ venv/
 *.egg-info/
 build/
 dist/
+!/open-slide/dist/
 .pytest_cache/
 .ruff_cache/
 *.db-journal

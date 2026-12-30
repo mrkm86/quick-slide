@@ -38,6 +38,22 @@ python3 "${SKILL_DIR}/scripts/quick_slide_setup.py" --doctor
 3. **Quick Slide が入れないもの**（出力の `manual`）は、コマンドを会話に書いて利用者にしてもらう: Node（nodejs.org・mac は `brew install node`・Windows は `winget install -e --id OpenJS.NodeJS.LTS`）・`codex` CLI（`npm install -g @openai/codex`）・ログイン（`codex login`。ChatGPT で）。**ログインを代わりにしない**
 4. もう一度 `--doctor` を流し、使いたいものの `ready` が真になったら作り始める
 
+## open-slide の画面
+
+どの画面を開くかは、入口の SKILL.md の「画面を開くとき」で決める。open-slide の画面に今までの形の資料（`deck.json` のフォルダ）は出ない。open-slide の画面を開くときは次を流す。作業場所が無ければ作り（Quick Slide の置き場の `open-slide/workspace/`。初回だけ数十秒〜数分。通信する）、サーバが起きていなければ起こして、ブラウザで開く。サーバは命令が終わっても動き続ける（常駐の登録はしない）。開けない場では URL が出るので、利用者に伝える。
+
+```bash
+python3 "${SKILL_DIR}/scripts/slide.py" open-slide               # --port N（既定 4970。使われていれば別の番号）・--no-open
+python3 "${SKILL_DIR}/scripts/slide.py" open-slide --stop        # この命令が起こしたサーバを止める
+```
+
+- **Windows では `--stop` で止められない**（分かっている制限）。止めるときは、利用者にタスク マネージャーの「詳細」でコマンドライン列を出してもらい、`open-slide\workspace` を含む `node.exe` を終了してもらう。こちらで名前を指定してプロセスを止めない
+- 画面を開かずに入れておくだけなら `python3 "${SKILL_DIR}/scripts/quick_slide_setup.py" --setup --open-slide`
+- Node は 20.19 以降の 20 系か 22.12 以降が要る（無い・古いときは rc=4 で直し方が出る）
+- 新しく作る作業場所は、画面が日本語で、見本のデッキは入っていない（すでにある作業場所は変えない）
+- 「作業場所が不完全です」と出たら、中のデッキを消さないように中身を確かめてから、利用者と決める。こちらで消さない
+- 絵のページを足すのは image-slide の「open-slide のデッキに出す」。`--workspace` を省くと、この作業場所に足す
+
 ## Codex から使うとき
 
 Codex は会話の中のコマンドを砂場（サンドボックス）で走らせる。作業場の外に書けず、PATH も利用者のターミナルと違うので、**入っている `codex`・`claude`・Node・Python が見えないことがある**。

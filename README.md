@@ -4,6 +4,7 @@
 
 Codex・Claude に「この内容をスライドにして」と頼むと、中身に合わせて見せ方を選び、1 冊の資料を作ります。
 「3 ページ目の見出しを短く」「全体をピッチ向けに」のような言葉で、そこだけを直せます。macOS・Windows 向けのローカルプラグインです。
+画面は [open-slide](https://github.com/open-slide/open-slide)（MIT）を元にしています（[表示](THIRD-PARTY-NOTICES.md)）。
 
 | 描き方 | 向く場面 | 見本 |
 |---|---|---|
