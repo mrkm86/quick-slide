@@ -17,7 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from common import ROOT, check, tmp
+from common import ROOT, check, snapshot_all, tmp
 from slidecore import open_slide_workspace as W
 from slidecore import oscompat as OS
 from slidecore import places as PL
@@ -91,6 +91,8 @@ ws.mkdir()
 (ws / "slides" / "getting-started").mkdir(parents=True)
 (ws / "slides" / "getting-started" / "index.tsx").write_text("export default [];\n", encoding="utf-8")
 (ws / "slides" / ".folders.json").write_text("{}\n", encoding="utf-8")
+(ws / "AGENTS.md").write_text("# open-slide — Agent Guide\n", encoding="utf-8")
+(ws / "CLAUDE.md").symlink_to("AGENTS.md")
 '''
 
 FAKE_NPM = r'''
@@ -1067,3 +1069,105 @@ def t_setup_and_doctor():
     other = tmp() / "別の置き場"
     rc, out, err = b.run("--setup", "--open-slide", "--home", str(other), script=SETUP)
     check(rc == 0 and (other / "open-slide" / "workspace" / "package-lock.json").is_file(), out + err)
+
+
+def note_lines(path: Path) -> int:
+    return path.read_text(encoding="utf-8").count(W.CHECK_NOTE)
+
+
+def t_check_note_once():
+    """新しい作業場所の案内文の末尾に検査の 1 行が 1 回だけ付き、導入をもう一度流しても増えない"""
+    if not posix_only():
+        return
+    with box() as b:
+        for _ in range(2):
+            rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+            check(rc == 0, out + err)
+        agents = b.ws / "AGENTS.md"
+        check((b.ws / "CLAUDE.md").is_symlink() and os.readlink(b.ws / "CLAUDE.md") == "AGENTS.md", "リンクが変わった")
+        check(note_lines(agents) == 1 and agents.read_text(encoding="utf-8").endswith(W.CHECK_NOTE + "\n"), agents.read_text(encoding="utf-8"))
+        check("slide.py" not in W.CHECK_NOTE and "/" not in W.CHECK_NOTE.split("<!--")[0], "実行ファイルの場所を書いた")
+
+
+def t_check_note_shapes():
+    """別の実体の CLAUDE.md にも同じ行を足し、案内文が欠ける・通常のファイルでない・外を指すときは何も書かずに失敗する"""
+    if not posix_only():
+        return
+    stage = tmp()
+    (stage / "AGENTS.md").write_text("改行なし", encoding="utf-8")
+    (stage / "CLAUDE.md").write_text("別の中身\n", encoding="utf-8")
+    W._add_check_note(stage)
+    W._add_check_note(stage)
+    for name, first in (("AGENTS.md", "改行なし\n"), ("CLAUDE.md", "別の中身\n")):
+        text = (stage / name).read_text(encoding="utf-8")
+        check(text.startswith(first) and note_lines(stage / name) == 1, text)
+    outside = tmp() / "outside.md"
+    outside.write_text("外\n", encoding="utf-8")
+
+    def refused(make):
+        stage = tmp()
+        make(stage)
+        try:
+            W._add_check_note(stage)
+        except W.Problem as e:
+            check(e.rc == 1, str(e))
+        else:
+            check(False, "受け付けた")
+        check(outside.read_text(encoding="utf-8") == "外\n", "外に書いた")
+
+    def both(stage, link):
+        (stage / "AGENTS.md").write_text("a\n", encoding="utf-8")
+        (stage / "CLAUDE.md").symlink_to(link)
+
+    refused(lambda s: None)
+    refused(lambda s: (s / "AGENTS.md").mkdir())
+    refused(lambda s: (s / "AGENTS.md").symlink_to(outside))
+    refused(lambda s: both(s, outside))
+    refused(lambda s: both(s, "無い.md"))
+    with box() as b:                       # 案内文が作られなければ、作業場所は確定しない
+        npx = b.bin / "npx"
+        kept = [ln for ln in npx.read_text(encoding="utf-8").splitlines() if "AGENTS.md" not in ln]
+        npx.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc != 0 and "案内文" in out + err and not b.ws.exists(), f"{rc} {out} {err}")
+
+
+def t_existing_workspace_untouched():
+    """先にある作業場所は、導入と起動を流しても、ファイルの内容と更新時刻が変わらない"""
+    if not posix_only():
+        return
+    with box() as b:
+        core = b.ws / "node_modules" / "@open-slide" / "core"
+        core.mkdir(parents=True)
+        for path, body in ((b.ws / "package.json", "{}"), (b.ws / "open-slide.config.ts", CONFIG), (b.ws / "AGENTS.md", "自分の案内\n"),
+                           (core / "package.json", '{"version": "2.6.0"}'), (core / "bin.js", "")):
+            path.write_text(body, encoding="utf-8")
+            os.utime(path, (1_600_000_000, 1_600_000_000))
+        before = snapshot(b.ws)
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc == 0, out + err)
+        rc, out, err = b.up()
+        check(rc == 0, out + err)
+        check(snapshot(b.ws) == before and not (b.ws / "CLAUDE.md").exists() and not b.calls("npx"), "既にある作業場所に書いた")
+
+
+def t_setup_touches_nothing_in_existing_workspace():
+    """導入を流す前後で、先にある作業場所は、記録やリンクも含めて何も変わらない"""
+    if not posix_only():
+        return
+    with box() as b:
+        core = b.ws / "node_modules" / "@open-slide" / "core"
+        core.mkdir(parents=True)
+        server = b.ws / "node_modules" / ".open-slide"
+        server.mkdir()
+        (b.ws / "slides").mkdir()
+        for path, body in ((b.ws / "package.json", "{}"), (b.ws / "open-slide.config.ts", CONFIG), (b.ws / "AGENTS.md", "自分の案内\n"),
+                           (core / "package.json", '{"version": "2.6.0"}'), (core / "bin.js", ""),
+                           (server / "server.json", '{"port": 1, "pid": 2, "token": "old"}')):
+            path.write_text(body, encoding="utf-8")
+            os.utime(path, (1_600_000_000, 1_600_000_000))
+        (b.ws / "CLAUDE.md").symlink_to("AGENTS.md")
+        before = snapshot_all(b.ws)
+        rc, out, err = b.run("--setup", "--open-slide", script=SETUP)
+        check(rc == 0, out + err)
+        check(snapshot_all(b.ws) == before, "既にある作業場所が変わった")
