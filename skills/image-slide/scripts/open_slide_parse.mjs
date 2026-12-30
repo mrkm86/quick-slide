@@ -127,4 +127,58 @@ const statements = ast.program.body.map((s) => {
   return out;
 });
 
-process.stdout.write(JSON.stringify({ statements }));
+// 1 ページの差し替え（docs/adr/0061）が見る、部品の中身・import の形・名前の出る回数。statements の形は変えない
+const literal = (e) => {
+  if (e?.type === 'Identifier') return { type: 'Identifier', name: e.name };
+  if (e?.type === 'StringLiteral') return { type: 'string', value: e.value };
+  if (e?.type === 'TemplateLiteral' && !e.expressions.length) return { type: 'string', value: e.quasis[0].value.cooked };
+  if (e?.type === 'ObjectExpression') {
+    return {
+      type: 'object',
+      properties: e.properties.map((p) => (p.type === 'ObjectProperty' && !p.computed && !p.shorthand ? [nameOf(p.key), literal(p.value)] : null)),
+    };
+  }
+  return { type: e?.type ?? null };
+};
+
+const element = (n) => {
+  if (n?.type !== 'JSXElement') return null;
+  const open = n.openingElement;
+  return {
+    tag: open.name.type === 'JSXIdentifier' ? open.name.name : null,
+    children: n.children.length,
+    typed: !!(open.typeParameters || open.typeArguments),
+    attributes: open.attributes.map((a) => {
+      if (a.type !== 'JSXAttribute' || a.name.type !== 'JSXIdentifier') return { name: null, value: null };
+      const v = a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value;
+      return { name: a.name.name, value: literal(v) };
+    }),
+  };
+};
+
+const functions = ast.program.body.filter((s) => s.type === 'FunctionDeclaration').map((f) => {
+  const [only, ...rest] = f.body.body;
+  return {
+    name: f.id?.name ?? null,
+    plain: !(f.async || f.generator || f.params.length || f.returnType || f.typeParameters || f.body.directives.length),
+    returns: only?.type === 'ReturnStatement' && !rest.length ? element(only.argument) : null,
+  };
+});
+
+const imports = ast.program.body.filter((s) => s.type === 'ImportDeclaration').map((s) => ({
+  source: s.source.value,
+  literal: { start: bytes[s.source.start], end: bytes[s.source.end] },
+  typeOnly: s.importKind === 'type',
+  attributes: !!(s.attributes?.length || s.assertions?.length),
+  specifiers: s.specifiers.map((x) => ({ type: x.type, local: x.local.name })),
+}));
+
+// import の名前と部品の名前が、コードに何回出るか（文字列とコメントは数えない。JSX の中の名前は jsxName）
+const counts = Object.fromEntries(
+  [...imports.flatMap((m) => m.specifiers.map((x) => x.local)), ...functions.map((f) => f.name)].map((n) => [n, 0]),
+);
+for (const t of tokens) {
+  if ((t.type.label === 'name' || t.type.label === 'jsxName') && Object.hasOwn(counts, t.value)) counts[t.value] += 1;
+}
+
+process.stdout.write(JSON.stringify({ statements, page_info: { functions, imports, counts } }));

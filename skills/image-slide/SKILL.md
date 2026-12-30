@@ -82,6 +82,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 
 ```bash
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
+python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> --page <N> [--script-page <M>] [--note "直したい点" [--remake]]
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --resume <実行ID>
 ```
 
@@ -89,10 +90,25 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --res
 - **デッキの ID** は英数字と `-` `_`。無ければ新しく作る。あれば末尾にページを足す。絵・ロゴ・台本の形は `deck` の口と同じ（色の YAML・`--logo`・`--style`・`--layout`・ページの `_characters`）。描き手は `codex`（既定）・`hand`・コマンドで、設定は image-slide のもの
 - **台本の読み替え**: 1 ページ 1 枚。`talk` がノート（`notes`）になり、見出し（`headline`・`title`・`quote`・`value`）が画像の `alt` になる。台本の `title` は新しいデッキの題にする。**ページ番号は焼かない**（`page_numbers` は効かない）。ロゴは絵に焼く。`infographic` のような 1 枚にまとめるスタイルは使えない
 - `meta.theme` は、`--open-slide-theme <テーマのID>` を指定した新しいデッキにだけ書く（色の YAML の `--theme` とは別）
-- **足すのは新しいページの分だけ。** `index.tsx` を書く直前に読み直し、`design`・並べ替え・文字の直し・ほかのページの `notes` は変えない。直前の保存から 1.5 秒は待つ。読めない形（配列でない `export default`・式の `notes` など）なら、書かずに理由を言って止まる
+- **`--page` を付けなければ、足すのは新しいページの分だけ**（差し替えは下の節）。`index.tsx` を書く直前に読み直し、`design`・並べ替え・文字の直し・ほかのページの `notes` は変えない。直前の保存から 1.5 秒は待つ。読めない形（配列でない `export default`・式の `notes` など）なら、書かずに理由を言って止まる
 - **描けなかったページがあるとき**: 描けたページだけ足して rc=1（認証は 4）。表示された `--resume <実行ID>` で続ける。描けた絵は描き直さない。後から足したページは末尾に入るので、**並べ替えは open-slide の画面で**行う。`--resume` を使わずに同じ台本を流し直すと、ページが重複して増える
 - 作業場所がハードリンクを使えない場所（一部の外付けドライブ・共有フォルダ）なら、足さずに rc=1 で止まる。ハードリンクを使える場所の作業場所で行う
 - `hand`（Codex の中では既定）のときは、注文と置く先が表示される。絵を置いてから `--resume <実行ID>`。1 回目の rc=1 と `NG:` は絵の待ちで、失敗ではない
+
+**1 ページの描き直し（差し替え）**
+
+「このページを描き直して」「このページをこう直して」と言われたら、次の順で行う。
+
+1. デッキのページ番号（1 から）と、あれば直したい点を聞き取る
+2. 同じ台本に `--page <番号>` を付けて流す。直したい点は `--note "…"`（今の絵の原画を土台にする）。調子ごと変えるなら `--remake` も付ける。直したい点が無ければ `--page` だけ（台本から新しく描く）
+3. 描く前に出る「デッキの N ページ目（今の alt）を、台本の M 枚目（見出し）で描き直す」を確かめる。並べ替えや手で足したページがあると、デッキの番号と台本の番号はずれる。ずれるときは `--script-page <M>` を渡す
+4. 終わったら「画面を再読み込みしてください」と伝える
+
+- 替わるのは、そのページの画像の指定（import）の 1 か所だけ。新しい絵は新しい名前で置き、前の絵は `assets/` に残る。**`alt` とノートは変えない**（台本の見出しや `talk` を直していても、デッキには入らない）
+- 1 回に 1 ページ。差し替えられるのは、この口が作った形の画像のページ（import の名前や部品の名前を直していてもよい）。手で書いたページ・中身を足したページは、理由を言って書かずに止まる（rc=2）。描く間に対象が変わった・消えたときは rc=1
+- `--note` だけの直しは、今の絵がこの口で仕上げたままで、原画が手元に残っているときだけ。そうでなければ `--remake --note` を付ける
+- ロゴを使うときは、足したときと同じ `--logo` などを渡す（指定しないと、ロゴ無しで描く）。色やスタイルの指定も同じ
+- **「ロゴを置ける角に1色の地が無い…ロゴは置かない」と出たら**、そのことを頼んだ人に伝え、絵の指示にロゴの場所を空ける 1 行（例: 左下の角は 1 色で空ける）を足して描き直す（今の絵を直すなら `--page <番号> --note "左下の角は 1 色で空ける"`。台本から描き直すとき・最初に足すときは `--style-note "…"`）
 
 **ノートの約束**
 
@@ -118,7 +134,7 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --res
 | `scripts/layouts.py` | 持ち込みのレイアウト（`--layout`）を読む・ページの `_layout` を引く |
 | `scripts/compose.py`・`scripts/layout.py` | 16:9 にそろえる・帯の検査・確認用の合成 ／ 帯と部品の寸法 |
 | `scripts/pptx_out.py` | PPTX（全面の絵＋帯の部品＋ノート）と PDF |
-| `scripts/open_slide.py`・`scripts/open_slide_tsx.py`・`scripts/open_slide_parse.mjs` | open-slide のデッキに足す口 ／ `index.tsx` への書き足し ／ 解析（作業場所の `@babel/parser`） |
+| `scripts/open_slide.py`・`scripts/open_slide_tsx.py`・`scripts/open_slide_parse.mjs` | open-slide のデッキに足す・1 ページを差し替える口 ／ `index.tsx` の書き換え ／ 解析（作業場所の `@babel/parser`） |
 | `core/slidecore/` | 置き場・キャッシュ・Codex の呼び方・`--format`・OS の違い（3 つのスキルで共通の芯） |
 | `themes/` | 台本の口で使う色（3 つ） |
 | `tests/` | `run.sh`・`test_logic.py`・偽物の codex（`fake_codex.py`） |
