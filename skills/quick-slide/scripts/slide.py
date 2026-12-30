@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """quick-slide の入口。中身は芯（core/slidecore/cli.py）で、3 つの描き方のどれでも同じ口。
 
-動画（`video`）は motion-slide の video.py、画面（`screen`）は src/quick_slide/studio が受ける。
+動画（`video`）は motion-slide の video.py、画面（`screen`）は src/quick_slide/studio、
+open-slide のデッキの書き出し（`export-open-slide`）は core/slidecore/open_slide_export.py が受ける。
 """
 import sys
 from pathlib import Path
@@ -26,4 +27,7 @@ if __name__ == "__main__":
         sys.path.insert(1, str(ROOT / "src"))
         from quick_slide.studio.main import main
         sys.exit(main(sys.argv[2:]))
+    if sys.argv[1:2] == ["export-open-slide"]:
+        from slidecore import open_slide_export
+        sys.exit(open_slide_export.main(sys.argv[2:]))
     sys.exit(cli.run("quick-slide"))

@@ -32,9 +32,11 @@ import script_io as S
 import styles as ST
 from slidecore import browser as B
 from slidecore import imagegen as IG
+from slidecore import open_slide_ws as WS
 from slidecore import oscompat as OS
 from slidecore import painter as PT
 from slidecore import places as PL
+from slidecore.open_slide_ws import Stop
 
 SKILL = "image-slide"
 CLI_ENV = ("IMAGE_SLIDE_CODEX",)
@@ -44,16 +46,9 @@ WRITE_LIMIT = 30       # 書き換わり続けるデッキには、これだけ�
 NOW, SLEEP = time.time, time.sleep
 CREATED = lambda: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())   # noqa: E731
 RUN_ID = re.compile(r"[0-9a-f]{12}")
-DECK_ID = re.compile(r"[A-Za-z0-9_-]+")
 # 続きで同じ注文を組み直すのに要る引数（パスは、始めたときの作業フォルダに対する絶対パスにして残す）
 ARGS = ("script", "theme", "logo", "logo_white", "logo_position", "watermark", "ref", "style", "style_note", "image_look", "layout")
 PATH_ARGS = ("script", "logo", "logo_white", "ref", "style", "layout")   # theme の相対パスは、台本のフォルダから読む
-
-
-class Stop(Exception):
-    def __init__(self, msg: str, rc: int = 2):
-        super().__init__(msg)
-        self.rc = rc
 
 
 def log(msg: str) -> None:
@@ -66,24 +61,8 @@ class Workspace:
     """open-slide の作業場所と、足す先のデッキ。開くたびに確かめ、設定は実行しない。"""
 
     def __init__(self, path: str, deck_id: str):
-        if not DECK_ID.fullmatch(deck_id):
-            raise Stop(f"デッキの ID は英数字と - と _ だけ: {deck_id!r}")
-        self.root = Path(path).expanduser().resolve()
+        self.root, self.core, self.node = WS.check(path, deck_id)
         self.deck_id = deck_id
-        try:
-            package = json.loads((self.root / "package.json").read_text(encoding="utf-8"))
-            declared = {**(package.get("dependencies") or {}), **(package.get("devDependencies") or {})}
-        except (OSError, ValueError, AttributeError, TypeError):
-            raise Stop(f"open-slide の作業場所ではない（package.json が読めない）: {self.root}")
-        if "@open-slide/core" not in declared or not (self.root / "open-slide.config.ts").is_file():
-            raise Stop(f"open-slide の作業場所ではない（@open-slide/core の依存と open-slide.config.ts が要る）: {self.root}")
-        self.core = next((q.resolve() for base in (self.root, *self.root.parents)
-                          if (q := base / "node_modules" / "@open-slide" / "core" / "package.json").is_file()), None)
-        if self.core is None:
-            raise Stop(f"作業場所に @open-slide/core が入っていない（npm install を済ませる）: {self.root}", 4)
-        self.node = B.node()[0]
-        if not self.node:
-            raise Stop("node が見つからない（Node を入れる。場所は HTML_SLIDE_NODE でも指せる）", 4)
         try:
             self.slides = T.slides_dir(self.parse((self.root / "open-slide.config.ts").read_bytes()))
         except T.Refused as e:
