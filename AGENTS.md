@@ -29,6 +29,7 @@
 | `skills/image-slide/` | 描き方: 画像生成で 1 枚ずつ描く資料 |
 | `skills/motion-slide/` | 描き方: html-slide のページに時間の指定を足し、順を追って見せる資料。発表の部品（一覧・自動再生・台本・音）と動画の書き出し |
 | `skills/quick-slide/` | 会話の入口。3 つの描き方を選んで混ぜ、言葉での直しを「どのページの・どの層を・どうする」に読み替える（`docs/adr/0041-edits-by-name.md`）。導入と更新は `references/setup.md` |
+| `open-slide/` | 上流 open-slide（MIT）の core を取り込んだもの。手で直す前に `docs/UPSTREAM.md`（更新の取り込み・dist の作り直し。`docs/adr/0062-open-slide-in-this-repo.md`） |
 | `samples/decks/` | 資料のフォルダの見本 4 冊（図解・1 枚絵・動き・混ぜた 1 冊）。試験と一覧の画像もここを読む |
 | `src/quick_slide/studio/`・`web/studio/` | 言葉で直す画面（`slide.py screen <作業フォルダ>`）。資料のフォルダをそのまま映す。DB は使わない（`docs/adr/0042-screen-by-words.md`） |
 | `src/quick_slide/`（上のほか） | 画面が使う部品（CLI の探し方・子プロセスの起こし方・文を書く CLI の呼び方）と、版の番号・更新の確かめ。**`__init__.py` の場所と `__version__ = "…"` の形は変えない**（手元に入っている前の版の更新の道具が、ここを読んで成功を判定する） |
