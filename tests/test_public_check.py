@@ -132,6 +132,41 @@ class GitHookTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn(f"c.txt:1: メールアドレス {BAD}", r.stderr)
 
+    def test_upstream_notice_passes_and_violations_stop_inside_and_outside_open_slide(self) -> None:
+        """取り込んだ MIT の表示は 3 つの経路を通る。open-slide/ の中にも外にも、例外は無い。"""
+        listed = self.repo.parent / "denylist.txt"
+        listed.write_text("ひみつ商会\n", encoding="utf-8")
+        env = {**self.env, "QUICK_SLIDE_DENYLIST": str(listed)}
+        python = os.environ.get("PYTHON", "python3")
+
+        def check(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
+            return subprocess.run([python, "tools/public_check.py", *args], cwd=self.repo, env=env, input=stdin,
+                                  capture_output=True, encoding="utf-8")
+
+        def pre_push() -> subprocess.CompletedProcess:
+            head = self.git("rev-parse", "HEAD").stdout.strip()
+            return check("pre-push", "origin", stdin=f"refs/heads/main {head} refs/heads/main {'0' * 40}\n")
+
+        (self.repo / "open-slide").mkdir()
+        shutil.copy(ROOT / "open-slide" / "LICENSE", self.repo / "open-slide" / "LICENSE")
+        self.git("add", "open-slide/LICENSE")
+        self.assertEqual(check("staged").returncode, 0)
+        self.git("commit", "-q", "-m", "上流の表示を置く", env=env)
+        for r in (check("tree"), pre_push()):
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+        clean = self.git("rev-parse", "HEAD").stdout.strip()
+        for rel in ("open-slide/note.md", "note.md"):
+            for text, found in ((f"連絡は {BAD}", f"メールアドレス {BAD}"), ("ひみつ商会の件", "手元・一覧の語 ひみつ商会")):
+                (self.repo / rel).write_text(text + "\n", encoding="utf-8")
+                self.git("add", rel)
+                staged = check("staged")
+                self.git("commit", "-q", "--no-verify", "-m", "足す")
+                for r in (staged, check("tree"), pre_push()):
+                    self.assertNotEqual(r.returncode, 0, f"{rel}: {found}")
+                    self.assertIn(f"{rel}:1: {found}", r.stderr)
+                self.git("reset", "-q", "--hard", clean)
+
 
 class RepositoryTests(unittest.TestCase):
     def test_tracked_files_are_fit_to_publish(self) -> None:
