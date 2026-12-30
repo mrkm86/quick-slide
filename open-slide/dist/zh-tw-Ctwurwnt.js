@@ -39,7 +39,7 @@ const en = {
 		copyFailed: "Couldn't copy to clipboard"
 	},
 	home: {
-		appTitle: "open-slide",
+		appTitle: "Quick Slide",
 		draft: "Draft",
 		duplicate: "Duplicate",
 		themes: "Themes",
@@ -483,7 +483,7 @@ const en = {
 	},
 	update: {
 		available: "Update available",
-		cardFallbackTitle: "open-slide {version}",
+		cardFallbackTitle: "Quick Slide {version}",
 		updateNow: "Update now",
 		whatsNew: "What's new",
 		dismiss: "Dismiss",
@@ -495,13 +495,13 @@ const en = {
 		stepInstall: "Install v{version}",
 		stepSync: "Sync skills",
 		stepRestart: "Restart",
-		keepTabOpen: "Keep this tab open. open-slide reloads by itself when the update is ready.",
+		keepTabOpen: "Keep this tab open. Quick Slide reloads by itself when the update is ready.",
 		restartToFinish: "Updated. Restart the dev server to use the new version.",
 		failed: "Update failed. Check the dev server output.",
 		restartFailed: "The dev server didn't come back. Restart it manually.",
 		notesUnavailable: "Release notes aren't available right now.",
 		fullChangelog: "Full changelog",
-		commandUpdate: "Update open-slide to v{version}"
+		commandUpdate: "Update Quick Slide to v{version}"
 	},
 	commandMenu: {
 		trigger: "Commands",
@@ -658,7 +658,7 @@ const en = {
 		},
 		errorEyebrow: "Error",
 		statusLoading: "Checking agents",
-		disabled: "The agent panel is disabled in open-slide.config.ts.",
+		disabled: "The agent panel is disabled in the config file.",
 		connectTitle: "Connect an agent",
 		connectDescription: "Drive your coding agent from here instead of a terminal. Agents installed on this machine connect automatically and reuse their sign-in.",
 		connect: "Connect",
@@ -753,7 +753,7 @@ const es = {
 		copyFailed: "No se pudo copiar al portapapeles"
 	},
 	home: {
-		appTitle: "open-slide",
+		appTitle: "Quick Slide",
 		draft: "Borradores",
 		duplicate: "Duplicar",
 		themes: "Temas",
@@ -1197,7 +1197,7 @@ const es = {
 	},
 	update: {
 		available: "Actualización disponible",
-		cardFallbackTitle: "open-slide {version}",
+		cardFallbackTitle: "Quick Slide {version}",
 		updateNow: "Actualizar ahora",
 		whatsNew: "Novedades",
 		dismiss: "Descartar",
@@ -1209,13 +1209,13 @@ const es = {
 		stepInstall: "Instalar v{version}",
 		stepSync: "Sincronizar skills",
 		stepRestart: "Reiniciar",
-		keepTabOpen: "Mantén esta pestaña abierta. open-slide se recarga solo cuando la actualización esté lista.",
+		keepTabOpen: "Mantén esta pestaña abierta. Quick Slide se recarga solo cuando la actualización esté lista.",
 		restartToFinish: "Actualizado. Reinicia el servidor de desarrollo para usar la nueva versión.",
 		failed: "Error al actualizar. Revisa la salida del servidor de desarrollo.",
 		restartFailed: "El servidor de desarrollo no volvió a iniciarse. Reinícialo manualmente.",
 		notesUnavailable: "Las notas de la versión no están disponibles ahora.",
 		fullChangelog: "Changelog completo",
-		commandUpdate: "Actualizar open-slide a v{version}"
+		commandUpdate: "Actualizar Quick Slide a v{version}"
 	},
 	commandMenu: {
 		trigger: "Comandos",
@@ -1372,7 +1372,7 @@ const es = {
 		},
 		errorEyebrow: "Error",
 		statusLoading: "Comprobando agentes",
-		disabled: "El panel del agente está desactivado en open-slide.config.ts.",
+		disabled: "El panel del agente está desactivado en el archivo de configuración.",
 		connectTitle: "Conectar un agente",
 		connectDescription: "Dirige tu agente de código desde aquí en lugar de una terminal. Los agentes instalados en esta máquina se conectan solos y reutilizan su sesión.",
 		connect: "Conectar",
@@ -1467,7 +1467,7 @@ const ja = {
 		copyFailed: "クリップボードにコピーできませんでした"
 	},
 	home: {
-		appTitle: "open-slide",
+		appTitle: "Quick Slide",
 		draft: "下書き",
 		duplicate: "複製",
 		themes: "テーマ",
@@ -1911,7 +1911,7 @@ const ja = {
 	},
 	update: {
 		available: "アップデートがあります",
-		cardFallbackTitle: "open-slide {version}",
+		cardFallbackTitle: "Quick Slide {version}",
 		updateNow: "今すぐ更新",
 		whatsNew: "新機能",
 		dismiss: "閉じる",
@@ -1923,13 +1923,13 @@ const ja = {
 		stepInstall: "v{version} をインストール",
 		stepSync: "skills を同期",
 		stepRestart: "再起動",
-		keepTabOpen: "このタブは開いたままにしてください。更新が完了すると open-slide が自動で再読み込みします。",
+		keepTabOpen: "このタブは開いたままにしてください。更新が完了すると Quick Slide が自動で再読み込みします。",
 		restartToFinish: "更新しました。新しいバージョンを使うには dev server を再起動してください。",
 		failed: "更新に失敗しました。dev server の出力を確認してください。",
 		restartFailed: "dev server が再起動しませんでした。手動で再起動してください。",
 		notesUnavailable: "リリースノートを読み込めませんでした。",
 		fullChangelog: "すべての変更履歴",
-		commandUpdate: "open-slide を v{version} に更新"
+		commandUpdate: "Quick Slide を v{version} に更新"
 	},
 	commandMenu: {
 		trigger: "コマンド",
@@ -2086,7 +2086,7 @@ const ja = {
 		},
 		errorEyebrow: "エラー",
 		statusLoading: "エージェントを確認中",
-		disabled: "エージェントパネルは open-slide.config.ts で無効化されています。",
+		disabled: "エージェントパネルは設定ファイルで無効化されています。",
 		connectTitle: "エージェントを接続",
 		connectDescription: "ターミナルの代わりにここからコーディングエージェントを操作できます。このマシンにインストール済みのエージェントは自動で接続され、そのログインを再利用します。",
 		connect: "接続",
@@ -2181,7 +2181,7 @@ const zhCN = {
 		copyFailed: "无法复制到剪贴板"
 	},
 	home: {
-		appTitle: "open-slide",
+		appTitle: "Quick Slide",
 		draft: "草稿",
 		duplicate: "复制",
 		themes: "主题",
@@ -2625,7 +2625,7 @@ const zhCN = {
 	},
 	update: {
 		available: "有新版本",
-		cardFallbackTitle: "open-slide {version}",
+		cardFallbackTitle: "Quick Slide {version}",
 		updateNow: "立即更新",
 		whatsNew: "新功能",
 		dismiss: "忽略",
@@ -2637,13 +2637,13 @@ const zhCN = {
 		stepInstall: "安装 v{version}",
 		stepSync: "同步 skills",
 		stepRestart: "重启",
-		keepTabOpen: "请保持此标签页开启，更新完成后 open-slide 会自动重新加载。",
+		keepTabOpen: "请保持此标签页开启，更新完成后 Quick Slide 会自动重新加载。",
 		restartToFinish: "已更新。请重启 dev server 以使用新版本。",
 		failed: "更新失败，请查看 dev server 输出。",
 		restartFailed: "dev server 没有重新启动，请手动重启。",
 		notesUnavailable: "暂时无法加载更新说明。",
 		fullChangelog: "完整更新日志",
-		commandUpdate: "将 open-slide 更新到 v{version}"
+		commandUpdate: "将 Quick Slide 更新到 v{version}"
 	},
 	commandMenu: {
 		trigger: "命令",
@@ -2800,7 +2800,7 @@ const zhCN = {
 		},
 		errorEyebrow: "错误",
 		statusLoading: "正在检查 agent",
-		disabled: "agent 面板已在 open-slide.config.ts 中禁用。",
+		disabled: "agent 面板已在配置文件中禁用。",
 		connectTitle: "连接 agent",
 		connectDescription: "直接在这里驱动你的 coding agent，无需切换到终端。这台电脑上已安装的 agent 会自动连接，并复用它的登录状态。",
 		connect: "连接",
@@ -2895,7 +2895,7 @@ const zhTW = {
 		copyFailed: "無法複製到剪貼簿"
 	},
 	home: {
-		appTitle: "open-slide",
+		appTitle: "Quick Slide",
 		draft: "草稿",
 		duplicate: "複製",
 		themes: "主題",
@@ -3339,7 +3339,7 @@ const zhTW = {
 	},
 	update: {
 		available: "有新版本",
-		cardFallbackTitle: "open-slide {version}",
+		cardFallbackTitle: "Quick Slide {version}",
 		updateNow: "立即更新",
 		whatsNew: "新功能",
 		dismiss: "略過",
@@ -3351,13 +3351,13 @@ const zhTW = {
 		stepInstall: "安裝 v{version}",
 		stepSync: "同步 skills",
 		stepRestart: "重新啟動",
-		keepTabOpen: "請保持此分頁開啟，更新完成後 open-slide 會自動重新載入。",
+		keepTabOpen: "請保持此分頁開啟，更新完成後 Quick Slide 會自動重新載入。",
 		restartToFinish: "已更新。請重新啟動 dev server 以使用新版本。",
 		failed: "更新失敗，請查看 dev server 輸出。",
 		restartFailed: "dev server 沒有重新啟動，請手動重新啟動。",
 		notesUnavailable: "暫時無法載入更新說明。",
 		fullChangelog: "完整更新紀錄",
-		commandUpdate: "將 open-slide 更新至 v{version}"
+		commandUpdate: "將 Quick Slide 更新至 v{version}"
 	},
 	commandMenu: {
 		trigger: "指令",
@@ -3514,7 +3514,7 @@ const zhTW = {
 		},
 		errorEyebrow: "錯誤",
 		statusLoading: "正在檢查 agent",
-		disabled: "agent 面板已在 open-slide.config.ts 中停用。",
+		disabled: "agent 面板已在設定檔中停用。",
 		connectTitle: "連接 agent",
 		connectDescription: "直接在這裡操作你的 coding agent，不用再切到終端機。這台電腦上已安裝的 agent 會自動連接，並沿用它的登入狀態。",
 		connect: "連接",

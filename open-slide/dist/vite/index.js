@@ -1,2 +1,2 @@
-import { t as createViteConfig } from "../config-B6HQpTXg.js";
+import { t as createViteConfig } from "../config-B2mk3ZaQ.js";
 export { createViteConfig };

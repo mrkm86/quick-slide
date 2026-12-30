@@ -44,7 +44,7 @@ export const es: Locale = {
   },
 
   home: {
-    appTitle: 'open-slide',
+    appTitle: 'Quick Slide',
     draft: 'Borradores',
     duplicate: 'Duplicar',
     themes: 'Temas',
@@ -503,7 +503,7 @@ export const es: Locale = {
 
   update: {
     available: 'Actualización disponible',
-    cardFallbackTitle: 'open-slide {version}',
+    cardFallbackTitle: 'Quick Slide {version}',
     updateNow: 'Actualizar ahora',
     whatsNew: 'Novedades',
     dismiss: 'Descartar',
@@ -516,13 +516,13 @@ export const es: Locale = {
     stepSync: 'Sincronizar skills',
     stepRestart: 'Reiniciar',
     keepTabOpen:
-      'Mantén esta pestaña abierta. open-slide se recarga solo cuando la actualización esté lista.',
+      'Mantén esta pestaña abierta. Quick Slide se recarga solo cuando la actualización esté lista.',
     restartToFinish: 'Actualizado. Reinicia el servidor de desarrollo para usar la nueva versión.',
     failed: 'Error al actualizar. Revisa la salida del servidor de desarrollo.',
     restartFailed: 'El servidor de desarrollo no volvió a iniciarse. Reinícialo manualmente.',
     notesUnavailable: 'Las notas de la versión no están disponibles ahora.',
     fullChangelog: 'Changelog completo',
-    commandUpdate: 'Actualizar open-slide a v{version}',
+    commandUpdate: 'Actualizar Quick Slide a v{version}',
   },
 
   commandMenu: {
@@ -682,7 +682,7 @@ export const es: Locale = {
     },
     errorEyebrow: 'Error',
     statusLoading: 'Comprobando agentes',
-    disabled: 'El panel del agente está desactivado en open-slide.config.ts.',
+    disabled: 'El panel del agente está desactivado en el archivo de configuración.',
     connectTitle: 'Conectar un agente',
     connectDescription:
       'Dirige tu agente de código desde aquí en lugar de una terminal. Los agentes instalados en esta máquina se conectan solos y reutilizan su sesión.',

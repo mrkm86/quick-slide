@@ -1,4 +1,4 @@
-import { a as en, i as es, n as zhCN, r as ja, t as zhTW } from "../zh-tw-BYLaj3Fp.js";
+import { a as en, i as es, n as zhCN, r as ja, t as zhTW } from "../zh-tw-Ctwurwnt.js";
 //#region src/locale/format.ts
 function format(template, vars) {
 	return template.replace(/\{(\w+)\}/g, (m, key) => {
