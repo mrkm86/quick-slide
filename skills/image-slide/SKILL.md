@@ -81,11 +81,11 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 「open-slide に出して」と言われたら、絵のページを open-slide（`@open-slide/core` 2.6.0 で確かめた）のデッキに、全面 1 枚の画像のページとして足す。画面・テーマ・書き出しは open-slide のものを使う。設計は [ADR 0057](../../docs/adr/0057-image-pages-to-open-slide.md)。
 
 ```bash
-python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
+python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所（省けば既定の場所）> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
 python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --resume <実行ID>
 ```
 
-- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者に指定してもらい、こちらで探し回らない。作成と起動はこの口の外（利用者か、作業場所の道具が行う）
+- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者が自分の作業場所を使うなら指定してもらい、こちらで探し回らない。`--workspace` を省くと Quick Slide の既定の作業場所に足す（まだ無ければ rc=4。`quick_slide_setup.py --setup --open-slide` で作る。この口は作らない）。画面を開くのは quick-slide の `slide.py open-slide`（[ADR 0062](../../docs/adr/0062-open-slide-workspace.md)）
 - **デッキの ID** は英数字と `-` `_`。無ければ新しく作る。あれば末尾にページを足す。絵・ロゴ・台本の形は `deck` の口と同じ（色の YAML・`--logo`・`--style`・`--layout`・ページの `_characters`）。描き手は `codex`（既定）・`hand`・コマンドで、設定は image-slide のもの
 - **台本の読み替え**: 1 ページ 1 枚。`talk` がノート（`notes`）になり、見出し（`headline`・`title`・`quote`・`value`）が画像の `alt` になる。台本の `title` は新しいデッキの題にする。**ページ番号は焼かない**（`page_numbers` は効かない）。ロゴは絵に焼く。`infographic` のような 1 枚にまとめるスタイルは使えない
 - `meta.theme` は、`--open-slide-theme <テーマのID>` を指定した新しいデッキにだけ書く（色の YAML の `--theme` とは別）

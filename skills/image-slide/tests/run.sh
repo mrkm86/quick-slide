@@ -127,8 +127,10 @@ run "ハードリンクを使えない場所では、画像も index.tsx も作�
 run "描いている間にデッキが対応できない形に変わったら、何も置かずに止まる" deck_changes_while_drawing test_open_slide.py
 run "描けないページがあり、書き込みも失敗したら、両方を言う" drawing_and_writing_both_fail test_open_slide.py
 run "呼び出し元を守る: auth/check/deck/revise/convert・slide.py・TYPES" existing_entries test_open_slide.py
+run "--workspace を省くと既定の作業場所に足す・無ければ rc=4" default_workspace test_open_slide.py
 run "SKILL.md の open-slide の節と、入口の 2 行" skill_text test_open_slide.py
 run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
+run "作業場所を作って開き、足して、止める（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e_workspace test_open_slide.py
 
 echo "=== pass $pass / fail $fail ==="
 [ "$fail" -eq 0 ]

@@ -1,6 +1,6 @@
 ---
 name: quick-slide
-description: スライド・資料を頼まれたら、まずここ。会話の続きから 1 冊作り、言葉で直す。図解（html-slide）・1 枚の絵（image-slide）・順に出る動き（motion-slide）を中身に合わせて選び、1 冊の中で混ぜる。「スライドにして」「資料にまとめて」「プレゼンを作って」「提案書にして」「ピッチ資料にして」「〇〇について 5 ページで」「表紙は絵で、中は図解で」と言われたら、ツール名が出なくても使う。作った資料への「3 ページ目の見出しを短く」「全体をピッチ向けに」「この 1 枚だけ絵にして」「元に戻して」も受ける。見ながら直す画面も開ける。口頭の短い指示だけで進められる。PDF・画像・1 枚で完結する HTML・画像を貼った PPTX・動画で渡す。Quick Slide の導入と更新もここ。
+description: スライド・資料を頼まれたら、まずここ。会話の続きから 1 冊作り、言葉で直す。図解（html-slide）・1 枚の絵（image-slide）・順に出る動き（motion-slide）を中身に合わせて選び、1 冊の中で混ぜる。「スライドにして」「資料にまとめて」「プレゼンを作って」「提案書にして」「ピッチ資料にして」「〇〇について 5 ページで」「表紙は絵で、中は図解で」と言われたら、ツール名が出なくても使う。作った資料への「3 ページ目の見出しを短く」「全体をピッチ向けに」「この 1 枚だけ絵にして」「元に戻して」も受ける。open-slide の画面も、見ながら直す画面も開ける。口頭の短い指示だけで進められる。PDF・画像・1 枚で完結する HTML・画像を貼った PPTX・動画で渡す。Quick Slide の導入と更新もここ。
 ---
 
 # quick-slide — 話しながら 1 冊作る
@@ -12,7 +12,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 > **別の用事**: 導入と更新・Windows と Codex での注意・無くなった前の画面のこと → [`references/setup.md`](references/setup.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
-入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の細かい指定をする `video` と、画面の `screen` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
+入口は `python3 <このスキルのフォルダ>/scripts/slide.py <入口> …`（Windows では `py -3`。`--help` で全部。動画の細かい指定をする `video` と、画面の `screen`、open-slide の画面の `open-slide` もこの入口）。リンクが切れて読めないときは、`where` が在りかを絶対パスで出す。
 
 ## 1. 聞くのは最大 2 つ
 
@@ -98,6 +98,8 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 
 画面で見ながら直したいと言われたら [`references/screen.md`](references/screen.md)（`screen <作業フォルダ>`）。
 
+**「画面を開いて」と言われたら**、open-slide の画面を `slide.py open-slide` で開く（[`setup.md`](references/setup.md) の「open-slide の画面」）。初回は作業場所を作るので、始める前に「数十秒〜数分かかります」と伝える。止めるのは `slide.py open-slide --stop`。
+
 **「このページ」「今見ているやつ」と言われたら**、画面で見ているページの記録を、直す前に読む。資料のフォルダの `.slide/view.json`（`{"page": "ページの id", "at": "時刻"}`。画面を開いたときと、ページを切り替えたときに書かれる）。
 
 - `page` は `deck.json` の `id` で、`edit --page` にそのまま渡せる
@@ -116,7 +118,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 - 人に渡すのは、`out/` の中の `deck.pdf`・`slides/`・`deck.html` など要るものだけ。資料のフォルダごと渡さない（`deck.json`・`out/deck-info.json` に話す台本、`.slide/` に直しの控えが入っている）。**台本は、PPTX のノートと、`player.notes` を入れた資料の `deck.html` にも入る。** 台本を渡さないなら、PPTX でなく PDF にし、`deck.json` の `player` から `notes` を外して作り直す
 
 **「open-slide に出す」と言われたら**、上の `build` ではなく、image-slide の出し先（`image_slide.py open-slide`）を使う。
-作業場所とデッキを聞き、[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う。
+デッキを聞き（作業場所は、利用者が自分の場所を挙げたときだけ `--workspace` で渡す。省けば既定の場所）、[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う。
 
 ## 道具が足りないとき
 
