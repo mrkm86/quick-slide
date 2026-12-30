@@ -825,9 +825,6 @@ def t_places():
         check(PL.load_config("image-slide") == {}, "設定が無いのに空でない")
         check(PL.out_root("image-slide", {}) == root / "engines" / "image-slide" / "output", "出力が根っこの下にない")
         check(PL.out_root("image-slide", {"out": str(root / "o")}) == root / "o", "設定の out が効かない")
-        if sys.platform == "darwin":
-            check(PL.cache_root("image-slide", {}) == pathlib.Path.home() / "Library" / "Caches" / "quick-slide" / "image-slide",
-                  f"キャッシュの既定がずれた: {PL.cache_root('image-slide', {})}")
         check(PL.cache_root("image-slide", {"cache_dir": str(root / "c")}) == root / "c", "設定の cache_dir が効かない")
         cfg = root / "elsewhere.yaml"
         cfg.write_text("out: " + str(root / "x") + "\n", encoding="utf-8")
@@ -838,6 +835,19 @@ def t_places():
     finally:
         for k, v in old_env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def t_places_mac_cache():
+    """macOS のキャッシュの既定は ~/Library/Caches/quick-slide/<スキル>"""
+    if sys.platform != "darwin":
+        isolated.skip("macOS の置き場")
+    from slidecore import places as PL
+    old = {k: os.environ.pop(k) for k in ("IMAGE_SLIDE_CONFIG", "IMAGE_SLIDE_CACHE") if k in os.environ}
+    try:
+        check(PL.cache_root("image-slide", {}) == pathlib.Path.home() / "Library" / "Caches" / "quick-slide" / "image-slide",
+              f"キャッシュの既定がずれた: {PL.cache_root('image-slide', {})}")
+    finally:
+        os.environ.update(old)
 
 
 def t_auth_dead_stops():

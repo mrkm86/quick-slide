@@ -64,11 +64,18 @@ def t_real_looking_places_are_refused():
         cases[f"{name} が無い"] = {k: v for k, v in env.items() if k != name}
     for name in isolated.CONFIGS:
         cases[f"{name} がある"] = {**env, name: str(home / "config.yaml")}
-    if os.name != "nt":                         # Windows はリンクを作るのに権限が要る
-        (scratch / "link").symlink_to(home)
-        cases["中から外を指すリンク"] = {**env, "QUICK_SLIDE_HOME": str(scratch / "link" / ".quick-slide")}
     for why, given in cases.items():
         _refused(_start(given), home, why)
+
+
+def t_link_to_outside_is_refused():
+    """使い捨ての中から外を指すリンクの置き場は、外とみなして止める"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    home, env = _layout()
+    scratch = Path(env[isolated.ROOT_VAR])
+    (scratch / "link").symlink_to(home)
+    _refused(_start({**env, "QUICK_SLIDE_HOME": str(scratch / "link" / ".quick-slide")}), home, "中から外を指すリンク")
 
 
 def t_every_loader_checks_the_data_place():

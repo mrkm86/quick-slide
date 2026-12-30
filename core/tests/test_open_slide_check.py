@@ -209,48 +209,66 @@ def t_partial_failure():
         check(not list((home / "open-slide-check").iterdir()), "空のフォルダが残った")
 
 
-def t_timeouts():
-    """1 ページの上限と、測る処理が黙ったときの打ち切りは、どちらも測れなかったで終わる"""
+@contextlib.contextmanager
+def timeouts(pages: dict):
+    """打ち切りの時間を変えて流す。終わったら戻す。(偽の画面, 検査を 1 回流して出力を返す関数) を返す。"""
     saved = {k: getattr(C, k) for k in ("OPEN_TIMEOUT", "PAGE_TIMEOUT", "SPARE_TIMEOUT")}
     home = os.environ.get("QUICK_SLIDE_HOME")
     os.environ["QUICK_SLIDE_HOME"] = str(tmp())
     try:
-        with site({"deck": [CLEAN, "<script>for(;;){}</script>", CLEAN], "mute": [None]}) as s:
+        with site(pages) as s:
             def said(*argv):
                 with contextlib.redirect_stdout(io.StringIO()) as buf:
                     check(C.main([*argv, "--url", s.url]) == 0, "rc")
                 return buf.getvalue()
 
-            C.OPEN_TIMEOUT, C.PAGE_TIMEOUT = 30, 8
-            out = said("deck")
-            check(page_lines(out, 2) == ["測れなかった: 時間内に測り終わりません"] and "測れた 2・測れなかった 1" in out, out)
-            # node が黙っている間に打ち切る（node の上限より先）。起こした Chrome も残らない
-            C.OPEN_TIMEOUT, C.PAGE_TIMEOUT, C.SPARE_TIMEOUT = 60, 30, -24
-            started, chrome = [], set()
-            real = OS.popen_group
-
-            def spy(*a, **k):
-                proc = real(*a, **k)
-                started.append(proc.pid)
-                watch = threading.Timer(4, lambda: chrome.update(descendants(proc.pid)))
-                watch.start()
-                return proc
-
-            OS.popen_group = spy
-            try:
-                only_line(said("mute"), "時間内に応答がありません")
-            finally:
-                OS.popen_group = real
-            if os.name != "nt":
-                check(started and chrome, "起こした Chrome が見えない")
-                deadline = time.monotonic() + 10
-                while any(map(OS.pid_alive, chrome)) and time.monotonic() < deadline:
-                    time.sleep(0.2)
-                check(not any(map(OS.pid_alive, chrome)) and not OS.pid_alive(started[0]), f"残った: {chrome}")
+            yield said
     finally:
         for k, v in saved.items():
             setattr(C, k, v)
         os.environ["QUICK_SLIDE_HOME"] = home or ""
+
+
+def muted(said) -> None:
+    """node が黙っている間に打ち切る（node の上限より先）。"""
+    C.OPEN_TIMEOUT, C.PAGE_TIMEOUT, C.SPARE_TIMEOUT = 60, 30, -24
+    only_line(said("mute"), "時間内に応答がありません")
+
+
+def t_timeouts():
+    """1 ページの上限と、測る処理が黙ったときの打ち切りは、どちらも測れなかったで終わる"""
+    with timeouts({"deck": [CLEAN, "<script>for(;;){}</script>", CLEAN], "mute": [None]}) as said:
+        C.OPEN_TIMEOUT, C.PAGE_TIMEOUT = 30, 8
+        out = said("deck")
+        check(page_lines(out, 2) == ["測れなかった: 時間内に測り終わりません"] and "測れた 2・測れなかった 1" in out, out)
+        muted(said)
+
+
+def t_timeouts_leave_no_chrome():
+    """黙った測る処理を打ち切ったあと、起こした node と Chrome が残らない"""
+    if os.name == "nt":
+        isolated.skip("Windows は、起こした Chrome を数えられない")
+    with timeouts({"mute": [None]}) as said:
+        started, chrome = [], set()
+        real = OS.popen_group
+
+        def spy(*a, **k):
+            proc = real(*a, **k)
+            started.append(proc.pid)
+            watch = threading.Timer(4, lambda: chrome.update(descendants(proc.pid)))
+            watch.start()
+            return proc
+
+        OS.popen_group = spy
+        try:
+            muted(said)
+        finally:
+            OS.popen_group = real
+        check(started and chrome, "起こした Chrome が見えない")
+        deadline = time.monotonic() + 10
+        while any(map(OS.pid_alive, chrome)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        check(not any(map(OS.pid_alive, chrome)) and not OS.pid_alive(started[0]), f"残った: {chrome}")
 
 
 def t_server_from_workspace():
@@ -425,11 +443,20 @@ process.stdin.once("data", () => {
 
 def t_end_must_be_clean():
     """全ページの結果があっても、完了の知らせと終了コード 0 がそろわなければ「未完了」"""
+    ends([("1", "0", True), ("", "0", False), ("1", "3", False), ("", "1", False)])
+
+
+def t_killed_end_is_unfinished():
+    """測る処理が強制終了されたときも「未完了」"""
+    if os.name == "nt":
+        isolated.skip("Windows に SIGKILL の終わり方は無い")
+    ends([("", "kill", False)])
+
+
+def ends(cases: list) -> None:
+    """(完了の知らせ, 終わり方, 未完了でないか) の組を、偽の測る処理で確かめる。"""
     fake = tmp() / "fake.mjs"
     fake.write_text(FAKE_DRIVER, encoding="utf-8")
-    cases = [("1", "0", True), ("", "0", False), ("1", "3", False), ("", "1", False)]
-    if os.name != "nt":
-        cases.append(("", "kill", False))
     old = {k: os.environ.get(k) for k in ("QUICK_SLIDE_HOME", "FAKE_DONE", "FAKE_END")}
     real = C.DRIVER
     C.DRIVER = fake
@@ -468,12 +495,23 @@ def t_stale_server_record():
 
 
 def t_check_leaves_workspace_alone():
-    """--workspace の検査を流す前後で、作業場所の全ファイル・リンクは内容も更新時刻も変わらない"""
+    """--workspace の検査を流す前後で、作業場所の全ファイルは内容も更新時刻も変わらない"""
+    left_alone(link=False)
+
+
+def t_check_leaves_workspace_links_alone():
+    """作業場所のリンクも、--workspace の検査で変わらない"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    left_alone(link=True)
+
+
+def left_alone(link: bool) -> None:
     ws = tmp()
     (ws / "slides" / "deck").mkdir(parents=True)
     (ws / "slides" / "deck" / "index.tsx").write_text("export default [];\n", encoding="utf-8")
     (ws / "AGENTS.md").write_text("自分の案内\n", encoding="utf-8")
-    if os.name != "nt":
+    if link:
         (ws / "CLAUDE.md").symlink_to("AGENTS.md")
     with site({"deck": [CLEAN]}, workspace=ws) as s:
         before = snapshot_all(ws)

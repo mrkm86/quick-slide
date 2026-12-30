@@ -589,6 +589,28 @@ def t_waits_and_rereads():
     check(rc == 1 and "書き換わり続けて" in err and index.read_bytes() == INIT.encode("utf-8"), err)
 
 
+def refused_each(root, cases: list) -> None:
+    for ws, deck, why in cases:
+        rc, _, err = add(ws, root, deck=deck)
+        check(rc == 2 and why in err, f"{why}: rc={rc} {err}")
+
+
+def t_refuses_symlinks():
+    """シンボリックリンクの index.tsx・外を指す assets は、描く前に断る"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    stub()
+    root = env(tmpdir())
+    linked = workspace(tmpdir(), deck=INIT)
+    index = linked / "slides" / "demo" / "index.tsx"
+    index.rename(index.with_name("real.tsx"))
+    index.symlink_to("real.tsx")
+    out = workspace(tmpdir(), deck=INIT)
+    (out / "slides" / "demo" / "assets").symlink_to(tmpdir(), target_is_directory=True)
+    refused_each(root, [(linked, "demo", "シンボリックリンク"), (out, "demo", "外を指している")])
+    check(painted(root) == [], "描いた")
+
+
 def t_refuses_before_drawing():
     stub()
     root = env(tmpdir())
@@ -603,22 +625,12 @@ def t_refuses_before_drawing():
     (other / "slides" / "demo").mkdir(parents=True)
     (other / "slides" / "demo" / "index.jsx").write_text("export default [];\n", encoding="utf-8")
     cases.append((other, "demo", "index.tsx でない"))
-    if os.name != "nt":
-        linked = workspace(tmpdir(), deck=INIT)
-        index = linked / "slides" / "demo" / "index.tsx"
-        index.rename(index.with_name("real.tsx"))
-        index.symlink_to("real.tsx")
-        cases.append((linked, "demo", "シンボリックリンク"))
-        out = workspace(tmpdir(), deck=INIT)
-        (out / "slides" / "demo" / "assets").symlink_to(tmpdir(), target_is_directory=True)
-        cases.append((out, "demo", "外を指している"))
-    for ws, deck, why in cases:
-        rc, _, err = add(ws, root, deck=deck)
-        check(rc == 2 and why in err, f"{why}: rc={rc} {err}")
+    refused_each(root, cases)
     check(painted(root) == [] and (bad / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8") == REJECTS["spread"][0], "描いたか、書いた")
     rc, _, err = add(workspace(tmpdir()), root, "--style", "infographic")
     check(rc == 2 and "1 枚にまとめる" in err, err)
     ws = workspace(tmpdir(), config=CONFIGS_OK["custom"][0])
+    stub()                       # 実行 ID を振り直す（解析の控えは ID を含むので、上で断った件数に左右されないように）
     rc, out, err = add(ws, root)
     check(rc == 0 and (ws / "talks" / "demo" / "index.tsx").is_file() and "Design パネル" in out, err)
 
@@ -1021,11 +1033,24 @@ def t_replace_refuses_before_drawing():
             ("通常のファイルではない", sources(good)[0].encode(), b"./assets/gone.png")):
         refused(why, "--page", "1", deck=swap(old, new))
     refused(shape, "--page", "1", deck=INIT.encode("utf-8"))              # 手で書いたページ
-    if os.name != "nt":
-        (index.parent / "assets" / "linked.png").symlink_to(sources(good)[0][9:])
-        refused("通常のファイルではない", "--page", "1", deck=swap(sources(good)[0].encode(), b"./assets/linked.png"))
-        (index.parent / "assets" / "linked.png").unlink()
     check(snapshot(index.parent / "assets") == assets, "assets が変わった")
+
+
+def t_replace_refuses_a_linked_picture():
+    """差し替え: 画像がシンボリックリンクなら、描く前に断る"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    root, ws, index = made()
+    good = index.read_bytes()
+    old = sources(good)[0]
+    (index.parent / "assets" / "linked.png").symlink_to(old[9:])
+    made_runs, assets = runs(root), snapshot(index.parent / "assets")
+    deck = good.replace(old.encode(), b"./assets/linked.png", 1)
+    index.write_bytes(deck)
+    rc, _, err = add(ws, root, "--page", "1", deck="demo")
+    check(rc == 2 and "通常のファイルではない" in err, f"rc={rc} {err}")
+    check(index.read_bytes() == deck and painted(root) == [] and runs(root) == made_runs and snapshot(index.parent / "assets") == assets,
+          "描いたか、書いた")
 
 
 def t_replace_follows_the_component():
