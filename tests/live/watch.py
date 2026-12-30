@@ -64,7 +64,9 @@ class Run:
 
     def env(self, base: dict | None = None, **extra: str) -> dict:
         env = dict(os.environ if base is None else base)
+        # 置き場はこの回の root の下。子が試験の共通部品を読むので、その確かめ（core/tests/isolated.py）の形にそろえる
         env.update(TMPDIR=str(self.root / "t"), QUICK_SLIDE_HOME=str(self.root / "h"), SLIDE_CACHE=str(self.root / "c"),
+                   IMAGE_SLIDE_CACHE=str(self.root / "i"), QUICK_SLIDE_TEST_ROOT=str(self.root),
                    PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", **extra)
         return env
 
@@ -152,8 +154,9 @@ class Run:
 @contextlib.contextmanager
 def run():
     root = Path(tempfile.mkdtemp(prefix="q", dir="/tmp")).resolve()
-    for name in ("t", "h", "c"):
+    for name in ("t", "h", "c", "i"):
         (root / name).mkdir()
+    (root / ".quick-slide-test-root").write_text("", encoding="utf-8")
     r = Run(root)
     try:
         yield r
