@@ -1,4 +1,4 @@
-"""open-slide の作業場所を作る・起こす・止める（`slide.py open-slide`・docs/adr/0062）。
+"""open-slide の作業場所を作る・起こす・止める（`slide.py open-slide`・docs/adr/0063）。
 
 偽の node・npm・npx と使い捨ての置き場で走らせる。ネットワークも本物の open-slide も使わない。
 子プロセスを起こす試験は、Windows では飛ばす（Windows の起動と停止は未確認）。
@@ -950,7 +950,7 @@ def t_screen_guide():
                   "open-slide に出したデッキを「見せて」と言われたときも、open-slide の画面を開く",
                   "- open-slide の画面: open-slide に出したデッキの一覧", "- `screen` の画面: その資料のページ", "`screen <作業フォルダ>`"):
         check(words in entry, words)
-    for path in ("skills/quick-slide/references/setup.md", "docs/adr/0062-open-slide-workspace.md", "skills/image-slide/SKILL.md"):
+    for path in ("skills/quick-slide/references/setup.md", "docs/adr/0063-open-slide-workspace.md", "skills/image-slide/SKILL.md"):
         text = (ROOT / path).read_text(encoding="utf-8")
         check("今までの形の資料" in text, path)
     check("「見せて」と言われたら、その画面を開く" in (ROOT / "skills" / "image-slide" / "SKILL.md").read_text(encoding="utf-8"), "見せて")

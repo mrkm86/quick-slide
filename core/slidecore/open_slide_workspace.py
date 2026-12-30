@@ -1,4 +1,4 @@
-"""open-slide の作業場所を作り、dev を起こして開き、止める（docs/adr/0062）。標準ライブラリだけで書く。
+"""open-slide の作業場所を作り、dev を起こして開き、止める（docs/adr/0063）。標準ライブラリだけで書く。
 
     slide.py open-slide [--port N] [--no-open]   作業場所が無ければ作り、起きていなければ起こして、開く
     slide.py open-slide --stop                   この命令が起こしたサーバを止める

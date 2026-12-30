@@ -1,4 +1,4 @@
-# 0062: open-slide の作業場所を Quick Slide が作り、起こし、止める
+# 0063: open-slide の作業場所を Quick Slide が作り、起こし、止める
 
 日付: 2026-12-30
 

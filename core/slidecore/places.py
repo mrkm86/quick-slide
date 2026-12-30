@@ -58,7 +58,7 @@ def open_slide_root(base: pathlib.Path | None = None) -> pathlib.Path:
 
 
 def open_slide_workspace(base: pathlib.Path | None = None) -> pathlib.Path:
-    """Quick Slide が作る open-slide の作業場所（docs/adr/0062）。"""
+    """Quick Slide が作る open-slide の作業場所（docs/adr/0063）。"""
     return open_slide_root(base) / "workspace"
 
 
