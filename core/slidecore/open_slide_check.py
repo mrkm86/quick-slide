@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -112,22 +114,31 @@ def _events(job: dict, env: dict, node: str, log: list[str]):
         drain.join(timeout=2)
 
 
-def _remove_profile(profile: str, chromes: list[int]) -> None:
-    """起こした Chrome が終わるのを待ってから（信号は送らない）、この回のプロファイルを消す。"""
+def _remove_profile(profile: str, chromes: list[int]) -> str:
+    """起こした Chrome が終わるのを待ってから（信号は送らない）、この回のプロファイルを消す。消し残したら理由と場所を返す。"""
     deadline = time.monotonic() + STOP_TIMEOUT
-    while any(map(OS.pid_alive, chromes)) and time.monotonic() < deadline:
+    while (alive := [pid for pid in chromes if OS.pid_alive(pid)]) and time.monotonic() < deadline:
         time.sleep(0.1)
+    if alive:
+        return f"Chrome（PID {'・'.join(map(str, alive))}）の終了を確認できないので、プロファイルを消していません（{profile}）"
+    why = "消した後にまた現れます"
     for _ in range(10):                   # PID を知る前に落ちた Chrome が、まだ書いていることがある
-        shutil.rmtree(profile, ignore_errors=True)
+        try:
+            shutil.rmtree(profile)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            why = _one_line(e)
         time.sleep(0.1)
-        if not Path(profile).exists():
-            return
+        if not os.path.lexists(profile):
+            return ""
+    return f"プロファイルを消せません: {why}（{profile}）"
 
 
-def _measure(base: str, deck: str, out: Path) -> tuple[int, dict[int, dict], str]:
+def _measure(base: str, deck: str, out: Path, left: list[str]) -> tuple[int, dict[int, dict], str]:
     """(全ページ数, {ページ番号: {"found": [...]} か {"error": "..."}}, 正しく終わらなかった理由か空)。全体が測れなければ Unmeasured。
 
-    正しく終わったとするのは、完了の知らせと終了コード 0 がそろったときだけ。
+    正しく終わったとするのは、完了の知らせと終了コード 0 がそろったときだけ。片付けの残りは left に足す。
     """
     cfg = B.core_cfg()
     lack = B.missing(cfg)
@@ -155,7 +166,9 @@ def _measure(base: str, deck: str, out: Path) -> tuple[int, dict[int, dict], str
     except (Unmeasured, OSError, ValueError) as e:
         why = str(e)
     finally:
-        _remove_profile(job["profile"], chromes)              # この回に作った物だけ。node が消せなかったときの分
+        remains = _remove_profile(job["profile"], chromes)    # この回に作った物だけ。node が消せなかったときの分
+        if remains:
+            left.append(remains)
     if total is None:
         tail = next((ln.strip() for ln in reversed(log) if ln.strip()), "")
         raise Unmeasured(why or tail or "測る処理が始まりませんでした")
@@ -205,7 +218,7 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _run(a: argparse.Namespace) -> list[str]:
+def _run(a: argparse.Namespace, left: list[str]) -> list[str]:
     if a.id in ("", ".", ".."):
         raise Unmeasured("デッキの id（slides/ の下のフォルダ名）を指定してください")
     if a.url is not None:
@@ -214,7 +227,7 @@ def _run(a: argparse.Namespace) -> list[str]:
         base = _served_url(Path(a.workspace).expanduser() if a.workspace else PL.open_slide_workspace())
     out = PL.open_slide_check_run(a.id, Path(a.out).expanduser() if a.out else None).resolve()
     try:
-        return _report(*_measure(base, a.id, out), out)
+        return _report(*_measure(base, a.id, out, left), out)
     except BaseException:
         try:
             out.rmdir()                           # この回に作った、空のフォルダだけ消す
@@ -225,10 +238,18 @@ def _run(a: argparse.Namespace) -> list[str]:
 
 def main(argv: list[str]) -> int:
     a = parser().parse_args(argv)
+    left: list[str] = []
     try:
-        lines = _run(a)
+        lines, unmeasured = _run(a, left), False
     except Exception as e:  # noqa: BLE001 - 検査は資料づくりを止めない。理由を 1 行出して 0 で終わる
-        lines = [f"測れなかった: {_one_line(e) or type(e).__name__}"]
+        lines, unmeasured = [f"測れなかった: {_one_line(e) or type(e).__name__}"], True
+    except BaseException:                       # 中断でも、残した物は言う
+        for remains in left:
+            print(f"片付けが終わっていません: {remains}", file=sys.stderr, flush=True)
+        raise
+    if left:                                    # 最後の行だけ読んでも、正常に終わったと読めないようにする
+        note = f"片付けが終わっていません: {' / '.join(left)}"
+        lines = [f"{lines[0]} {note}"] if unmeasured else [*lines, note]
     for line in lines:
         print(line, flush=True)
     return 0

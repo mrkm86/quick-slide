@@ -20,15 +20,18 @@ const input = readline.createInterface({ input: process.stdin });
 const job = JSON.parse(await new Promise((done) => input.once("line", done)));
 const inPage = fs.readFileSync(path.join(HERE, "open-slide-check.js"), "utf8");
 let puppeteer, browser = null, launching = null, stopping = false, launched = 0;
+const chromes = [];       // 起こした Chrome のプロセス（起こし直した分も）
 
 async function launch() {
   if (stopping) throw new Error("中断しました");
   // pipe: この node が落ちたら、Chrome も終わる。プロファイルは起こすたびに分ける（前の Chrome の錠を引き継がない）
+  fs.mkdirSync(job.profile, { recursive: true, mode: 0o700 });
   launching = puppeteer.launch({ executablePath: process.env.HTML_SLIDE_CHROME, headless: true, pipe: true,
     userDataDir: path.join(job.profile, String(++launched)),
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, protocolTimeout: job.page_ms,
     args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb", "--disable-lcd-text", "--hide-scrollbars"] });
   browser = await launching;
+  chromes.push(browser.process());
   await say({ chrome: browser.process().pid });      // 呼んだ側は、これが終わってからプロファイルを消す
 }
 
@@ -43,13 +46,20 @@ async function shut() {
   clearTimeout(timer);
 }
 
-/** 起こしかけの物も待って Chrome を閉じ、この回のプロファイルを消す。 */
+/** 起こした Chrome のプロセスが全部終わったか（5 秒まで待つ）。 */
+async function ended() {
+  const gone = chromes.map((p) => new Promise((done) => (p.exitCode !== null || p.signalCode !== null ? done() : p.once("exit", done))));
+  return within(5000, Promise.all(gone), "終わりません").then(() => true, () => false);
+}
+
+/** 起こしかけの物も待って Chrome を閉じ、終了を確かめてから、この回のプロファイルを消す。 */
 async function cleanup() {
   await launching?.catch(() => {});
   await shut();
+  if (!(await ended())) return;             // 動いている Chrome の下は消さない。呼ぶ側が知らせる
   try {
     fs.rmSync(job.profile, { recursive: true, force: true, maxRetries: 5 });
-  } catch { /* 消せなければ、呼ぶ側がもう一度消す */ }
+  } catch { /* 消せなければ、呼ぶ側がもう一度消し、だめなら知らせる */ }
 }
 
 /** 頼まれて、または親が居なくなって、途中で終わる。 */

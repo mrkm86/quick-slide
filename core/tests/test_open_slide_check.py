@@ -473,6 +473,94 @@ def t_check_leaves_workspace_alone():
         check(len(s.seen) == 1 and snapshot_all(ws) == before, "作業場所が変わった")
 
 
+# プロファイルを作り、知らせを出して終わる代わりの node の処理
+LEFTOVER_DRIVER = """
+import fs from "node:fs";
+process.stdin.once("data", (line) => {
+  const job = JSON.parse(line);
+  fs.mkdirSync(job.profile, { recursive: true });
+  const chrome = process.env.FAKE_CHROME ? [{ chrome: Number(process.env.FAKE_CHROME) }] : [];
+  const rest = process.env.FAKE_FATAL ? [{ fatal: "始められない" }] : [{ total: 1 }, { page: 1, found: [] }, { done: true }];
+  process.stdout.write([...chrome, ...rest].map((m) => `@@ ${JSON.stringify(m)}\\n`).join(""), () => process.exit(0));
+});
+"""
+
+
+@contextlib.contextmanager
+def leftover_driver(**env):
+    home, fake = tmp(), tmp() / "fake.mjs"
+    fake.write_text(LEFTOVER_DRIVER, encoding="utf-8")
+    env["QUICK_SLIDE_HOME"] = str(home)
+    old = {k: os.environ.get(k) for k in env}
+    real = C.DRIVER, C.STOP_TIMEOUT
+    C.DRIVER, C.STOP_TIMEOUT = fake, 3
+    os.environ.update(env)
+
+    def said():
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            check(C.main(["deck", "--url", "http://127.0.0.1:1"]) == 0, "rc")
+        return buf.getvalue().strip().splitlines()
+
+    try:
+        yield home / "open-slide-check-profiles", said
+    finally:
+        C.DRIVER, C.STOP_TIMEOUT = real
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def t_profile_cannot_be_removed():
+    """プロファイルを消せなければ、最後の行で理由と場所を言う。「測れなかった」と重なっても 1 行"""
+    def refuse(path, *a, **k):
+        raise PermissionError("消せない")
+
+    for fatal in ("", "1"):
+        with leftover_driver(FAKE_FATAL=fatal) as (folder, said):
+            real = shutil.rmtree
+            shutil.rmtree = refuse
+            try:
+                lines = said()
+            finally:
+                shutil.rmtree = real
+            [profile] = folder.iterdir()
+            want = f"片付けが終わっていません: プロファイルを消せません: 消せない（{profile.resolve()}）"
+            if fatal:
+                check(lines == [f"測れなかった: 始められない {want}"], str(lines))
+            else:
+                check(lines[-1] == want and "指摘 0 件" in lines[-2] and "未完了" not in "".join(lines), str(lines))
+
+
+def t_chrome_outlives_the_wait():
+    """Chrome の PID が待ち時間を過ぎても生きていれば、消さずに言う。そのプロセスには何も送らない"""
+    stand_in = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **OS.group_kwargs())
+    try:
+        for fatal in ("", "1"):
+            with leftover_driver(FAKE_CHROME=str(stand_in.pid), FAKE_FATAL=fatal) as (folder, said):
+                lines = said()
+                [profile] = folder.iterdir()
+                want = f"片付けが終わっていません: Chrome（PID {stand_in.pid}）の終了を確認できないので、プロファイルを消していません（{profile.resolve()}）"
+                check(lines[-1].endswith(want) and (len(lines) == 1) is bool(fatal), str(lines))
+                check(stand_in.poll() is None, "代わりのプロセスが止まった")
+    finally:
+        stand_in.kill()                                   # この試験が起こしたプロセス
+        stand_in.wait()
+
+
+def t_no_node_no_profile():
+    """node が起きなければ、プロファイルのフォルダは何もできない"""
+    if os.name == "nt":
+        print("skip: Windows は未確認")
+        return
+    broken, quits = tmp() / "node", tmp() / "node"
+    broken.write_text("実行できない", encoding="utf-8")
+    quits.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    quits.chmod(0o755)
+    for node in (broken, quits):
+        home = tmp()
+        only_line(run("deck", "--url", "http://127.0.0.1:1", home=home, HTML_SLIDE_NODE=str(node)), "")
+        check(not (home / "open-slide-check-profiles").exists(), f"{node}: フォルダができた")
+
+
 REAL_BROKEN = """import type { Page } from '@open-slide/core';
 
 const One: Page = () => (

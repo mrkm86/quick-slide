@@ -16,6 +16,7 @@ import re
 import sys
 import tempfile
 import time
+import uuid
 
 APP = "quick-slide"
 FALLBACK = {"slide": "html-slide"}
@@ -74,10 +75,8 @@ def open_slide_check_run(deck: str, parent: pathlib.Path | None = None) -> pathl
 
 
 def open_slide_check_profile() -> pathlib.Path:
-    """open-slide の検査 1 回分の Chrome のプロファイルの置き場を、新しく作って返す。終わったら呼んだ側が消す。"""
-    parent = home() / "open-slide-check-profiles"
-    parent.mkdir(parents=True, exist_ok=True)
-    return pathlib.Path(tempfile.mkdtemp(dir=parent))
+    """open-slide の検査 1 回分の Chrome のプロファイルの置き場（まだ無いパス）。ここでは何も作らない。作るのは Chrome を起こす側。"""
+    return home() / "open-slide-check-profiles" / uuid.uuid4().hex
 
 
 def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
