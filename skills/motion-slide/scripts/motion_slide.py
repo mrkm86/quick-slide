@@ -20,5 +20,5 @@ if __name__ == "__main__":
             _out.reconfigure(encoding="utf-8", newline="\n")
         sys.path.insert(1, str(Path(__file__).resolve().parent))
         import video
-        sys.exit(video.main(sys.argv[2:]))
-    sys.exit(cli.run("motion-slide"))
+        sys.exit(oserrors.say_stopped(video.main, sys.argv[2:]))
+    sys.exit(oserrors.say_stopped(cli.run, "motion-slide"))

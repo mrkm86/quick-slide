@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from common import CLI, CORE, ROOT, check, cli, deck, png, tmp
+import isolated
 from test_pictures import Studio, runnable
 from slidecore import cli as C
 from slidecore import deckio as D
@@ -242,7 +243,7 @@ def t_waiting_build_reads_the_newest():
 def t_video_waits_for_the_build():
     """motion_slide.py video は、同じ出力の描き直しと順番を取り合う"""
     if not shutil.which("ffmpeg"):
-        return
+        isolated.skip("ffmpeg が無い")
     root = deck(THREE)
     cli("build", root, "--here", "--format", "png", ok=0)
     with C.alone(root / "out"):
@@ -467,8 +468,8 @@ def t_hand_each_slot():
 def t_stop_painting():
     """描いている途中で止められたら、描く子も止まって、待たずに終わる"""
     import signal, threading, time
-    if os.name == "nt":                         # Windows は組（Job）ごと止まる。合図は届かない
-        return
+    if os.name == "nt":
+        isolated.skip("Windows は組（Job）ごと止まる。合図は届かない")
     root = deck({"a": '<section><h2>次の題</h2><img data-gen="朝の受付" data-slot="m" alt="受付" style="width:900px"></section>'})
     exe, mark = tmp() / "slow.py", tmp() / "pid"
     exe.write_text(f"#!/usr/bin/env python3\nimport os, time\nopen({str(mark)!r}, 'w', encoding='utf-8').write(str(os.getpid()))\ntime.sleep(120)\n", encoding="utf-8")

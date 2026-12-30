@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import CORE, check, tmp
+import isolated
 
 REPO = CORE.parent
 sys.path[:0] = [str(CORE), str(REPO / "src"), str(REPO / "tests"), str(REPO / "tests" / "live")]
@@ -30,11 +31,9 @@ EDIT_MJS = REPO / "tests" / "live" / "open_slide_edit.mjs"
 
 def skip() -> bool:
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return True
+        isolated.skip("Windows は未確認")
     if B.chrome(B.core_cfg())[0] is None:
-        print("skip: Chrome が無い")
-        return True
+        isolated.skip("Chrome が無い")
     missing = B.missing(B.core_cfg())
     check(not missing, "Chrome はあるのに道具が足りない: " + "・".join(missing))
     return False
@@ -224,8 +223,7 @@ def build(deck: str, out: str, fmt: str, timeout: str = "") -> None:
 def t_watch_finds_nested_leftovers():
     """見張りの道具は、入れ子に残した一時フォルダと QUICK_SLIDE_HOME の下のプロファイルを見つける"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     for nested in ("t/quick-slide-tests.x/tmp/qs-open-slide-export-x", "h/a/b/puppeteer_dev_chrome_profile-x"):
         with watch.run() as r:
             r.start([sys.executable, "-c", f"import os; os.makedirs({str(r.root / nested)!r})"], r.env())
@@ -295,8 +293,7 @@ def t_render_drains():
 def t_stop_keeps_ignored_hangup():
     """合図の差し込みは既定のときだけ。nohup の無視（SIGHUP）は変えず、終わったら元に戻す"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     from slidecore import oscompat as OS
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
@@ -309,8 +306,7 @@ def t_stop_keeps_ignored_hangup():
 def straggler(holds_stdout: bool) -> None:
     """engine の代わりの親が先に終わり、同じ組の孫だけが残る。_node は戻るときに孫を残さない。"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     from slidecore import oscompat as OS
     from slidecore import render
     render.TIMEOUT = 3
@@ -547,8 +543,7 @@ def t_edit_exception():
 def t_cli_run_restores_handlers():
     """cli.run は、差した合図の扱いを戻して返る"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     from slidecore import cli
     mine = lambda *a: None          # noqa: E731
     signal.signal(signal.SIGTERM, mine)
@@ -615,8 +610,7 @@ def interrupted(root: str, path: str) -> None:
 
 def signalled(path: str) -> None:
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     with watch.run() as r:
         drive(r, "interrupted", str(r.root), path)
         r.until("停止の開始", lambda: (r.root / "stopping").exists())
@@ -679,8 +673,7 @@ def failing_stop(root: str, path: str) -> None:
 def t_stop_failure():
     """停止が失敗しても end_group は呼ぶ。タイマーの停止が失敗したら、後片付けがもう一度止める"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     failed = []
     for path in ("run_group", "body", "timer"):
         with watch.run() as r:
@@ -693,8 +686,7 @@ def t_stop_failure():
 def t_hold_signals():
     """停止中の保留: 終わってから 1 つ送り直す（SIGTERM を優先）。無視と、Python の外の処理には触らない"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     from slidecore import oscompat as OS
     got: list[int] = []
     mine = lambda signum, frame: got.append(signum)          # noqa: E731
@@ -783,8 +775,7 @@ def unstoppable(root: str, path: str) -> None:
 def t_stop_returns_false():
     """止められなかったら呼び側に伝える。時間切れは元の例外のまま stderr に書き、固まらない"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     failed = []
     for path in ("run_group", "run_group_timeout", "body", "timer"):
         with watch.run() as r:
@@ -826,8 +817,7 @@ def jobless_windows(path: str) -> None:
 def t_no_taskkill_for_finished_pid():
     """Windows（模擬）: Job が無く終わった子の PID には taskkill を送らない"""
     if os.name == "nt":
-        print("skip: 模擬は mac・Linux で流す")
-        return
+        isolated.skip("模擬は mac・Linux で流す")
     failed = []
     for path in ("run_group", "node"):
         with watch.run() as r:
@@ -904,8 +894,7 @@ def jobless_holder(root: str, path: str) -> None:
 def t_jobless_holder():
     """Windows（模擬）: Job が無く孫が出力の口を握っても、時間切れ・中断で戻り、元の例外のまま「確認できない」を知らせる"""
     if os.name == "nt":
-        print("skip: 模擬は mac・Linux で流す")
-        return
+        isolated.skip("模擬は mac・Linux で流す")
     failed = []
     for path in ("node", "run_group", "node_int", "told"):
         with watch.run() as r:
@@ -962,8 +951,7 @@ def restoring(case: str) -> None:
 def t_hold_signals_while_restoring():
     """扱いを戻す途中で合図が来ても、保留した合図を捨てない"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     failed = []
     for case in ("term_held", "int_held"):
         with watch.run() as r:

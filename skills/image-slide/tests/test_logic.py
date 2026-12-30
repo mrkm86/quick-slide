@@ -1223,8 +1223,7 @@ def t_failure_lines_reading():
 
 def t_unreadable_auth_is_rc4():
     if os.name == "nt":
-        print("skip: Windows は chmod(0) で読めないファイルを作れない（Quick Slide の ADR 0012）")
-        return
+        isolated.skip("Windows は chmod(0) で読めないファイルを作れない（Quick Slide の ADR 0012）")
     root = tmpdir()
     home = fake_home(root)
     (home / "auth.json").chmod(0)
@@ -1592,5 +1591,7 @@ if __name__ == "__main__":
     if name not in TESTS:
         print("使えるテスト: " + ", ".join(TESTS))
         sys.exit(2)
-    TESTS[name]()
-    print("ok")
+    rc = isolated.run_case(lambda: TESTS[name])
+    if rc == 0:
+        print("ok")
+    sys.exit(rc)

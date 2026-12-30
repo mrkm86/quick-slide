@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import shutil
@@ -137,15 +138,36 @@ def describe_link(e: OSError, path) -> str:
     return describe(e, "安全に置けない", path)
 
 
+STOPPED_MARK = "video_stopped"      # 動画の書き出し中に止められた例外に付ける印（motion-slide の video.py）
+
+
+def _say_stopped() -> None:
+    with contextlib.suppress(OSError):          # 端末が閉じていても、終了コードは変えない
+        print("動画の書き出しを中断しました。", file=sys.stderr, flush=True)
+
+
+def say_stopped(run, *args, **kwargs):
+    """入口の外側で呼ぶ。動画の書き出し中の SIGTERM（SystemExit は excepthook を通らない）を 1 行で言い、同じ例外を投げ直す。"""
+    try:
+        return run(*args, **kwargs)
+    except SystemExit as e:
+        if getattr(e, STOPPED_MARK, False):
+            _say_stopped()
+        raise
+
+
 def close_uncaught() -> None:
     """入口（`__main__`）で 1 回呼ぶ。どこにも受けられず最上位まで抜けた OSError を、日本語の 1 行にする。
 
     例外の扱いと後始末は変わらず、終了コードは Python の既定の 1 のまま。BrokenPipeError とほかの例外は今までどおり。
+    動画の書き出し中の Ctrl+C（印付きの KeyboardInterrupt）も 1 行にする。
     """
     previous = sys.excepthook
 
     def hook(kind, e, trace) -> None:
-        if isinstance(e, OSError) and not isinstance(e, BrokenPipeError):
+        if isinstance(e, KeyboardInterrupt) and getattr(e, STOPPED_MARK, False):
+            _say_stopped()                    # traceback は出さない。終了の仕方は Python の既定のまま
+        elif isinstance(e, OSError) and not isinstance(e, BrokenPipeError):
             print(f"NG: {describe(e, '処理に失敗した')}", file=sys.stderr, flush=True)
         else:
             previous(kind, e, trace)

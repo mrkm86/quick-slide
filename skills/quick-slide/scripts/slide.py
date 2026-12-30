@@ -43,7 +43,7 @@ if __name__ == "__main__":
             _out.reconfigure(encoding="utf-8", newline="\n")
         sys.path.insert(1, str(ROOT / "skills" / "motion-slide" / "scripts"))
         import video
-        sys.exit(video.main(sys.argv[2:]))
+        sys.exit(oserrors.say_stopped(video.main, sys.argv[2:]))
     if sys.argv[1:2] == ["screen"]:
         for _out in (sys.stdout, sys.stderr):
             _out.reconfigure(encoding="utf-8", newline="\n")
@@ -52,4 +52,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["export-open-slide"]:
         from slidecore import open_slide_export
         sys.exit(open_slide_export.main(sys.argv[2:]))
-    sys.exit(cli.run("quick-slide", epilog=EPILOG))
+    sys.exit(oserrors.say_stopped(cli.run, "quick-slide", epilog=EPILOG))

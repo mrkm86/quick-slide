@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from common import ROOT, check, cli, deck, inspect, png, rules, tmp
+import isolated
 from slidecore import browser as B
 
 STEPS = ROOT / "samples" / "decks" / "steps"
@@ -177,9 +178,13 @@ def t_motion_review():
     check(got["shown"] == ["slide-01-2.png", True, "true"] and got["back"] == ["slide-01-3.png", False] and got["wide"] and not got["errors"], str(got))
 
 
+def moving_deck() -> Path:
+    return deck({"a": ("<section data-times=\"400,400\"><h2>題が決まる</h2><p data-step=\"1\">一</p></section>", {"mode": "motion"})})
+
+
 def t_motion_mp4():
-    """動画は build --format mp4 でも出る。省いたときは撮らない。動くページの無い資料・ffmpeg の無い機械では、前の出力に触らずに断る。古くなった動画は消える"""
-    moving = deck({"a": ("<section data-times=\"400,400\"><h2>題が決まる</h2><p data-step=\"1\">一</p></section>", {"mode": "motion"})})
+    """動画は、省いたときは撮らない。動くページの無い資料・ffmpeg の無い機械では、前の出力に触らずに断る"""
+    moving = moving_deck()
     out = tmp()
     cli("build", deck({"a": "<section><h2>題が決まる</h2></section>"}), "--out", out, "--format", "png", ok=0)
     before = {p: p.stat().st_mtime_ns for p in out.rglob("*") if p.is_file() and p.name != ".build.lock"}
@@ -194,8 +199,13 @@ def t_motion_mp4():
         raise AssertionError("前からの口が mp4 を受けた")
     except ValueError as e:
         check("mp4 /" not in str(e) and "/ mp4" not in str(e), str(e))
+
+
+def t_motion_mp4_file():
+    """動画は build --format mp4 でも出る。古くなった動画は消える"""
     if not shutil.which("ffmpeg"):
-        return
+        isolated.skip("ffmpeg が無い")
+    moving = moving_deck()
     out = tmp()
     _, o, _ = cli("build", moving, "--out", out, "--format", "pdf,mp4", ok=0)
     check("mp4: deck.mp4" in o and (out / "deck.mp4").stat().st_size > 1000 and (out / "deck.pdf").is_file(), o)

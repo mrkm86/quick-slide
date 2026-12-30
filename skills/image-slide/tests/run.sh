@@ -25,19 +25,28 @@ export IMAGE_SLIDE_CACHE="$SCRATCH/image-slide-cache"
 export SLIDE_CACHE="$SCRATCH/slide-cache"
 export SLIDE_CONFIG="" HTML_SLIDE_CONFIG="" IMAGE_SLIDE_CONFIG=""
 
+python3 "$DIR/../../../core/tests/isolated.py" || exit   # 置き場の確かめを読まない試験ファイルがあれば、始める前に止める
+
 pass=0
+skip=0
 fail=0
 
 run() {   # run "テスト名" 関数名 [試験のファイル]
   local name="$1"; shift
-  if out=$(python3 "$DIR/${2:-test_logic.py}" "$1" 2>&1); then
-    echo "  ✅ $name"
-    pass=$((pass + 1))
-  else
-    echo "  ❌ $name"
-    echo "$out" | sed 's/^/     /'
-    fail=$((fail + 1))
-  fi
+  out=$(python3 "$DIR/${2:-test_logic.py}" "$1" 2>&1)
+  case $? in
+    0)
+      echo "  ✅ $name"
+      pass=$((pass + 1)) ;;
+    77)   # 試験の側の skip（core/tests/isolated.py の SKIPPED）
+      echo "  ⏭️ $name"
+      echo "$out" | grep '^skip:' | sed 's/^/     /'
+      skip=$((skip + 1)) ;;
+    *)
+      echo "  ❌ $name"
+      echo "$out" | sed 's/^/     /'
+      fail=$((fail + 1)) ;;
+  esac
 }
 
 echo "=== image-slide tests ==="
@@ -149,5 +158,5 @@ run "差し替え: 直前の保存を待ち、読んでから書くまでの保�
 run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
 run "作業場所を作って開き、足して、止める（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e_workspace test_open_slide.py
 
-echo "=== pass $pass / fail $fail ==="
+echo "=== pass $pass / skip $skip / fail $fail ==="
 [ "$fail" -eq 0 ]

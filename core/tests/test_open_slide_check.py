@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import ROOT, check, snapshot_all, tmp
+import isolated
 sys.path.insert(0, str(ROOT / "tests" / "live"))
 from watch import descendants, process_table  # noqa: E402
 from slidecore import open_slide_check as C
@@ -378,32 +379,28 @@ def profiles_gone(home: Path):
 def t_parent_terminated():
     """検査の Python が SIGTERM で落ちても、node と Chrome は終わり、プロファイルは消える"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     profiles_gone(interrupted(lambda proc, node: os.kill(proc.pid, signal.SIGTERM)))
 
 
 def t_parent_interrupted():
     """Ctrl-C（検査の組への SIGINT）でも、node と Chrome は終わり、プロファイルは消える"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     profiles_gone(interrupted(lambda proc, node: os.killpg(proc.pid, signal.SIGINT)))
 
 
 def t_node_killed():
     """node が強制終了されても Chrome は終わり、呼んだ側がプロファイルを消す"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     profiles_gone(interrupted(lambda proc, node: os.kill(node, signal.SIGKILL)))
 
 
 def t_profile_place():
     """プロファイルは一時の置き場（TMPDIR）にも --out の下にも作らず、終わったら残らない"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     home, out, short = tmp(), tmp(), Path(tempfile.mkdtemp(prefix="q", dir="/tmp"))
     try:
         with site({"deck": [CLEAN]}) as s:
@@ -560,8 +557,7 @@ def t_chrome_outlives_the_wait():
 def t_no_node_no_profile():
     """node が起きなければ、プロファイルのフォルダは何もできない"""
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return
+        isolated.skip("Windows は未確認")
     broken, quits = tmp() / "node", tmp() / "node"
     broken.write_text("実行できない", encoding="utf-8")
     quits.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -607,8 +603,7 @@ export default [One, Two];
 def t_real_open_slide():
     """本物の作業場所で、崩した 2 ページの指摘が出て、直すと 0 件（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）"""
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
-        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
-        return
+        isolated.skip("QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
     home = tmp()
     env = {**os.environ, "QUICK_SLIDE_HOME": str(home)}
 

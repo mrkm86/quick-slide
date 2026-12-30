@@ -31,6 +31,7 @@ sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_logic import ENTRY, SKILL, check, fake_home, runnable, tmpdir  # noqa: E402
+import isolated  # noqa: E402  （test_logic が core/tests を探す先に足している）
 
 sys.path.insert(0, str(SKILL / "scripts"))
 import image_slide as HOST  # noqa: E402
@@ -1324,8 +1325,7 @@ def t_existing_entries():
 def t_e2e_workspace():
     """Quick Slide の命令そのもので、作る → 2 回開く → デッキを足す → 止める"""
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
-        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
-        return
+        isolated.skip("QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
     import socket
     base = tmpdir()
     root = base / "空白 と.点"
@@ -1446,7 +1446,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 def t_unwritable_place_is_said_in_japanese():
     """書けない場所では、日本語の 1 行で止まる（OS の英語も traceback も出さない）。"""
     if os.name == "nt" or os.geteuid() == 0:
-        return                                  # 権限の外し方が違う・管理者は権限を無視する
+        isolated.skip("権限を外せない（Windows・管理者）")   # 外し方が違う・管理者は権限を無視する
     stub()
     for name in ("workspace", "slides", "deck"):
         root = env(tmpdir())
@@ -1542,8 +1542,7 @@ def dev_server(ws: pathlib.Path, home: pathlib.Path):
 
 def t_e2e():
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
-        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
-        return
+        isolated.skip("QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
     root = tmpdir()
     home, cache = root / "user-home", root / "npm-cache"
     home.mkdir()
@@ -1640,4 +1639,4 @@ def t_e2e():
 if __name__ == "__main__":
     for _out in (sys.stdout, sys.stderr):
         _out.reconfigure(encoding="utf-8")
-    globals()[f"t_{sys.argv[1]}"]()
+    sys.exit(isolated.run_case(lambda: globals()[f"t_{sys.argv[1]}"]))

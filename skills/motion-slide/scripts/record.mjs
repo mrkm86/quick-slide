@@ -39,7 +39,7 @@ try {
       const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 92 });
       if (!ff.stdin.write(Buffer.from(data, "base64"))) await Promise.race([new Promise((ok) => ff.stdin.once("drain", ok)), ended]);
       await p.evaluate((ms) => __vt.advance(ms), 1000 / job.fps);
-      if (i && i % (job.fps * 30) === 0) console.error(`  ${i / job.fps} / ${Math.round(seconds)} 秒`);
+      if (i && i % (job.fps * 30) === 0) console.error(`@qs-progress   ${i / job.fps} / ${Math.round(seconds)} 秒`);      // 頭の印の行は、video.py がすぐ出す
     }
     ff.stdin.end();
     await ended;
