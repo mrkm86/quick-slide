@@ -52,7 +52,7 @@ git -C "$work/upstream" merge-base --is-ancestor 89040a88d66e035e8a0ed553efddfbb
 ```bash
 git fetch --no-tags "$work/upstream" core-split
 git subtree merge --prefix=open-slide --squash "$split" \
-  -m "open-slide の core を更新する: $ref（コミット $upstream_commit）"
+  -m "open-slide の core を更新する: ${ref}（コミット ${upstream_commit}）"
 git show -s --format=%B HEAD^2          # git-subtree-split が $split であること
 git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ```
@@ -115,7 +115,7 @@ QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist
 ### 8. コミットして、全体を確かめる
 
 ```bash
-git commit -m "open-slide の dist を $ref で作り直す"
+git commit -m "open-slide の dist を ${ref} で作り直す"
 git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パスの長さ（200 文字以内）
 ```
 
