@@ -9,6 +9,8 @@
 | 子を自分の組で起こす | `start_new_session=True` | `CREATE_NEW_PROCESS_GROUP`・`CREATE_NO_WINDOW` |
 | 後から同じプロセスかを確かめて組を止める | 開始時刻（`/proc`・`ps`）と組の番号 | 調べられないので止めない |
 | 子を孫ごと止める | 組に SIGTERM → 待つ → SIGKILL | 起こした直後に入れた Job Object を止める（入れられなければ `taskkill /T /F`） |
+| 組が空になるまで止める（`stop_group`） | 組を見て SIGTERM → SIGKILL | Job Object を止める |
+| フォルダへのリンク（`link_entry`） | symlink | junction（ファイルは写し） |
 | 終わった子の後始末 | 何もしない | Job Object を閉じる（`end_group`） |
 | 待ち受けの口を自分だけにする | `SO_REUSEADDR`（TIME_WAIT の口を使い直すだけ） | `SO_REUSEADDR` を使わず `SO_EXCLUSIVEADDRUSE` |
 | 日本語の字体ファイル | 游ゴシックは PowerPoint for Mac 同梱、ほかはヒラギノ | `%WINDIR%\\Fonts` の游ゴシック・メイリオ・BIZ UDゴシック |
@@ -25,6 +27,7 @@ import contextlib
 import errno
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -416,6 +419,44 @@ def end_group(proc: subprocess.Popen) -> None:
     if job:
         proc._oscompat_job = None  # type: ignore[attr-defined]
         _k32.CloseHandle(job)
+
+
+def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
+    """子の組が空になるまで見て止める。止められたら True。`popen_group` で起こした子に使う。
+
+    `kill_group` は子が先に終わると戻るので、SIGTERM を無視する孫が組に残る。こちらは組そのものを見る。
+    空と分かったあとは、シグナルを送らない（番号が使い回されうる）。Windows は `kill_group`（Job ごと止める）。
+    """
+    if WINDOWS:
+        kill_group(proc, grace=grace)
+        end_group(proc)
+        return proc.poll() is not None
+
+    def alive() -> bool:
+        proc.poll()                       # 終わった子を回収する（ゾンビは組に数えられる）
+        return group_alive(proc.pid)      # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
+
+    for force in (False, True):
+        if not alive():
+            return True
+        signal_group(proc.pid, force=force)
+        end = time.monotonic() + grace
+        while time.monotonic() < end:
+            if not alive():
+                return True
+            time.sleep(0.05)
+    return not alive()
+
+
+def link_entry(src: Path, dst: Path) -> None:
+    """src を指すリンクを dst に作る。Windows は、フォルダは junction（権限が要らない）、ファイルは写し。"""
+    if not WINDOWS:
+        os.symlink(src, dst)
+    elif src.is_dir():
+        import _winapi
+        _winapi.CreateJunction(str(src), str(dst))
+    else:
+        shutil.copyfile(src, dst)
 
 
 def _job_active(job: int) -> int:

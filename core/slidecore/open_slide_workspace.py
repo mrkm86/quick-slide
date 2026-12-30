@@ -69,6 +69,7 @@ CHECK_NOTE = ("ページを書いた・直したあとは、検査を流して�
               f"（Quick Slide の入口のスキルの手順に従う）。 {CHECK_MARK}")
 CHECK_SKIPPED = ("案内: 作業場所の案内文に検査手順を追記できませんでした。"
                  "ページを書いた・直した後は Quick Slide の入口のスキルの検査手順に従ってください。")
+DECK_ID = re.compile(r"[A-Za-z0-9_-]+")
 STAGING_PREFIX = "creating-"
 STAGING_NAME = re.compile(STAGING_PREFIX + r"[a-z0-9_]{8}")     # tempfile.mkdtemp が付ける形
 STAGING_MARK = ".quick-slide-staging"       # この道具が作った一時のフォルダの印
@@ -81,6 +82,13 @@ class Problem(Exception):
     def __init__(self, message: str, rc: int = 1):
         super().__init__(message)
         self.rc = rc
+
+
+class Stop(Problem):
+    """デッキを扱う口（`image_slide.py open-slide`・`slide.py export-open-slide`）の失敗。既定は入力の誤り（rc=2）。"""
+
+    def __init__(self, message: str, rc: int = 2):
+        super().__init__(message, rc)
 
 
 def say(line: str) -> None:
@@ -97,18 +105,27 @@ def node_ok(version: str) -> bool:
     return any(low <= v and (high is None or v < high) for low, high in NODE_RANGES)
 
 
+def node_version(node: str) -> str:
+    """`node --version` の出力。調べられなければ空。"""
+    try:
+        r = subprocess.run([node, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=30, env=_env())
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _unfit(version: str) -> str:
+    return f"この Node.js（{version or '版が分かりません'}）では動きません。{NODE_MESSAGE}"
+
+
 def check_node() -> str:
     node = CLI.which("node")
     if not node:
         raise Problem(NODE_MISSING, 4)
-    try:
-        r = subprocess.run([node, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
-                           errors="replace", timeout=30, env=_env())
-        version = r.stdout.strip() if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        version = ""
+    version = node_version(node)
     if not node_ok(version):
-        raise Problem(f"この Node.js（{version or '版が分かりません'}）では動きません。{NODE_MESSAGE}", 4)
+        raise Problem(_unfit(version), 4)
     return node
 
 
@@ -398,6 +415,37 @@ def ensure_workspace(base: Path | None = None) -> Path:
         _npm_tools()
     with _locked(base):
         return _ensure_locked(base)
+
+
+# --- デッキを扱う口の、作業場所の確かめ ---------------------------------------------------------
+
+def check(path: str, deck_id: str) -> tuple[Path, Path, str]:
+    """(作業場所の実パス, @open-slide/core の package.json, node)。利用者の作業場所も受ける。設定は実行せず、何も書かない。"""
+    from . import browser as B           # node の指定（HTML_SLIDE_NODE・設定）は、描く側と同じ所で決める
+
+    if not DECK_ID.fullmatch(deck_id):
+        raise Stop(f"デッキの ID は英数字と - と _ だけ: {deck_id!r}")
+    root = Path(path).expanduser().resolve()
+    try:
+        if not (root / "package.json").is_file():        # 名前つきパイプは、読むだけで止まる
+            raise OSError
+        package = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        declared = {**(package.get("dependencies") or {}), **(package.get("devDependencies") or {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        raise Stop(f"open-slide の作業場所ではない（package.json が読めない）: {root}")
+    if CORE_NAME not in declared or not (root / "open-slide.config.ts").is_file():
+        raise Stop(f"open-slide の作業場所ではない（{CORE_NAME} の依存と open-slide.config.ts が要る）: {root}")
+    core = next((q.resolve() for base in (root, *root.parents)
+                 if (q := base / "node_modules" / CORE_NAME / "package.json").is_file()), None)
+    if core is None:
+        raise Stop(f"作業場所に {CORE_NAME} が入っていない（npm install を済ませる）: {root}", 4)
+    node = B.node()[0]
+    if not node:
+        raise Stop("node が見つからない（Node を入れる。場所は HTML_SLIDE_NODE でも指せる）", 4)
+    version = node_version(node)
+    if not node_ok(version):
+        raise Stop(_unfit(version), 4)
+    return root, core, node
 
 
 # --- サーバを見分ける --------------------------------------------------------------------------

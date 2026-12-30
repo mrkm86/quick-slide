@@ -123,7 +123,7 @@ python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --res
 - 画面で同じページのノートを直している間は、会話で同じページのノート（`index.tsx` の `notes`）を書かない
 - 会話で `index.tsx` のノートを直したら、「画面を再読み込みしてください」と伝える（再読み込みしないまま画面で直すと、会話の変更が消える）
 
-**書き出し**は open-slide の画面の Download（日本語の画面では「ダウンロード」）メニューから（この口では書き出さない）。
+**書き出し**は open-slide の画面の Download（日本語の画面では「ダウンロード」）メニューから（この口では書き出さない）。会話で書き出しまで頼まれたら、quick-slide の `slide.py export-open-slide` で PDF・PPTX を出せる（HTML は画面のメニューから。[使い方](../quick-slide/references/export-open-slide.md)）。
 
 - 日本語の画面の項目名は「PDF として書き出し」「HTML として書き出し」「PPTX として書き出し」「画像 PPTX として書き出し」（英語の画面では Export as PDF / HTML / PPTX / image PPTX）
 - PDF はブラウザの印刷ダイアログで保存する。Chrome 系のブラウザで行う（Safari は不可）
