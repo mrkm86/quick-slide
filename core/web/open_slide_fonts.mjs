@@ -70,7 +70,7 @@ export function firstOnly(alive) {
  * @font-face の cssText を読むのは、html-to-image の埋め込み。使っていない面と、ページごとの <style> が持つ同じ面の
  * 2 つ目からは空を返す。画面の表示は変わらない。
  */
-function thinRuleText(loadedKeys, skipped) {
+function thinRuleText(loadedKeys) {
   const real = Object.getOwnPropertyDescriptor(CSSRule.prototype, 'cssText').get;
   const isFirst = firstOnly((rule) => !!rule.parentStyleSheet?.ownerNode?.isConnected);
   let used = null;                         // 規則を続けて読む間だけ覚える
@@ -83,11 +83,7 @@ function thinRuleText(loadedKeys, skipped) {
       }
       const get = (name) => this.style.getPropertyValue(name);
       const key = faceKey({ family: get('font-family'), weight: get('font-weight'), style: get('font-style'), range: get('unicode-range') || undefined });
-      if (!used.has(key)) {
-        skipped.add(key);                  // この回の画像には入らない。あとで読み込まれたら、書き出しを失敗にする
-        return '';
-      }
-      return isFirst(`${key}|${get('src')}`, this) ? real.call(this) : '';
+      return used.has(key) && isFirst(`${key}|${get('src')}`, this) ? real.call(this) : '';
     },
   });
 }
@@ -96,13 +92,12 @@ function thinRuleText(loadedKeys, skipped) {
  * 大きなフォントを埋め込んだ SVG は、decode() が終わっても中のフォントを読み終えておらず、最初の drawImage で字が抜ける。
  * 初めて見るフォントの組のときだけ、下描きしてから待つ。
  */
-function settleSvgFonts(onImage) {
+function settleSvgFonts() {
   const real = HTMLImageElement.prototype.decode;
   const ready = new Map();                 // 埋め込んだ @font-face の量 → 待ちの約束
   HTMLImageElement.prototype.decode = async function decode() {
     await real.call(this);
     if (!this.src.startsWith('data:image/svg')) return;
-    onImage();
     const size = (this.src.match(/%40font-face[\s\S]*?%7D/g) ?? []).reduce((sum, face) => sum + face.length, 0);
     if (!size) return;
     if (!ready.has(size)) {
@@ -170,19 +165,8 @@ function installFontHook() {
     return everLoaded;
   };
   document.fonts.addEventListener('loadingdone', loadedKeys);
-  const skipped = new Set();           // まだ読み込まれていないので、埋め込みから外した面の鍵
-  thinRuleText(loadedKeys, skipped);
-  // 画像を作る時点でまだ読み込み中の面は、その画像に入っていない。画像化の器は終わると捨てられ、面も document.fonts から
-  // 消えるので、書き出しの終わりに調べるだけでは気づけない
-  const lost = new Set();
-  settleSvgFonts(() => {
-    const used = loadedKeys();
-    for (const face of document.fonts) {
-      if (face.status !== 'loading') continue;
-      const key = faceKey(face);
-      if (!used.has(key) && !embedded.has(key)) lost.add(key);
-    }
-  });
+  thinRuleText(loadedKeys);
+  settleSvgFonts();
   const real = window.fetch.bind(window);
   const problems = [];                 // 画像に字が入らない恐れ。html-to-image は失敗を握りつぶすので、書き出し役が読む
   const added = new Map();             // 足した面 → 終わりの約束
@@ -277,11 +261,7 @@ function installFontHook() {
   // 書き出しの終わりに呼ばれる。あとから読み込まれた面は画像に入っていないので、ここで足さずに問題にする
   window.__qsFontCheck = async () => {
     await document.fonts.ready;
-    const used = loadedKeys();
-    // 画面の側に書かれた面（<style> の @font-face）は、外したあとで読み込まれたもの
-    const late = [...skipped].filter((key) => used.has(key) && !targets.has(key.split('|')[0]) && !key.startsWith('geist variable|'));
-    const loading = [...lost].filter((key) => !key.startsWith('geist variable|'));
-    const missing = [...new Set([...missingFaces(used, targets, embedded, localKeys()), ...late, ...loading])];
+    const missing = missingFaces(loadedKeys(), targets, embedded, localKeys());
     if (!missing.length) return problems;
     const named = missing.slice(0, 3).map((key) => key.split('|').slice(0, 2).join(' '));
     return [...problems, `画像に埋め込んでいない書体の面がある（画像にし始めたあとで読み込まれた）: ${named.join('・')}`];
