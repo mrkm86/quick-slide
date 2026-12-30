@@ -1,0 +1,996 @@
+#!/usr/bin/env python3
+"""`image_slide.py open-slide` のテスト。`python3 test_open_slide.py <名前>` で 1 つ走らせる（run.sh が全部回す）。
+
+ネットワークにも本物の Codex にも触らない。解析は、本物の @babel/parser が返した JSON（fixtures/open-slide.json）を
+差し替えて使う。書き直すときと、本物の open-slide で確かめるときは、次の環境変数を使う:
+
+    QUICK_SLIDE_OPEN_SLIDE_RECORD=<open-slide を入れた作業場所>   解析を本物に流して、fixtures の JSON を作り直す
+    QUICK_SLIDE_OPEN_SLIDE_E2E=1   `e2e` の試験: 標準の init で使い捨ての作業場所を作り、本物の parser・dev・build で通す
+                                   （ネットワークと Node が要る。無ければ skip）
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.dont_write_bytecode = True
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from test_logic import SKILL, check, fake_home, runnable, tmpdir  # noqa: E402
+
+sys.path.insert(0, str(SKILL / "scripts"))
+import image_slide as HOST  # noqa: E402
+import open_slide as O  # noqa: E402
+import open_slide_tsx as T  # noqa: E402
+import script_io as S  # noqa: E402
+
+FIXTURES = HERE / "fixtures" / "open-slide.json"
+RECORD = os.environ.get("QUICK_SLIDE_OPEN_SLIDE_RECORD")
+REAL_PARSER = T.run_parser
+CREATED = "2026-01-01T00:00:00.000Z"
+
+# --- 見本（架空。標準の init のデッキと同じ形を、小さくしたもの）------------------------------
+
+CONFIG = """import type { OpenSlideConfig } from '@open-slide/core';
+
+const openSlideConfig: OpenSlideConfig = {};
+
+export default openSlideConfig;
+"""
+
+INIT = """import { type DesignSystem, type Page, type SlideMeta } from '@open-slide/core';
+import type { CSSProperties } from 'react';
+
+export const design: DesignSystem = {
+  palette: { bg: '#ffffff', text: '#0a0a0a', accent: '#de3b3d' },
+  typeScale: { hero: 152, body: 32 },
+  radius: 12,
+};
+
+const box: CSSProperties = { width: '100%', height: '100%' };
+
+const Cover: Page = () => <div style={box}>{`表紙 ${1 + 1} ]`}</div>;
+const Next: Page = () => <div style={box}>export default [ Fake ]; // ] 🙂</div>;
+
+export const notes: (string | undefined)[] = [
+  'ようこそ。これは見本です。',
+  '2 枚目のノート',
+];
+
+export const meta: SlideMeta = {
+  title: '見本',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+export default [
+  Cover,
+  Next,
+] satisfies Page[];
+"""
+
+# 画面の API で直した後の形（design を組み直し、ノートは生の改行を含むテンプレート、並べ替え済み）
+EDITED = INIT.replace("""  palette: { bg: '#ffffff', text: '#0a0a0a', accent: '#de3b3d' },
+  typeScale: { hero: 152, body: 32 },
+  radius: 12,""", """  palette: {
+    bg: '#ffffff',
+    text: '#0a0a0a',
+    accent: '#de3b3d',
+  },
+  typeScale: {
+    hero: 152,
+    body: 32,
+  },
+  radius: 20,""").replace("""  'ようこそ。これは見本です。',
+  '2 枚目のノート',""", """  '2 枚目のノート',
+  `画面で直した
+ノート 🙂`,""").replace("""  Cover,
+  Next,
+] satisfies""", """  Next,
+  Cover,
+] satisfies""")
+
+HEAD = "import type { Page } from '@open-slide/core';\n\nconst A: Page = () => <div />;\nconst B: Page = () => <div />;\n"
+ACCEPTS = {
+    "init": INIT,
+    "edited": EDITED,
+    "no-notes": HEAD + "\nexport default [A, B] satisfies Page[];\n",
+    "short-notes": HEAD + "\nexport const notes = ['a'];\n\nexport default [A, B] as Page[];\n",
+    "one-line": HEAD + "export const notes: (string | undefined)[] = [undefined, `b`];\nexport default [A, B];\n",
+    "comments": HEAD + "export const notes = [\n  'a' // ] 'x'\n];\nexport default [\n  A,\n  B /* ] , */\n];\n",
+    "empty": "export default [];\n",
+    "no-imports": "const A = () => <div />;\nexport default [A];\n",
+    "bom-crlf": "\ufeff" + INIT.replace("\n", "\r\n"),
+    "no-final-newline": INIT.rstrip("\n"),
+    "taken-names": "const quickSlideImage_1 = 1;\nconst QuickSlidePage_1 = () => <div />;\nexport default [QuickSlidePage_1];\n",
+}
+REJECTS = {
+    "not-array": (HEAD + "const all = [A];\nexport default all;\n", "配列の形ではない"),
+    "spread": (HEAD + "export default [A, ...[B]];\n", "名前でない要素"),
+    "hole": (HEAD + "export default [A, , B];\n", "名前でない要素"),
+    "call": (HEAD + "export default [A, make(B)];\n", "名前でない要素"),
+    "no-default": (HEAD, "1 つに決まらない"),
+    "default-as": ("const A = 1;\nexport { A as default };\n", "1 つに決まらない"),
+    "export-all": ("export * from './x';\nexport default [];\n", "対応していない"),
+    "notes-call": (HEAD + "export const notes = make();\nexport default [A];\n", "notes が配列の形ではない"),
+    "notes-spread": (HEAD + "export const notes = [...[]];\nexport default [A];\n", "文字でも undefined でもない"),
+    "notes-long": (HEAD + "export const notes = ['a', 'b'];\nexport default [A];\n", "ページの数より多い"),
+    "notes-let": (HEAD + "export let notes = [];\nexport default [A];\n", "export const の配列ではない"),
+    "notes-list": (HEAD + "const notes = [];\nexport { notes };\nexport default [A];\n", "export const の配列ではない"),
+    "notes-local": (HEAD + "const notes = [];\nexport default [A];\n", "export const の配列ではない"),
+    "notes-interpolated": (HEAD + "export const notes = [`a${1}`];\nexport default [A];\n", "文字でも undefined でもない"),
+    "syntax": ("export default [A,;\n", "構文"),
+}
+CONFIGS_OK = {
+    "plain": (CONFIG, "slides"),
+    "custom": ("export default { port: 3000, agent: { enabled: false }, slidesDir: 'talks' };\n", "talks"),
+    "spread-before": ("const base = {};\nexport default { ...base, slidesDir: 'talks' } as const;\n", "talks"),
+}
+CONFIGS_NG = {
+    "call": "export default defineConfig({});\n",
+    "spread-after": "const base = {};\nexport default { slidesDir: 'talks', ...base };\n",
+    "dynamic": "export default { slidesDir: process.env.X };\n",
+    "computed": "export default { ['slides' + 'Dir']: 'x' };\n",
+    "twice": "export default { slidesDir: 'a', slidesDir: 'b' };\n",
+}
+
+
+def fixtures() -> dict:
+    return json.loads(FIXTURES.read_text(encoding="utf-8")) if FIXTURES.is_file() else {}
+
+
+def parsed(source: bytes) -> dict:
+    """本物の解析の代わり。保存した JSON を返す（作り直すときは、本物に流して足す）。解析の失敗も同じ形で持つ。"""
+    text = source.decode("utf-8")
+    key = hashlib.sha256(source).hexdigest()
+    saved = fixtures()
+    if RECORD:
+        try:
+            got = {"ast": REAL_PARSER(shutil.which("node"), pathlib.Path(RECORD) / "node_modules/@open-slide/core/package.json", source)}
+        except T.Refused as e:
+            got = {"refused": str(e)}
+        saved[key] = {"source": text, **got}
+        FIXTURES.parent.mkdir(exist_ok=True)
+        FIXTURES.write_text(json.dumps(saved, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+    check(key in saved, "この内容の解析結果が fixtures に無い。QUICK_SLIDE_OPEN_SLIDE_RECORD で作り直す:\n" + text[:2000])
+    if "refused" in saved[key]:
+        raise T.Refused(saved[key]["refused"])
+    return saved[key]["ast"]
+
+
+# --- 使い捨ての場と、入口を呼ぶ -----------------------------------------------------------
+
+def stub():
+    T.run_parser = lambda node, core, source: parsed(source)
+    O.B.node = lambda cfg=None: ("node", "test")
+    O.CREATED = lambda: CREATED
+    ids = iter(f"{n:012x}" for n in range(1, 100))
+    O.secrets.token_hex = lambda n: next(ids)
+
+
+def workspace(root: pathlib.Path, deck: str | None = None, config: str = CONFIG) -> pathlib.Path:
+    ws = root / "ws"
+    (ws / "node_modules" / "@open-slide" / "core").mkdir(parents=True)
+    (ws / "node_modules" / "@open-slide" / "core" / "package.json").write_text("{}", encoding="utf-8")
+    (ws / "package.json").write_text(json.dumps({"dependencies": {"@open-slide/core": "2.6.0"}}), encoding="utf-8")
+    (ws / "open-slide.config.ts").write_bytes(config.encode("utf-8"))
+    if deck is not None:
+        (ws / "slides" / "demo").mkdir(parents=True)
+        index = ws / "slides" / "demo" / "index.tsx"
+        index.write_bytes(deck.encode("utf-8"))
+        old = time.time() - 60
+        os.utime(index, (old, old))
+    return ws
+
+
+PAGES = [
+    {"type": "cover", "title": "朝の受付を、ひとつに", "talk": ["ご提案です。", "\"引用\" と \u2028 の行。"]},
+    {"type": "statement", "headline": "**待ち時間**は半分にできる"},
+    {"type": "statement", "headline": "来月から試す", "talk": "来月の1週間だけ試します。"},
+]
+ALTS = ["朝の受付を、ひとつに", "待ち時間は半分にできる", "来月から試す"]
+NOTES = ["ご提案です。\n\"引用\" と \u2028 の行。", "", "来月の1週間だけ試します。"]
+
+
+def script(root: pathlib.Path, **more) -> pathlib.Path:
+    p = root / "script.json"
+    p.write_text(json.dumps({"title": "受付の見直し", "slides": PAGES, **more}, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+PAINTER = """#!/usr/bin/env python3
+import json, os, sys
+from PIL import Image, ImageDraw
+ask = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+page = int(os.path.basename(ask["out"])[1:3])
+with open(os.environ["PAINT_LOG"], "a", encoding="utf-8") as f:
+    f.write(f"{page}\\n")
+if str(page) in os.environ.get("FAIL_PAGES", "").split(","):
+    sys.exit("描けない")
+size, mode = {1: ((1774, 887), "RGB"), 2: ((1024, 1536), "RGB"), 3: ((1672, 941), "RGBA")}[page]
+im = Image.new(mode, size, (250, 250, 250, 0) if mode == "RGBA" else (250, 250, 250))
+ImageDraw.Draw(im).rectangle((size[0] * 0.3, size[1] * 0.2, size[0] * 0.6, size[1] * 0.5), fill=(20, 60, 100))
+im.save(ask["out"], "PNG")
+"""
+
+
+def env(root: pathlib.Path, painter: str = "command", **more) -> pathlib.Path:
+    """この試験の置き場を使い捨てにする。painter は command・hand・codex。"""
+    cmd = root / "painter.py"
+    cmd.write_text(PAINTER, encoding="utf-8")
+    cmd.chmod(0o755)
+    for k in ("SLIDE_PAINTER", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_SANDBOX", "FAIL_PAGES", "FAKE_CODEX_MODE"):
+        os.environ.pop(k, None)
+    os.environ.update(QUICK_SLIDE_HOME=str(root / "home"), IMAGE_SLIDE_CACHE=str(root / "cache"), IMAGE_SLIDE_CONFIG=str(root / "config.yaml"),
+                      PAINT_LOG=str(root / "painted"), CODEX_HOME=str(fake_home(root)), FAKE_CODEX_LOG=str(root / "calls"),
+                      IMAGE_SLIDE_CODEX=runnable(HERE / "fake_codex.py"), SLIDE_CODEX=str(root / "never"), HTML_SLIDE_CODEX=str(root / "never"), **more)
+    if painter != "codex":
+        os.environ["SLIDE_PAINTER"] = "hand" if painter == "hand" else runnable(cmd)
+    return root
+
+
+def call(*args) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = HOST.main(["open-slide", *map(str, args)])
+    return rc, out.getvalue(), err.getvalue()
+
+
+def add(ws, root, *more, deck="demo", **script_keys):
+    return call("--workspace", ws, "--deck", deck, "--script", script(root, **script_keys), "--retries", "0", *more)
+
+
+def run_id(out: str) -> str:
+    return re.search(r"実行 ID: ([0-9a-f]{12})", out).group(1)
+
+
+def run_dir(root: pathlib.Path, rid: str) -> pathlib.Path:
+    return root / "home" / "engines" / "image-slide" / "open-slide-runs" / rid
+
+
+def painted(root: pathlib.Path) -> list[int]:
+    p = root / "painted"
+    return sorted(int(x) for x in p.read_text(encoding="utf-8").split()) if p.is_file() else []
+
+
+def alts(text: str) -> list[str]:
+    return [json.loads(x) for x in re.findall(r'alt=\{("(?:[^"\\]|\\.)*")\}', text)]
+
+
+def refs_exist(index: pathlib.Path) -> bool:
+    return all((index.parent / m).is_file() for m in re.findall(r"from '(\./assets/[^']+)'", index.read_text(encoding="utf-8")))
+
+
+# --- 書き換えの契約（解析の結果を受けて、足す）-------------------------------------------
+
+PICTURES = [{"file": "qs-0-p01.png", "alt": "絵の 1 枚目 \"題\"", "notes": "話すこと\n2 行目 \u2028"},
+            {"file": "qs-0-p02.png", "alt": "2 枚目", "notes": ""}]
+
+
+def t_insert_keeps_everything():
+    for name, text in ACCEPTS.items():
+        source = text.encode("utf-8")
+        new = T.add_pages(source, parsed(source), PICTURES)
+        T.check_result(parsed(source), parsed(new), PICTURES)
+        old, after = T.read_deck(parsed(source)), T.read_deck(parsed(new))
+        check(len(after["pages"]["elements"]) == len(old["pages"]["elements"]) + 2, name)
+        out = new.decode("utf-8")
+        check(all(line in out for line in text.splitlines() if line.strip() and not line.startswith(("]", "export default", "export const notes"))
+                  and "[A, B]" not in line and "[undefined" not in line and line.strip() not in ("'a' // ] 'x'", "B /* ] , */", "Next,", "Cover,")),
+              f"{name}: 元の行が変わった")
+        check(new.startswith(T.BOM) == source.startswith(T.BOM), f"{name}: BOM")
+        if b"\r\n" in source:
+            check(new.count(b"\n") == new.count(b"\r\n"), f"{name}: 改行が混ざった")
+        else:
+            check(b"\r" not in new, f"{name}: CR が入った")
+        check(new.endswith(source[-1:]), f"{name}: 末尾の改行が変わった")
+        check("\u2028" not in out and "\\u2028" in out, f"{name}: U+2028 がそのまま")
+        if old["notes"] is not None:
+            count = len(old["pages"]["elements"])
+            got = [e.get("value") for e in after["notes"]["elements"]]
+            check(len(got) == count + 2 and got[count:] == [PICTURES[0]["notes"], None], f"{name}: notes {got}")
+            check(got[:len(old["notes"]["elements"])] == [e.get("value") for e in old["notes"]["elements"]], f"{name}: 前の notes が変わった")
+    taken = ACCEPTS["taken-names"].encode("utf-8")
+    out = T.add_pages(taken, parsed(taken), PICTURES[:1]).decode("utf-8")
+    check("import quickSlideImage_2 " in out and "function QuickSlidePage_2()" in out, "名前がぶつかった")
+
+
+def t_new_deck():
+    data = T.new_deck("題 \"引用\"", CREATED, None, PICTURES)
+    ast = parsed(data)
+    T.read_deck(ast)
+    text = data.decode("utf-8")
+    check("theme" not in text and "satisfies Page[]" in text and alts(text) == [p["alt"] for p in PICTURES], text)
+    themed = T.new_deck("題", CREATED, "paper", PICTURES[1:]).decode("utf-8")
+    check('theme: "paper"' in themed, themed)
+    parsed(themed.encode("utf-8"))
+    try:
+        T.js_string("\ud800")
+    except T.Refused:
+        pass
+    else:
+        check(False, "壊れた文字を通した")
+
+
+def t_refused_forms():
+    for name, (text, why) in REJECTS.items():
+        try:
+            T.read_deck(parsed(text.encode("utf-8")))
+        except T.Refused as e:
+            check(why in str(e), f"{name}: {e}")
+        else:
+            check(False, f"{name}: 受け付けた")
+
+
+def t_config_forms():
+    for name, (text, want) in CONFIGS_OK.items():
+        check(T.slides_dir(parsed(text.encode("utf-8"))) == want, name)
+    for name, text in CONFIGS_NG.items():
+        try:
+            got = T.slides_dir(parsed(text.encode("utf-8")))
+        except T.Refused:
+            continue
+        check(False, f"{name}: {got} と読んだ")
+
+
+# --- 入口（偽の描き手）------------------------------------------------------------------
+
+def t_command_painter_adds_pages():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=EDITED)
+    from PIL import Image
+    Image.new("RGBA", (200, 40), (200, 0, 0, 255)).save(root / "logo.png")
+    rc, out, err = add(ws, root, "--logo", root / "logo.png", page_numbers=True)
+    check(rc == 0, err)
+    index = ws / "slides" / "demo" / "index.tsx"
+    text = index.read_text(encoding="utf-8")
+    check(alts(text) == ALTS and refs_exist(index), text)
+    old = [e.get("value") for e in T.read_deck(parsed(EDITED.encode()))["notes"]["elements"]]
+    got = [e.get("value") for e in T.read_deck(parsed(index.read_bytes()))["notes"]["elements"]]
+    check(got == old + [n or None for n in NOTES], f"{got}")
+    assets = sorted((index.parent / "assets").iterdir())
+    check([p.name for p in assets] == [f"qs-{run_id(out)}-p{i:02d}.png" for i in (1, 2, 3)], f"{assets}")
+    for p in assets:
+        with Image.open(p) as im:
+            check(im.size == (1920, 1080) and im.mode == "RGB", f"{p.name}: {im.size} {im.mode}")
+    with Image.open(assets[0]) as im:      # 表紙にもロゴを焼く（右下の角）
+        check(any(c[0] > 150 and c[1] < 80 for _, c in im.crop((1500, 950, 1920, 1080)).getcolors(100000)), "ロゴが焼かれていない")
+    # 同じ台本をもう一度流すと、毎回新しい名前で足す。ページ番号の指定は、絵にも指示にも効かない
+    first = [p.read_bytes() for p in assets]
+    rc, out2, err = add(ws, root, "--logo", root / "logo.png")
+    check(rc == 0, err)
+    again = [(index.parent / "assets" / f"qs-{run_id(out2)}-p{i:02d}.png").read_bytes() for i in (1, 2, 3)]
+    check(run_id(out2) != run_id(out) and again == first, "ページ番号が焼かれたか、名前が同じ")
+    check([p.read_bytes() for p in assets] == first and len(alts(index.read_text(encoding="utf-8"))) == 6, "前の絵かページが変わった")
+
+
+def t_new_deck_from_command():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root)
+    rc, out, err = add(ws, root)
+    index = ws / "slides" / "demo" / "index.tsx"
+    check(rc == 0 and "meta.theme は指定が無いので付けていない" in out, err + out)
+    text = index.read_text(encoding="utf-8")
+    check('title: "受付の見直し"' in text and CREATED in text and "theme" not in text and alts(text) == ALTS, text)
+    rc, out, err = add(ws, root, "--open-slide-theme", "paper", deck="other")
+    check(rc == 0 and 'theme: "paper"' in (ws / "slides" / "other" / "index.tsx").read_text(encoding="utf-8"), err)
+
+
+def t_partial_failure():
+    stub()
+    root = env(tmpdir(), FAIL_PAGES="2")
+    ws = workspace(root)
+    rc, out, err = add(ws, root)
+    index = ws / "slides" / "demo" / "index.tsx"
+    check(rc == 1 and "NG: 2枚目" in err and f"--resume {run_id(out)}" in err, err)
+    check(alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2]] and refs_exist(index), "描けたページだけになっていない")
+    os.environ.pop("FAIL_PAGES")
+    (root / "painted").unlink()
+    rc, _, err = call("--resume", run_id(out))
+    check(rc == 0 and painted(root) == [2], f"{err} 描いた: {painted(root)}")
+    check(alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2], ALTS[1]] and refs_exist(index), "末尾に足していない")
+    # このデッキはこの実行が作ったので、続きで --open-slide-theme を「使わない」とは言わない
+    ws2 = workspace(tmpdir())
+    os.environ["FAIL_PAGES"] = "2"
+    rc, out3, err = add(ws2, root, "--open-slide-theme", "paper")
+    os.environ.pop("FAIL_PAGES")
+    os.utime(ws2 / "slides" / "demo" / "index.tsx", (time.time() - 60,) * 2)
+    rc, out4, err = call("--resume", run_id(out3))
+    check(rc == 0 and "足した: 2枚目" in out4 and "使わない" not in out4, out4 + err)
+    rc, out2, _ = call("--resume", run_id(out))
+    check(rc == 0 and "追記済み" in out2 and len(alts(index.read_text(encoding="utf-8"))) == 3, out2)
+
+
+def t_all_failed_makes_nothing():
+    stub()
+    root = env(tmpdir(), FAIL_PAGES="1,2,3")
+    ws = workspace(root)
+    rc, _, err = add(ws, root)
+    check(rc == 1 and all(f"NG: {i}枚目" in err for i in (1, 2, 3)) and not (ws / "slides").exists(), err)
+    os.environ.pop("FAIL_PAGES")
+    ws2 = workspace(tmpdir(), deck=INIT)
+    os.environ["FAIL_PAGES"] = "1,2,3"
+    rc, _, _ = add(ws2, root)
+    check(rc == 1 and (ws2 / "slides" / "demo" / "index.tsx").read_bytes() == INIT.encode("utf-8"), "既存のデッキが変わった")
+
+
+def t_hand_resume():
+    stub()
+    root = env(tmpdir(), painter="hand")
+    ws = workspace(root)
+    # 相対の --theme は、台本のフォルダから読む（作業フォルダに同じ名前があっても）。続きでも同じ
+    (root / "colors.yaml").write_text('background: "#ffffff"\nink: "#111111"\nprimary: "#0b7a5b"\n', encoding="utf-8")
+    elsewhere = tmpdir()
+    (elsewhere / "colors.yaml").write_text("broken: true\n", encoding="utf-8")
+    os.chdir(elsewhere)
+    rc, out, err = add(ws, root, "--theme", "colors.yaml")
+    rid = run_id(out)
+    index = ws / "slides" / "demo" / "index.tsx"
+    check(rc == 1 and not index.exists() and out.count("注文: ") == 3 and f"--resume {rid}" in err, out + err)
+    from PIL import Image
+    gen = run_dir(root, rid) / "assets" / "gen"
+    Image.new("RGB", (1600, 900), "white").save(gen / "p01-image.png")
+    Image.new("RGB", (1600, 900), "white").save(gen / "p03-image.png")
+    (gen / "p02-image.png").write_bytes(b"not a picture")
+    rc, out, err = call("--resume", rid)
+    check(rc == 1 and "NG: 2枚目" in err and out.count("注文: ") == 1 and (gen / "p02-image.png").read_bytes() == b"not a picture", out + err)
+    check(alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2]], "置いた分だけになっていない")
+    Image.new("RGB", (900, 1600), "white").save(gen / "p02-image.png")
+    os.utime(index, (time.time() - 60,) * 2)
+    rc, out, err = call("--resume", rid)
+    check(rc == 0 and alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2], ALTS[1]], out + err)
+
+
+def t_codex_uses_image_slide_config():
+    """codex の描き手: 認証と描画は image-slide の設定（timeout・並列・描き手）と IMAGE_SLIDE_CODEX を使う。"""
+    stub()
+    root = env(tmpdir(), painter="codex")
+    ws = workspace(root)
+    (root / "config.yaml").write_text("max_parallel: 2\ntimeout: 123\n", encoding="utf-8")
+    from slidecore import codex_run as X
+    seen, runner, generate = {}, X.Runner, X.generate
+
+    def spy_runner(n, *a, **k):
+        seen["parallel"] = n
+        return runner(n, *a, **k)
+
+    def spy_generate(*a, **k):
+        seen["timeout"] = k["timeout"]
+        return generate(*a, **k)
+
+    X.Runner, X.generate = spy_runner, spy_generate
+    rc, _, err = add(ws, root)
+    X.Runner, X.generate = runner, generate
+    check(rc == 0 and seen == {"parallel": 2, "timeout": 123}, f"{seen} {err}")
+    check((root / "calls").is_dir() and alts((ws / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8")) == ALTS, err)
+    (root / "config.yaml").write_text("painter: hand\n", encoding="utf-8")
+    rc, out, _ = add(ws, root, deck="second")
+    check(rc == 1 and "注文: " in out, out)
+    (root / "config.yaml").unlink()
+    os.environ["FAKE_CODEX_MODE"] = "auth"
+    rc, out, err = add(ws, root, deck="third")
+    check(rc == 4 and not (ws / "slides" / "third").exists() and f"--resume {run_id(out)}" in err, f"{rc} {err}")
+
+
+def t_write_failure_resumes_with_the_same_picture():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    index = ws / "slides" / "demo" / "index.tsx"
+    real = O.OS.replace
+
+    def broken(src, dst):
+        if pathlib.Path(dst).name == "index.tsx":
+            raise PermissionError("置き換えられない")
+        real(src, dst)
+
+    O.OS.replace = broken
+    rc, out, err = add(ws, root)
+    rid = run_id(out)
+    check(rc == 1 and "デッキに足せなかった" in err and f"--resume {rid}" in err, err)
+    check(index.read_bytes() == INIT.encode("utf-8"), "index.tsx が変わった")
+    assets = sorted((index.parent / "assets").iterdir())
+    check(len(assets) == 3 and not list(index.parent.glob(".qs-*")), "絵が置けていないか、一時ファイルが残った")
+    before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in assets]
+    O.OS.replace = real
+    (root / "painted").unlink()
+    rc, _, err = call("--resume", rid)
+    check(rc == 0 and painted(root) == [], f"{err} 描き直した: {painted(root)}")
+    check([(p.stat().st_mtime_ns, p.read_bytes()) for p in assets] == before, "置いた絵を書き直した")
+    check(alts(index.read_text(encoding="utf-8")) == ALTS, "1 回だけ足していない")
+
+
+def t_stop_after_write_does_not_add_twice():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    index = ws / "slides" / "demo" / "index.tsx"
+    real, calls = O.save_record, []
+
+    def broken(d, record):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError("記録を書けない")
+        real(d, record)
+
+    O.save_record = broken
+    rc, out, _ = add(ws, root)
+    check(rc == 1 and alts(index.read_text(encoding="utf-8")) == ALTS, "書いた後で止まる形になっていない")
+    O.save_record = real
+    after = index.read_bytes()
+    os.utime(index, (time.time() - 60,) * 2)
+    rc, out2, err = call("--resume", run_id(out))
+    check(rc == 0 and index.read_bytes() == after, err)
+    check("足した:" not in out2 and "足していない: 1, 2, 3枚目" in out2, out2)
+    check(json.loads((run_dir(root, run_id(out)) / "run.json").read_text(encoding="utf-8"))["added"] == [1, 2, 3], "記録が直らない")
+
+
+def t_waits_and_rereads():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    index = ws / "slides" / "demo" / "index.tsx"
+    saved = EDITED.encode("utf-8")
+    clock = [time.time()]
+    slept = []
+    O.NOW = lambda: clock[0]
+
+    def sleep(sec):
+        slept.append(sec)
+        clock[0] += sec
+
+    O.SLEEP = sleep
+    os.utime(index, (clock[0] - 0.5,) * 2)
+    real = O.Workspace.parse
+    raced = []
+
+    def parse(self, source):
+        if source == INIT.encode("utf-8") and slept and not raced:     # 読んだ後・書く前に、画面が保存する
+            raced.append(1)
+            index.write_bytes(saved)
+            os.utime(index, (clock[0] - 0.2,) * 2)
+        return real(self, source)
+
+    O.Workspace.parse = parse
+    rc, _, err = add(ws, root)
+    check(rc == 0 and len(slept) == 2 and 0.9 < slept[0] < 1.2 and 1.2 < slept[1] < 1.5, f"{err} {slept}")
+    text = index.read_text(encoding="utf-8")
+    check("画面で直した\nノート" in text and "radius: 20" in text and alts(text) == ALTS, "画面の保存が消えた")
+    # 書き換わり続けるデッキには、時間を切ってやめる
+    O.Workspace.parse = real
+    index.write_bytes(INIT.encode("utf-8"))
+    O.WRITE_LIMIT = 0.2
+    O.SLEEP = lambda sec: os.utime(index, (clock[0],) * 2)
+    os.utime(index, (clock[0],) * 2)
+    rc, _, err = add(ws, root)
+    check(rc == 1 and "書き換わり続けて" in err and index.read_bytes() == INIT.encode("utf-8"), err)
+
+
+def t_refuses_before_drawing():
+    stub()
+    root = env(tmpdir())
+    cases = []
+    bad = workspace(tmpdir(), deck=REJECTS["spread"][0])
+    cases.append((bad, "demo", "名前でない要素"))
+    cases.append((workspace(tmpdir(), config=CONFIGS_NG["dynamic"]), "demo", "slidesDir"))
+    cases.append((workspace(tmpdir(), config="export default { slidesDir: '../out' };\n"), "demo", "外を指している"))
+    ws = workspace(tmpdir())
+    cases += [(ws, "../x", "ID"), (ws, "a b", "ID"), (tmpdir(), "demo", "作業場所ではない")]
+    other = workspace(tmpdir())
+    (other / "slides" / "demo").mkdir(parents=True)
+    (other / "slides" / "demo" / "index.jsx").write_text("export default [];\n", encoding="utf-8")
+    cases.append((other, "demo", "index.tsx でない"))
+    if os.name != "nt":
+        linked = workspace(tmpdir(), deck=INIT)
+        index = linked / "slides" / "demo" / "index.tsx"
+        index.rename(index.with_name("real.tsx"))
+        index.symlink_to("real.tsx")
+        cases.append((linked, "demo", "シンボリックリンク"))
+        out = workspace(tmpdir(), deck=INIT)
+        (out / "slides" / "demo" / "assets").symlink_to(tmpdir(), target_is_directory=True)
+        cases.append((out, "demo", "外を指している"))
+    for ws, deck, why in cases:
+        rc, _, err = add(ws, root, deck=deck)
+        check(rc == 2 and why in err, f"{why}: rc={rc} {err}")
+    check(painted(root) == [] and (bad / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8") == REJECTS["spread"][0], "描いたか、書いた")
+    rc, _, err = add(workspace(tmpdir()), root, "--style", "infographic")
+    check(rc == 2 and "1 枚にまとめる" in err, err)
+    ws = workspace(tmpdir(), config=CONFIGS_OK["custom"][0])
+    rc, out, err = add(ws, root)
+    check(rc == 0 and (ws / "talks" / "demo" / "index.tsx").is_file() and "Design パネル" in out, err)
+
+
+def t_resume_rejects_changed_input():
+    stub()
+    root = env(tmpdir(), painter="hand")
+    ws = workspace(root)
+    _, out, _ = add(ws, root)
+    rid = run_id(out)
+    script(root, title="別の題")
+    rc, _, err = call("--resume", rid)
+    check(rc == 2 and "変わっている" in err, err)
+    for bad in ("../../x", "zzzz", "0" * 12):
+        rc, _, err = call("--resume", bad)
+        check(rc == 2, f"{bad}: {err}")
+    rc, _, err = call("--resume", rid, "--deck", "x")
+    check(rc == 2 and "--resume に足せる" in err, err)
+
+
+def meddle(name: str, data: bytes) -> list:
+    """作る直前に、同じ名前の別のファイルを 1 回だけ挟む。"""
+    real, done = os.link, []
+
+    def link(src, dst):
+        if not done and pathlib.Path(dst).match(name):
+            done.append(pathlib.Path(dst))
+            pathlib.Path(dst).write_bytes(data)
+            os.utime(dst, (time.time() - 60,) * 2)
+        real(src, dst)
+
+    os.link = link
+    return done
+
+
+def t_asset_created_by_someone_else():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    index = ws / "slides" / "demo" / "index.tsx"
+    real = os.link
+    done = meddle("*-p01.png", b"someone else")
+    rc, _, err = add(ws, root)
+    os.link = real
+    check(rc == 1 and "別の中身" in err and done and done[0].read_bytes() == b"someone else", f"{rc} {err}")
+    check(index.read_bytes() == INIT.encode("utf-8") and not list(done[0].parent.glob(".qs-*")), "デッキが変わったか、一時ファイルが残った")
+    # 同じ中身が先にあれば、続きとしてそのまま使う
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    real = os.link
+
+    def same(src, dst):
+        if pathlib.Path(dst).match("*.png"):
+            shutil.copyfile(src, dst)
+        real(src, dst)
+
+    os.link = same
+    rc, _, err = add(ws, root)
+    os.link = real
+    check(rc == 0 and alts((ws / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8")) == ALTS, err)
+
+
+def t_new_deck_created_by_someone_else():
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root)
+    real = os.link
+    done = meddle("index.tsx", INIT.encode("utf-8"))
+    rc, out, err = add(ws, root, "--open-slide-theme", "paper")
+    os.link = real
+    text = (ws / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8")
+    check(rc == 0 and done and "2 枚目のノート" in text and alts(text) == ALTS, err)
+    check("--open-slide-theme は使わない" in out and "theme:" not in text, out)
+    check("created" not in json.loads((run_dir(root, run_id(out)) / "run.json").read_text(encoding="utf-8")), "作った記録が残った")
+
+
+def t_deck_created_before_resume():
+    """デッキを作る前に書き込みが失敗し、続きまでにほかがデッキを作ったら、この実行が作ったとは扱わない。"""
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root)
+    index = ws / "slides" / "demo" / "index.tsx"
+    def refuse(*a, **k):
+        raise OSError("書けない")
+
+    create = O.create
+    O.create = lambda path, data: refuse() if path.name == "index.tsx" else create(path, data)
+    rc, out, err = add(ws, root, "--open-slide-theme", "paper")
+    O.create = create
+    check(rc == 1 and not index.exists(), err)
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_bytes(INIT.encode("utf-8"))
+    os.utime(index, (time.time() - 60,) * 2)
+    rc, out2, err = call("--resume", run_id(out))
+    check(rc == 0 and "--open-slide-theme は使わない" in out2 and alts(index.read_text(encoding="utf-8")) == ALTS, out2 + err)
+
+
+def t_without_hard_links():
+    """ハードリンクを使えない場所では、画像も index.tsx も作らずに止まる（途中の内容が見える書き方はしない）。"""
+    stub()
+    root = env(tmpdir())
+    real = os.link
+    for blocked in ("*.png", "index.tsx"):
+        def link(src, dst):
+            if pathlib.Path(dst).match(blocked):
+                raise PermissionError(1, "ハードリンクは使えない")
+            real(src, dst)
+
+        for deck in (None, INIT):
+            if deck is not None and blocked == "index.tsx":
+                continue                      # 既存の index.tsx は、ハードリンクでなく置き換えで書く
+            ws = workspace(tmpdir(), deck=deck)
+            os.link = link
+            rc, out, err = add(ws, root)
+            os.link = real
+            folder = ws / "slides" / "demo"
+            files = [p for p in folder.rglob("*") if p.is_file()]
+            check(rc == 1 and "ハードリンクを使えないので、安全に置けない" in err and f"--resume {run_id(out)}" in err, f"{blocked}: {rc} {err}")
+            check(not list(folder.rglob(".qs-*")), f"{blocked}: 一時ファイルが残った {files}")
+            if blocked == "index.tsx":        # 先に置いた画像は残る。index.tsx は作らない
+                check(not (folder / "index.tsx").exists() and len(files) == 3, f"{files}")
+            elif deck is None:
+                check(files == [], f"{files}")
+            else:
+                check(files == [folder / "index.tsx"] and files[0].read_bytes() == INIT.encode("utf-8"), f"{files}")
+
+
+def t_deck_changes_while_drawing():
+    """描いている間にデッキが対応できない形に変わったら、何も置かずに止まる。"""
+    stub()
+    root = env(tmpdir())
+    ws = workspace(root, deck=INIT)
+    index = ws / "slides" / "demo" / "index.tsx"
+    changed = REJECTS["spread"][0].encode("utf-8")
+    real = O.draw
+
+    def draw(*a, **k):
+        rc = real(*a, **k)
+        index.write_bytes(changed)
+        os.utime(index, (time.time() - 60,) * 2)
+        return rc
+
+    O.draw = draw
+    rc, out, err = add(ws, root)
+    O.draw = real
+    check(painted(root) == [1, 2, 3], f"描いていない: {err}")
+    check(rc == 1 and "名前でない要素" in err and f"--resume {run_id(out)}" in err, f"{rc} {err}")
+    check(index.read_bytes() == changed and not (index.parent / "assets").exists(), "書いたか、画像を置いた")
+
+
+def t_drawing_and_writing_both_fail():
+    stub()
+    root = env(tmpdir(), FAIL_PAGES="2")
+    ws = workspace(root, deck=INIT)
+    real = O.OS.replace
+
+    def broken(src, dst):
+        if pathlib.Path(dst).name == "index.tsx":
+            raise PermissionError("置き換えられない")
+        real(src, dst)
+
+    O.OS.replace = broken
+    rc, out, err = add(ws, root)
+    O.OS.replace = real
+    check(rc == 1 and "デッキに足せなかった" in err and "NG: 2枚目" in err and f"--resume {run_id(out)}" in err, err)
+    check("NG: 1枚目" not in err and (ws / "slides" / "demo" / "index.tsx").read_bytes() == INIT.encode("utf-8"), err)
+
+
+# --- 呼び出し元を守る（足すだけで、変えない）---------------------------------------------
+
+OPTIONS = {
+    "check": "--script --theme --logo --logo-white --logo-position --watermark --ref --style --style-note --image-look --layout --prompts",
+    "auth": "--quick",
+    "deck": "--script --theme --logo --logo-white --logo-position --watermark --ref --style --style-note --image-look --layout --out --parallel "
+            "--retries --redo --keep --format",
+    "revise": "--script --theme --logo --logo-white --logo-position --watermark --ref --style --style-note --image-look --layout --out --page "
+              "--remake --note --attach --retries --format",
+    "convert": "--script --theme --layout --style --image-look --logo --logo-white --logo-position",
+}
+SLIDE_COMMANDS = ("new", "check", "build", "fill", "revise", "edit", "undo", "layers", "images")
+# 台本の型 → (前からある使えるキー, 下の帯を出すか, 要るキー)。型とキーは足せる
+TYPES = {
+    "cover": ("image label layout meta motif subtitle text_side title tone", False, "title"),
+    "agenda": ("footnote headline highlight items kicker source sub", True, "items"),
+    "section": ("image label layout motif number subtitle text_side title tone", False, "title"),
+    "statement": ("body footnote headline kicker source", True, "headline"),
+    "big-number": ("footnote headline kicker label note side source sub unit value", True, "headline value"),
+    "cards": ("footnote headline items kicker layout source sub takeaway takeaway_icon", True, "headline items"),
+    "flow": ("footnote headline items kicker source sub takeaway takeaway_icon", True, "headline items"),
+    "compare": ("accent arrow footnote headline kicker left right source sub takeaway takeaway_icon", True, "headline left right"),
+    "bar-chart": ("bars callout footnote headline kicker max note source sub takeaway takeaway_icon unit", True, "headline bars"),
+    "table": ("align columns dim_rows footnote headline highlight kicker legend rows source sub summary takeaway takeaway_icon widths", True, "headline columns rows"),
+    "photo": ("body caption headline hide_text image kicker layout split", False, "headline"),
+    "quote": ("by footnote image kicker layout position quote source", True, "quote"),
+    "bullets": ("footnote headline image items kicker side source split sub takeaway takeaway_icon", True, "headline items"),
+    "timeline": ("current footnote headline items kicker source sub takeaway takeaway_icon", True, "headline items"),
+    "closing": ("contact footnote headline image items kicker source sub", True, "headline"),
+    "summary": ("footnote headline kicker label layout points source sub takeaway takeaway_icon", True, "headline points"),
+    "kpi": ("footnote headline image items kicker source sub takeaway takeaway_icon", True, "headline items"),
+    "line-chart": ("callout footnote headline kicker labels max min note series source sub takeaway takeaway_icon unit value_labels", True, "headline labels series"),
+    "team": ("footnote headline kicker members source sub", True, "headline members"),
+    "matrix": ("callout focus footnote headline items kicker quadrants source sub takeaway takeaway_icon x y", True, "headline x y items"),
+    "gallery": ("footnote headline items kicker layout source sub", True, "headline items"),
+    "figure": ("caption footnote headline image kicker source sub", True, "headline image"),
+    "annotate": ("fit footnote headline image items kicker source sub", True, "headline image items"),
+    "equation": ("footnote headline items kicker result source sub takeaway takeaway_icon", True, "headline items result"),
+    "hub": ("center footnote headline items kicker source sub takeaway takeaway_icon", True, "headline center items"),
+    "pairs": ("bad_label footnote good_label headline items kicker source sub takeaway takeaway_icon", True, "headline items"),
+    "notice": ("footnote headline items kicker label_style source sub", True, "headline items"),
+    "deflist": ("footnote headline items kicker source sub takeaway takeaway_icon", True, "headline items"),
+    "steps": ("current footnote headline items kicker layout source sub takeaway takeaway_icon", True, "headline items"),
+    "layers": ("footnote headline kicker links rows source sub takeaway takeaway_icon", True, "headline rows"),
+    "free": ("body footnote headline kicker source sub takeaway takeaway_icon", True, "headline body"),
+}
+
+
+def t_existing_entries():
+    def help_of(entry, *args):
+        r = subprocess.run([sys.executable, str(entry), *args, "--help"], capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "COLUMNS": "200", "PYTHONIOENCODING": "utf-8"})
+        check(r.returncode == 0, f"{args}: {r.stderr}")
+        return r.stdout
+
+    for cmd, want in OPTIONS.items():
+        # 前の口は --script があるときだけ（無ければ、資料のフォルダの口になる）
+        old = ["--script", "x"] if cmd in ("check", "revise") else []
+        text = help_of(SKILL / "scripts" / "image_slide.py", cmd, *old)
+        have = set(re.findall(r"--[a-z][a-z-]*", text))
+        check(set(want.split()) <= have, f"{cmd} の引数が消えた: {set(want.split()) - have}")
+    text = help_of(SKILL.parent / "quick-slide" / "scripts" / "slide.py")
+    check(all(re.search(rf"\b{c}\b", text) for c in SLIDE_COMMANDS), f"slide.py の入口が消えた: {text}")
+    for name, (keys, chrome, required) in TYPES.items():
+        check(name in S.TYPES, f"型 {name} が消えた")
+        have, got_chrome, got_required = S.TYPES[name]
+        check(set(keys.split()) <= have and got_chrome is chrome and list(got_required) == required.split(), f"TYPES の {name} が変わった")
+    # ラボレポート・月報・週報が呼ぶ形（台本・ロゴ・テーマ・出力先・形式）で、前の口がそのまま動く
+    root = tmpdir()
+    env(root, painter="codex")
+    from PIL import Image
+    Image.new("RGBA", (200, 40), (0, 0, 0, 255)).save(root / "logo.png")
+    p = script(root)
+    entry = SKILL / "scripts" / "image_slide.py"
+    for args in (["check", "--script", p], ["deck", "--script", p, "--theme", "warm", "--logo", root / "logo.png", "--out", root / "out", "--format", "pdf,pptx"],
+                 ["revise", "--script", p, "--theme", "warm", "--logo", root / "logo.png", "--out", root / "out", "--page", "2", "--note", "明るく"],
+                 ["convert", root / "conv", "--script", p], ["auth", "--quick"]):
+        r = subprocess.run([sys.executable, str(entry), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
+        check(r.returncode == 0, f"{args[0]}: {r.stderr}")
+        if args[0] in ("deck", "revise"):      # 呼ぶ側が読む出力の形
+            lines = r.stdout.splitlines()
+            check(re.fullmatch(r"slides=3 generated=\d+ cached=\d+ plates=\d+ elapsed=[\d.]+s", lines[0])
+                  and all(any(x.startswith(k) for x in lines) for k in ("pdf: ", "png: ", "inspect: "))
+                  and pathlib.Path(lines[-1]) == root / "out" / "deck.pptx", f"{args[0]}: {r.stdout}")
+    check((root / "out" / "deck.pdf").is_file() and (root / "out" / "deck.pptx").is_file() and (root / "conv" / "deck.json").is_file(), "出力が無い")
+
+
+def t_skill_text():
+    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    at = text.index("## open-slide")
+    part = text[at:text.index("\n## ", at + 5)]
+    for word in ("open-slide --workspace", "--resume", "talk", "alt", "notes", "再読み込み", "Download", "PDF", "Chrome", "Safari", "zip", "並べ替え"):
+        check(word in part, f"SKILL.md の節に {word} が無い")
+    entry = (SKILL.parent / "quick-slide" / "SKILL.md").read_text(encoding="utf-8")
+    check("open-slide に出す" in entry and "image_slide.py open-slide" in entry, "入口の SKILL.md に無い")
+
+
+# --- 本物の open-slide で通す（環境変数で有効にする）----------------------------------------
+
+def api(base: str, path: str, body: dict) -> None:
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode("utf-8"), method="PUT",
+                               headers={"content-type": "application/json", "origin": base})
+    try:
+        got = json.loads(urllib.request.urlopen(r, timeout=20).read())
+    except urllib.error.HTTPError as e:
+        raise AssertionError(f"{path}: {e.code} {e.read()[:300]}")
+    check(got.get("ok"), f"{path}: {got}")
+
+
+@contextlib.contextmanager
+def dev_server(ws: pathlib.Path, home: pathlib.Path):
+    """自分で起こした dev だけを、終わりに止める。"""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = O.OS.popen_group([shutil.which("node"), "node_modules/@open-slide/core/bin.js", "dev", "--port", str(port), "--no-skills-check"],
+                         cwd=ws, env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)}, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    base = f"http://localhost:{port}"
+    try:
+        for _ in range(200):
+            try:
+                urllib.request.urlopen(base, timeout=2)
+                break
+            except OSError:
+                time.sleep(0.3)
+        yield base
+    finally:
+        O.OS.kill_group(p)
+        O.OS.end_group(p)
+
+
+def t_e2e():
+    if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
+        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
+        return
+    root = tmpdir()
+    home, cache = root / "user-home", root / "npm-cache"
+    home.mkdir()
+    quiet = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "npm_config_cache": str(cache)}
+
+    def sh(cmd, cwd):
+        r = subprocess.run([shutil.which(cmd[0]), *cmd[1:]], cwd=cwd, env=quiet, capture_output=True, text=True, timeout=600,
+                           encoding="utf-8", stdin=subprocess.DEVNULL)
+        check(r.returncode == 0, f"{cmd}: {r.stdout[-1500:]} {r.stderr[-1500:]}")
+        return r.stdout
+
+    sh(["npx", "--yes", "@open-slide/cli", "init", "workspace", "--no-install", "--no-git"], root)
+    ws = root / "workspace"
+    sh(["npm", "install", "--no-audit", "--no-fund", "--save-exact", "@open-slide/core@2.6.0"], ws)
+    core = ws / "node_modules" / "@open-slide" / "core" / "package.json"
+    deps = json.loads(core.read_text(encoding="utf-8"))["dependencies"]
+    check("@babel/parser" in deps, "@babel/parser が core の直接の依存でない")
+    node = shutil.which("node")
+    for key, saved in fixtures().items():
+        source = saved["source"].encode("utf-8")
+        check(hashlib.sha256(source).hexdigest() == key, "fixtures の鍵が合わない")
+        try:
+            got = {"ast": REAL_PARSER(node, core, source)}
+        except T.Refused as e:
+            got = {"refused": str(e)}
+        check(got == {k: v for k, v in saved.items() if k != "source"}, "保存した解析結果が本物と違う:\n" + saved["source"][:500])
+    print(f"保存した解析結果 {len(fixtures())} 件が本物と一致")
+    for name, (text, why) in REJECTS.items():
+        try:
+            T.read_deck(REAL_PARSER(node, core, text.encode("utf-8")))
+        except T.Refused as e:
+            check(why in str(e), f"{name}: {e}")
+        else:
+            check(False, f"{name}: 受け付けた")
+
+    env(root)
+    deck = "getting-started"
+    index = ws / "slides" / deck / "index.tsx"
+    original = index.read_bytes()
+
+    def count():
+        d = T.read_deck(REAL_PARSER(node, core, index.read_bytes()))
+        return len(d["pages"]["elements"]), [e.get("value") for e in d["notes"]["elements"]]
+
+    n, notes = count()
+    rc, _, err = add(ws, root, deck=deck)
+    check(rc == 0 and count() == (n + 3, notes + [x or None for x in NOTES]) and refs_exist(index), err)
+    print(f"init 直後の {n} 枚に 3 枚を足した")
+    index.write_bytes(original)
+    order = [1, 0, *range(2, n)]
+    with dev_server(ws, home) as base:
+        api(base, "/__notes", {"slideId": deck, "index": 1, "text": "画面で直した\nノート 🙂"})
+        api(base, f"/__design?slideId={deck}", {"patch": {"radius": 20}})
+        api(base, f"/__slides/{deck}/reorder", {"order": order})
+    edited = count()
+    time.sleep(2)
+    rc, _, err = add(ws, root, deck=deck)
+    check(rc == 0 and count() == (n + 3, edited[1] + [x or None for x in NOTES]), err)
+    with dev_server(ws, home) as base:
+        api(base, "/__notes", {"slideId": deck, "index": n + 1, "text": "足したページに画面で書いた"})
+        api(base, f"/__slides/{deck}/reorder", {"order": [n + 1, *range(n + 1), n + 2]})
+    check(count()[1][0] == "足したページに画面で書いた", "足したページのノートと並べ替えが効かない")
+    time.sleep(2)
+    rc, _, err = add(ws, root, deck=deck)
+    check(rc == 0 and count()[0] == n + 6, err)
+    print("画面の API で直した後のデッキに足し、足したページのノートと並べ替えが効いた")
+    rc, _, err = add(ws, root, deck="brand-new", page_numbers=True)
+    check(rc == 0, err)
+    with dev_server(ws, home) as base:
+        api(base, "/__notes", {"slideId": "brand-new", "index": 1, "text": "新しいデッキに書いた"})
+    sh(["node", "node_modules/@open-slide/core/bin.js", "build"], ws)
+    built = list((ws / "dist" / "assets").glob("qs-*.png"))
+    check(len(built) >= 3, f"build に絵が入っていない: {len(built)}")     # 同じ中身の絵は、build が 1 つにまとめる
+    print(f"新しいデッキを作り、build が通った（中身の違う絵 {len(built)} 枚）")
+
+
+if __name__ == "__main__":
+    for _out in (sys.stdout, sys.stderr):
+        _out.reconfigure(encoding="utf-8")
+    globals()[f"t_{sys.argv[1]}"]()

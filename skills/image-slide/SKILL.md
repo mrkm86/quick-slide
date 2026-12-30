@@ -76,6 +76,35 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 
 前の絵は、キャッシュの `history/` に残る（`images <資料> --json <書き出すファイル>` で今の絵の場所が分かる）。
 
+## open-slide のデッキに出す
+
+「open-slide に出して」と言われたら、絵のページを open-slide（`@open-slide/core` 2.6.0 で確かめた）のデッキに、全面 1 枚の画像のページとして足す。画面・テーマ・書き出しは open-slide のものを使う。設計は [ADR 0057](../../docs/adr/0057-image-pages-to-open-slide.md)。
+
+```bash
+python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --workspace <作業場所> --deck <デッキのID> --script <台本.json> [--logo … --layout … --style …]
+python3 <このスキルのフォルダ>/scripts/image_slide.py open-slide --resume <実行ID>
+```
+
+- **作業場所**は、`package.json`（`@open-slide/core` の依存）と `open-slide.config.ts` があって、`npm install` を済ませたフォルダ。利用者に指定してもらい、こちらで探し回らない。作成と起動はこの口の外（利用者か、作業場所の道具が行う）
+- **デッキの ID** は英数字と `-` `_`。無ければ新しく作る。あれば末尾にページを足す。絵・ロゴ・台本の形は `deck` の口と同じ（色の YAML・`--logo`・`--style`・`--layout`・ページの `_characters`）。描き手は `codex`（既定）・`hand`・コマンドで、設定は image-slide のもの
+- **台本の読み替え**: 1 ページ 1 枚。`talk` がノート（`notes`）になり、見出し（`headline`・`title`・`quote`・`value`）が画像の `alt` になる。台本の `title` は新しいデッキの題にする。**ページ番号は焼かない**（`page_numbers` は効かない）。ロゴは絵に焼く。`infographic` のような 1 枚にまとめるスタイルは使えない
+- `meta.theme` は、`--open-slide-theme <テーマのID>` を指定した新しいデッキにだけ書く（色の YAML の `--theme` とは別）
+- **足すのは新しいページの分だけ。** `index.tsx` を書く直前に読み直し、`design`・並べ替え・文字の直し・ほかのページの `notes` は変えない。直前の保存から 1.5 秒は待つ。読めない形（配列でない `export default`・式の `notes` など）なら、書かずに理由を言って止まる
+- **描けなかったページがあるとき**: 描けたページだけ足して rc=1（認証は 4）。表示された `--resume <実行ID>` で続ける。描けた絵は描き直さない。後から足したページは末尾に入るので、**並べ替えは open-slide の画面で**行う。`--resume` を使わずに同じ台本を流し直すと、ページが重複して増える
+- 作業場所がハードリンクを使えない場所（一部の外付けドライブ・共有フォルダ）なら、足さずに rc=1 で止まる。ハードリンクを使える場所の作業場所で行う
+- `hand`（Codex の中では既定）のときは、注文と置く先が表示される。絵を置いてから `--resume <実行ID>`。1 回目の rc=1 と `NG:` は絵の待ちで、失敗ではない
+
+**ノートの約束**
+
+- 画面で同じページのノートを直している間は、会話で同じページのノート（`index.tsx` の `notes`）を書かない
+- 会話で `index.tsx` のノートを直したら、「画面を再読み込みしてください」と伝える（再読み込みしないまま画面で直すと、会話の変更が消える）
+
+**書き出し**は open-slide の画面の Download メニューから（この口では書き出さない）。
+
+- PDF はブラウザの印刷ダイアログで保存する。Chrome 系のブラウザで行う（Safari は不可）
+- HTML は zip で出て、ノートは入らない
+- PPTX も同じメニューから
+
 ## 構成
 
 | パス | 中身 |
@@ -89,6 +118,7 @@ description: 画像生成で、ページを 1 枚まるごと絵として描く�
 | `scripts/layouts.py` | 持ち込みのレイアウト（`--layout`）を読む・ページの `_layout` を引く |
 | `scripts/compose.py`・`scripts/layout.py` | 16:9 にそろえる・帯の検査・確認用の合成 ／ 帯と部品の寸法 |
 | `scripts/pptx_out.py` | PPTX（全面の絵＋帯の部品＋ノート）と PDF |
+| `scripts/open_slide.py`・`scripts/open_slide_tsx.py`・`scripts/open_slide_parse.mjs` | open-slide のデッキに足す口 ／ `index.tsx` への書き足し ／ 解析（作業場所の `@babel/parser`） |
 | `core/slidecore/` | 置き場・キャッシュ・Codex の呼び方・`--format`・OS の違い（3 つのスキルで共通の芯） |
 | `themes/` | 台本の口で使う色（3 つ） |
 | `tests/` | `run.sh`・`test_logic.py`・偽物の codex（`fake_codex.py`） |

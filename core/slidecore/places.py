@@ -47,6 +47,11 @@ def work(root: pathlib.Path) -> pathlib.Path:
     return pathlib.Path(root) / ".slide"
 
 
+def open_slide_run(run_id: str) -> pathlib.Path:
+    """open-slide に足す 1 回の実行の置き場（記録・描いた絵・仕上げた絵）。続きを流すので、キャッシュの外に置く。"""
+    return home() / "engines" / "image-slide" / "open-slide-runs" / run_id
+
+
 def here(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     """`--here`: 書き込みを資料のフォルダの中だけにするときの (出力, 描いた絵)。"""
     return pathlib.Path(root) / "out", work(root) / "pictures"

@@ -234,9 +234,11 @@ def gen_map(slots: list[dict]) -> dict:
     return {f"{s['page']}/{s['slot']}": s["path"] for s in slots if s["origin"] != "own" and s["exists"]}
 
 
-def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[int, int]:
-    """jobs（{slot, text, refs, dest, extra}）を並列に描く。(rc, 描けた数)。認証はここで 1 度だけ。"""
-    cfg = PL.load_config(SKILL)
+def _draw(deck, jobs: list[dict], parallel: int | None, retries: int, *, skill: str = SKILL,
+          cli_env: tuple = ("SLIDE_CODEX", "HTML_SLIDE_CODEX")) -> tuple[int, int]:
+    """jobs（{slot, text, refs, dest, extra}）を並列に描く。(rc, 描けた数)。認証はここで 1 度だけ。
+    skill は設定とキャッシュを読むスキル、cli_env は codex の場所を指す環境変数（資料のフォルダの外から呼ぶ描き方が替える）。"""
+    cfg = PL.load_config(skill)
     hand = PT.chosen(cfg)
     if hand == PT.HAND:
         for j in jobs:
@@ -247,12 +249,12 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
         log("ここでは描かない（描き手は hand）。注文のとおりに描いて、書いてある所に置いてから build する")
         return 1, 0
     try:
-        cli = X.find_cli(cfg, ("SLIDE_CODEX", "HTML_SLIDE_CODEX")) if hand == PT.CODEX else hand
+        cli = X.find_cli(cfg, cli_env) if hand == PT.CODEX else hand
         auth = X.check_auth(cli, log=log) if hand == PT.CODEX else None
     except X.CodexError as e:
         log(f"NG: {e.detail}")
         return 4, 0
-    K.area(SKILL, cfg, deck.root)
+    K.area(skill, cfg, deck.root)
     for i, j in enumerate(jobs, 1):
         j["no"] = i
         j.setdefault("lead", None)
@@ -300,7 +302,7 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int) -> tuple[i
     rest = [j for j in jobs if j not in first]
     if rest and runner.stop_reason is None:
         results += runner.run(rest, work, before=len(first), total=len(jobs))
-    K.trim(SKILL, cfg, Path(jobs[0]["dest"]).parent, log=log)
+    K.trim(skill, cfg, Path(jobs[0]["dest"]).parent, log=log)
     failed = [(j, e) for j, _, e in results if e is not None]
     for j, e in failed:
         log(f"警告: {j['slot']['page']} の {j['slot']['slot']} を描けなかった（{e.kind}: {str(e.detail)[:200]}）")

@@ -24,9 +24,9 @@ export IMAGE_SLIDE_CACHE="$SCRATCH/image-slide-cache"
 pass=0
 fail=0
 
-run() {   # run "テスト名" 関数名
+run() {   # run "テスト名" 関数名 [試験のファイル]
   local name="$1"; shift
-  if out=$(python3 "$DIR/test_logic.py" "$1" 2>&1); then
+  if out=$(python3 "$DIR/${2:-test_logic.py}" "$1" 2>&1); then
     echo "  ✅ $name"
     pass=$((pass + 1))
   else
@@ -104,6 +104,31 @@ run "全面のページ: フッタ・ページ番号を載せる所で、重ね�
 run "全面のページ: 読めなければ描き直し、直らなければ文字の後ろに地を敷く（PPTX・記録にも）" chrome_redraw_and_plate
 echo "--- PPTX"
 run "PPTX: 16:9・全面の絵・代替テキスト・ロゴ・フッタ・ページ番号のフィールド・ノート" pptx_structure
+echo "--- open-slide への出し先"
+run "足すだけで元のバイトは変えない（notes の補い・BOM・CRLF・末尾の改行・コメント・名前の重なり）" insert_keeps_everything test_open_slide.py
+run "新しいデッキ（題・作成日・notes・meta.theme は指定したときだけ）" new_deck test_open_slide.py
+run "読めない形（配列でない・spread・notes の式など）は理由を言って断る" refused_forms test_open_slide.py
+run "open-slide.config.ts の slidesDir を、一意に決まるときだけ読む" config_forms test_open_slide.py
+run "偽の描き手: 1920×1080 にそろえ・ロゴを焼き・ページ番号は焼かず・毎回新しい名前で足す" command_painter_adds_pages test_open_slide.py
+run "デッキが無ければ作る" new_deck_from_command test_open_slide.py
+run "一部が描けない: 描けたページだけ足し rc=1・--resume で末尾に足し、二重に足さない" partial_failure test_open_slide.py
+run "全部描けない: デッキを作らない・既存のデッキは変えない" all_failed_makes_nothing test_open_slide.py
+run "hand: 注文を書いて待つ・置いた分だけ足す・置かれた絵は消さない" hand_resume test_open_slide.py
+run "codex は image-slide の設定と IMAGE_SLIDE_CODEX を使う・失効は rc=4" codex_uses_image_slide_config test_open_slide.py
+run "index.tsx の置き換えに失敗: 元のまま・同じ絵で再開し、描き直しも上書きもしない" write_failure_resumes_with_the_same_picture test_open_slide.py
+run "書いた後で止まっても、続きで二重に足さない" stop_after_write_does_not_add_twice test_open_slide.py
+run "直前の保存から 1.5 秒待つ・読んでから書くまでの保存を消さない・書き換わり続けたらやめる" waits_and_rereads test_open_slide.py
+run "書けない作業場所（形・ID・外を指す・シンボリックリンク）は、描く前に断る" refuses_before_drawing test_open_slide.py
+run "続きは、入力が変わっていれば断る・実行 ID の形" resume_rejects_changed_input test_open_slide.py
+run "確かめた後に同じ名前の画像が現れたら、上書きしない（同じ中身なら使う）" asset_created_by_someone_else test_open_slide.py
+run "新しいデッキを作る直前に作られたら、そのデッキへの追記にする" new_deck_created_by_someone_else test_open_slide.py
+run "作る前に失敗して、続きまでにほかが作ったら、この実行が作ったとは扱わない" deck_created_before_resume test_open_slide.py
+run "ハードリンクを使えない場所では、画像も index.tsx も作らずに止まる" without_hard_links test_open_slide.py
+run "描いている間にデッキが対応できない形に変わったら、何も置かずに止まる" deck_changes_while_drawing test_open_slide.py
+run "描けないページがあり、書き込みも失敗したら、両方を言う" drawing_and_writing_both_fail test_open_slide.py
+run "呼び出し元を守る: auth/check/deck/revise/convert・slide.py・TYPES" existing_entries test_open_slide.py
+run "SKILL.md の open-slide の節と、入口の 2 行" skill_text test_open_slide.py
+run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
 
 echo "=== pass $pass / fail $fail ==="
 [ "$fail" -eq 0 ]
