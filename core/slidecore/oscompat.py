@@ -32,9 +32,12 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
+
+from . import oserrors
 
 WINDOWS = os.name == "nt"
 
@@ -446,6 +449,156 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
                 return True
             time.sleep(0.05)
     return not alive()
+
+
+class StopFailed(RuntimeError):
+    """起こした子の組を止められなかった。"""
+
+
+STOPPED, FAILED, UNVERIFIED = "stopped", "failed", "unverified"
+
+
+def stop_own(proc: subprocess.Popen, *, grace: float = 5.0) -> tuple[str, str]:
+    """`stop_group` して後始末する。(状態, 理由) を返す。
+
+    - `STOPPED`: 止まった（理由は ""）
+    - `FAILED`: `stop_group` が False か例外
+    - `UNVERIFIED`: Windows で Job を作れておらず、子が終わっている。残った孫があるか分からないが、何も送らない
+      （`taskkill` は PID で止めるので、使い回された番号の、ほかのプロセスに当たりうる）
+
+    Job は閉じると中を全部止めるので、持っていた Job を閉じた後は `STOPPED`。
+    """
+    try:
+        if WINDOWS:
+            if getattr(proc, "_oscompat_job", None):
+                proc._oscompat_had_job = True          # type: ignore[attr-defined]  # stop_group は中で Job を閉じる
+            elif proc.poll() is not None:
+                if getattr(proc, "_oscompat_had_job", False):
+                    return STOPPED, ""
+                return UNVERIFIED, f"起こした子の組が止まったか確認できない（PID {proc.pid}・Job を作れていない）"
+        if stop_group(proc, grace=grace):
+            return STOPPED, ""
+        return FAILED, f"起こした子の組を止められなかった（PID {proc.pid}）"
+    except Exception as e:          # noqa: BLE001 - 失敗は呼び側が伝える
+        # OS の英語の文と番号は出さない（oserrors）。ほかの例外は、入口（cli）と同じく型と文
+        why = oserrors.reason(e) if isinstance(e, OSError) else f"{type(e).__name__}: {e}"
+        return FAILED, f"起こした子の組を止められなかった（PID {proc.pid}）: {why}"
+    finally:
+        end_group(proc)
+
+
+@contextlib.contextmanager
+def hold_signals() -> Iterator[None]:
+    """停止中は合図を保留する。停止の途中で例外になると、残りの後始末が飛ぶ（docs/adr/0068）。
+
+    この中で届いた SIGINT・SIGTERM・SIGHUP は記録だけして、抜けるときに扱いを戻してから 1 つ送り直す（SIGTERM・SIGHUP を
+    SIGINT より先に）。無視している合図と、Python の外で差された処理（`getsignal` が None）には触らない。メインスレッドで
+    なければ何もしない（合図の例外はメインスレッドにしか出ない）。
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    order = [s for s in (getattr(signal, n, None) for n in ("SIGTERM", "SIGHUP", "SIGINT")) if s is not None]
+    got: list[int] = []
+    old: dict[int, Any] = {}
+
+    def note(signum: int, frame: Any) -> None:
+        got.append(signum)
+
+    try:
+        for sig in reversed(order):          # Ctrl+C から先に保留する
+            handler = signal.getsignal(sig)
+            if handler is not None and handler != signal.SIG_IGN:
+                old[sig] = handler
+                signal.signal(sig, note)
+        yield
+    finally:
+        rest, error = list(old.items()), None
+        while rest:
+            try:
+                signal.signal(*rest[0])
+                rest.pop(0)
+            except BaseException as e:          # signal.signal は、差し替える前に、届いていた合図の処理を走らせる
+                error = error or e              # 全部戻して、保留した合図を送り直してから出す
+        try:
+            for sig in order:
+                if sig in got:
+                    signal.raise_signal(sig)     # Windows の os.kill(自分) は強制終了になる
+                    break
+        except KeyboardInterrupt:
+            if isinstance(error, SystemExit):     # 終了の指示を、Ctrl+C で上書きしない
+                raise error
+            raise
+        if error:
+            raise error
+
+
+def run_group(cmd: list[str], *, timeout: float | None = None, grace: float = 5.0, **kwargs: Any) -> subprocess.CompletedProcess:
+    """`subprocess.run` と同じ。ただし子を自分の組で起こし、時間切れ・例外（中断・停止）では SIGKILL の前に組へ
+    SIGTERM を送って `grace` 秒待つ（子の node が、起こした Chrome を閉じる暇を作る・docs/adr/0068）。
+
+    組を分けた子には端末の合図が届かない。呼ぶ側が SIGTERM・SIGHUP で黙って落ちないようにする（`exit_on_stop`）。
+    戻る前に組を空にする（子が外から止められて、孫だけが残ったときも。空の組には合図を送らない）。
+    空にできなければ `StopFailed`。時間切れや中断の例外が出ているときは、その例外を残して stderr に書くだけにする。
+    止まったか確認できない（`stop_own`）ときは、正常に終わっていれば成功、例外が出ていれば stderr に書く。
+    stdin は省けば閉じる（Windows では、どれか 1 つを指定しないと出力の口が子に渡らない）。
+    """
+    if kwargs.pop("capture_output", False):
+        kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    kwargs.setdefault("stdin", subprocess.DEVNULL)
+    try:
+        proc = popen_group(cmd, **kwargs)          # with にしない。生きている子が残ると、抜ける所の wait() で固まる
+    except OSError as e:
+        e.launch = True                            # 起こせなかった失敗だけ。文は入口の describe が作る
+        raise
+    done = False
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        done = True
+    finally:
+        with hold_signals():
+            state, why = stop_own(proc, grace=grace)
+            # 正常に終わった子の「確認できない」は成功（Job を作れない Windows で、毎回失敗にしない）
+            ok = state == STOPPED or (state == UNVERIFIED and done)
+            if ok:
+                with proc:          # 口を閉じて回収する。止まっていないかもしれないときは、読み取り中の口で固まりうる
+                    pass
+            else:
+                print(f"NG: {why}", file=sys.stderr, flush=True)
+    if state == FAILED:
+        raise StopFailed(why)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def exit_on_stop(*, always: tuple[str, ...] = ()) -> Callable[[], None]:
+    """SIGTERM・SIGHUP（端末を閉じた）を SystemExit にして、finally（起こした子の組を止める）を通す。戻り値で元に戻す。
+
+    差すのは、扱いが既定のとき（と `always` に挙げた合図）だけ。nohup の無視や、呼ぶ側の処理は変えない。
+    2 度目の合図は、後片付けに割り込ませない。メインスレッドでなければ何もしない。
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return lambda: None
+    fired: list[int] = []
+
+    def stop(signum: int, frame: Any) -> None:
+        if not fired:
+            fired.append(signum)
+            sys.exit(128 + signum)
+
+    old = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)          # Windows に SIGHUP は無い
+        if sig is None:
+            continue
+        handler = signal.getsignal(sig)          # None は Python の外で差された処理。戻せないので上書きしない
+        if handler is not None and (name in always or handler == signal.SIG_DFL):
+            old[sig] = signal.signal(sig, stop)
+
+    def restore() -> None:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+    return restore
 
 
 def link_entry(src: Path, dst: Path) -> None:

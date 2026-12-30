@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import ROOT, check, snapshot_all, tmp
+sys.path.insert(0, str(ROOT / "tests" / "live"))
+from watch import descendants, process_table  # noqa: E402
 from slidecore import open_slide_check as C
 from slidecore import open_slide_workspace as W
 from slidecore import oscompat as OS
@@ -204,27 +206,6 @@ def t_partial_failure():
         home = tmp()
         only_line(run("bad", "--url", s.url, home=home), "全部だめ")
         check(not list((home / "open-slide-check").iterdir()), "空のフォルダが残った")
-
-
-def process_table() -> list[tuple[int, int]]:
-    """(PID, 親の PID) の並び（mac・Linux）。"""
-    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, encoding="utf-8", timeout=30).stdout
-    return [tuple(map(int, line.split())) for line in table.splitlines() if line.strip()]
-
-
-def descendants(root: int) -> set[int]:
-    """root の子と孫の PID（mac・Linux）。"""
-    if os.name == "nt":
-        return set()
-    pairs = process_table()
-    found, todo = set(), [root]
-    while todo:
-        parent = todo.pop()
-        for pid, ppid in pairs:
-            if ppid == parent and pid not in found:
-                found.add(pid)
-                todo.append(pid)
-    return found
 
 
 def t_timeouts():

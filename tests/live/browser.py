@@ -9,16 +9,21 @@ Chrome が無い環境では `available()` が偽を返し、呼び側が skip �
 
 from __future__ import annotations
 
+import atexit
 import base64
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -206,8 +211,45 @@ def _describe(details: dict[str, Any]) -> str:
     return f"{text}".strip() + (f"  [{where}:{line}]" if where else "")
 
 
+_open: list["Browser"] = []      # 起こして、まだ閉じ終わっていないもの
+
+
+def _close_all() -> None:
+    for b in list(_open):
+        with contextlib.suppress(BaseException):      # 1 つが失敗しても、残りを閉じる
+            b.close()
+
+
+# 端末を閉じた（SIGHUP）・止めろ（SIGTERM）。Windows に SIGHUP は無い
+_STOPS = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n))
+
+
+def _on_stop(signum, frame) -> None:
+    """閉じてから、既定の扱いに戻して同じ合図を自分に送り直す。SystemExit は投げない（unittest が試験の失敗にして
+    先へ進む）。閉じている間の 2 度目の合図は無視する。"""
+    mine = [s for s in _STOPS if signal.getsignal(s) is _on_stop]
+    for s in mine:
+        signal.signal(s, signal.SIG_IGN)
+    _close_all()
+    for s in mine:
+        signal.signal(s, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+def _register(browser: "Browser") -> None:
+    """呼ぶ側が `close()` を忘れても、終わるとき（例外・SIGTERM・SIGHUP）に閉じる。SIGKILL と os._exit では走らない。"""
+    _open.append(browser)
+    if threading.current_thread() is threading.main_thread() and not oscompat.WINDOWS:
+        for s in _STOPS:
+            if signal.getsignal(s) == signal.SIG_DFL:      # nohup の無視や、呼ぶ側の処理は変えない
+                signal.signal(s, _on_stop)
+
+
+atexit.register(_close_all)
+
+
 class Browser:
-    """ヘッドレス Chrome を 1 つ起こす。使い終わったら必ず `close()`。"""
+    """ヘッドレス Chrome を 1 つ起こす。使い終わったら `close()`（忘れても、プロセスの終わりに閉じる）。"""
 
     def __init__(self, *, width: int = 1280, height: int = 1600) -> None:
         exe = chrome_path()
@@ -218,25 +260,30 @@ class Browser:
         # プロフィールのフォルダを握ったまま残り、後片付けで消せない
         self.viewport = {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False}
         self.pages: list[Page] = []
+        self.proc: subprocess.Popen | None = None
+        self._stop_failed = False
+        _register(self)
         log_path = self.profile / "chrome.log"
-        with log_path.open("wb") as stderr:
-            self.proc = oscompat.popen_group(
-                [exe, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
-                 "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
-                 "--disable-extensions", "--disable-background-timer-throttling",
-                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-                 "--force-prefers-no-reduced-motion",           # Windows のサーバは「動きを減らす」設定。動きを見る試験が落ちる
-                 f"--window-size={width},{height}", "about:blank"],
-                stdout=subprocess.DEVNULL, stderr=stderr)
+        # __init__ が失敗すると呼び側は close を登録できないので、ここで回収する（遅れて起きる Chrome も含む）
         try:
-            self.port = self._wait_for_port()
-        except Exception as exc:
-            # __init__ が失敗すると呼び側は close を登録できない。遅れて起きる Chrome もここで回収する。
+            with log_path.open("wb") as stderr:
+                self.proc = oscompat.popen_group(
+                    [exe, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
+                     "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
+                     "--disable-extensions", "--disable-background-timer-throttling",
+                     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                     "--force-prefers-no-reduced-motion",           # Windows のサーバは「動きを減らす」設定。動きを見る試験が落ちる
+                     f"--window-size={width},{height}", "about:blank"],
+                    stdout=subprocess.DEVNULL, stderr=stderr)
             try:
+                self.port = self._wait_for_port()
+            except Exception as exc:
                 tail = log_path.read_text(encoding="utf-8", errors="replace")[-3000:]
-            finally:
+                raise RuntimeError(f"{exc}\nChrome stderr:\n{tail}") from exc
+        except BaseException:
+            with contextlib.suppress(Exception):      # 止められなかったことは stderr に出る。起動の失敗を隠さない
                 self.close()
-            raise RuntimeError(f"{exc}\nChrome stderr:\n{tail}") from exc
+            raise
 
     def _wait_for_port(self, seconds: float = 60.0) -> int:
         f = self.profile / "DevToolsActivePort"
@@ -268,11 +315,34 @@ class Browser:
         return page
 
     def close(self) -> None:
-        for p in self.pages:
-            try:
-                p.close()
-            except OSError:
-                pass
-        oscompat.kill_group(self.proc, grace=10)
-        oscompat.end_group(self.proc)
-        shutil.rmtree(self.profile, ignore_errors=True)
+        """Chrome を止めてプロファイルを消す。止まったと確かめられなければ、どちらも残して `StopFailed`。"""
+        why = ""
+        try:
+            for p in self.pages:
+                with contextlib.suppress(Exception):      # 画面が固まっていても、下の停止まで進む
+                    p.close()
+        finally:
+            with oscompat.hold_signals():      # 停止の途中の Ctrl+C は、片付け終わってから受ける
+                if self.proc is not None:
+                    why = self._stop()
+                    self._stop_failed = bool(why)
+                    if why:
+                        print(f"NG: {why}", file=sys.stderr, flush=True)
+                    else:
+                        self.proc = None      # 2 度目の close が、終わった PID を止めに行かない
+                if self.proc is None:
+                    shutil.rmtree(self.profile, ignore_errors=True)
+                    if self in _open:
+                        _open.remove(self)    # 止められなかったら残し、終わるときにもう一度閉じる
+        if why:
+            raise oscompat.StopFailed(why)
+
+    def _stop(self) -> str:
+        proc = self.proc
+        if self._stop_failed and not oscompat.WINDOWS and proc.poll() is not None:
+            # 前の失敗の後で親は回収した。組の番号は使い回されうるので、合図は送らず、空かどうかだけ見る
+            if oscompat.group_alive(proc.pid):
+                return f"起こした子の組が残っている（PID {proc.pid}）"
+            oscompat.end_group(proc)
+            return ""
+        return oscompat.stop_own(proc, grace=10)[1]      # 孫まで終わってから、プロファイルを消す。確認できないのも失敗

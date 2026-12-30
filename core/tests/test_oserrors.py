@@ -1,13 +1,16 @@
 """OS の失敗を日本語の 1 行にする（`slidecore/oserrors.py`）。例外と期待する文の表と、呼び出し箇所への注入。"""
+import argparse
 import contextlib
 import errno
 import io
 import os
+import re
 import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import types
 import urllib.error
 from pathlib import Path
 
@@ -341,3 +344,53 @@ def t_entries_say_ffmpeg_could_not_start():
         done = _start(d, script, ["video", d / "deck.html", "--out", d / "out.mp4"], PATH=str(d / "bin"), **env)
         _refused(done, "権限がない: ffmpeg）。PATH と実行の権限", d)
         check(not (d / "out.mp4").exists(), "出力が残った")
+
+
+def t_video_marks_only_launch_failures():
+    """動画: 起動失敗の印は、node を起こす所の失敗にだけ付ける（起こした後の失敗には付けない）"""
+    sys.path.insert(0, str(ROOT / "skills" / "motion-slide" / "scripts"))
+    import video as V
+    from slidecore import oscompat as OS
+
+    def refuse(*a, **k):
+        raise PermissionError(errno.EACCES, "Permission denied", "node")
+
+    def after_launch(cmd, **kw):
+        proc = real[1]([sys.executable, "-c", "pass"], **kw)
+        proc.communicate = refuse
+        return proc
+
+    real = V.B.node, OS.popen_group
+    a = argparse.Namespace(fps=30, crf=18, seconds=None, no_sound=False, times=False)
+    start = re.fullmatch(r"(\d+)(?:\.(\d+))?", "1.0")
+    try:
+        V.B.node = lambda cfg: (sys.executable, None)
+        for popen, launched in ((refuse, True), (after_launch, False)):
+            OS.popen_group = popen
+            try:
+                V._record(a, start, tmp() / "deck.html", tmp() / "out.mp4")
+            except PermissionError as e:
+                check(getattr(e, "launch", False) is launched, f"起動失敗の印が違う: {launched}")
+            else:
+                check(False, "失敗していない")
+    finally:
+        V.B.node, OS.popen_group = real
+
+
+def t_stop_failure_reason():
+    """子を止められない理由に、OS の英語の文と番号を出さない。ほかの例外は型と文"""
+    from slidecore import oscompat as OS
+    real = OS.stop_group
+    try:
+        for error, want in ((PermissionError(errno.EPERM, "Operation not permitted"), "権限がない"),
+                            (ProcessLookupError(errno.ESRCH, "No such process"), "操作に失敗した"),
+                            (RuntimeError("boom"), "RuntimeError: boom")):
+            def fail(proc, *, grace=5.0, error=error):
+                raise error
+            OS.stop_group = fail
+            state, why = OS.stop_own(types.SimpleNamespace(pid=4242, poll=lambda: None))
+            check(state == OS.FAILED and why.endswith(f"（PID 4242）: {want}"), why)
+            clean(why)
+            check("not permitted" not in why and "[" not in why, why)
+    finally:
+        OS.stop_group = real
