@@ -28,6 +28,8 @@ git remote get-url --push upstream      # DISABLED と出ることを確かめ�
 gh repo set-default mrkm86/quick-slide  # PR・Issue の既定の宛先をこのリポにする
 ```
 
+`gh` の呼び方は各自の運用に従う。
+
 `.git/config` は worktree どうしで共有される。remote を足したくないときは、下の一時 clone だけを使う。
 
 ### 2. 同じ切り出しをする
@@ -62,6 +64,9 @@ git show -s --format=%B HEAD^2          # git-subtree-split が $split である
 ```bash
 git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ```
+
+第三者由来の部品（`open-slide/src` の shadcn/ui・svgl。`THIRD-PARTY-NOTICES.md`）が増えていないかも見て、
+増えていれば表示を足す。
 
 ### 4. ぶつかったとき
 

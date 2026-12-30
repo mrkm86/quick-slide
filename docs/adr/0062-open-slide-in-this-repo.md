@@ -35,7 +35,19 @@ open-slide（MIT）の画面を、Quick Slide の画面として配る。名前�
   tarball を空の作業場所に入れて `open-slide dev` が 200 を返すまでを通す
 - 版を固定していない依存（型の定義など）が更新されると、作り直しが一致しなくなることがある。
   そのときは E2E の照合が落ちる
-- `dist` に入っているコードは上流の `src/` だけ（`#region` の印はすべて `src/`）。第三者のコードは束ねていない
+
+## 第三者のコード
+
+**`dist` に npm の依存は混ざっていない。** `#region` の印はすべて上流の `src/` を指す。
+
+**`src` には第三者由来の部品がある。** 表示は `THIRD-PARTY-NOTICES.md` に置き、`open-slide/` の中には足さない
+（`open-slide/src/app` は `dist` と違い、そのまま配布ファイルに入る）。
+
+- shadcn/ui（MIT）: `components.json`（`style` は `new-york`、`registries` の指定は無し）と、`components/ui/` の
+  部品を原典（コミット `00d00f6a`）の同じ名前の部品と比べた。`data-slot` の構成とクラスの並びが共通で、
+  行の一致は部品により 1〜7 割（Radix を Base UI に替え、見た目を作り直してある）。由来があると判断した
+- svgl（MIT）: `provider-logo.tsx` の 2 つのロゴは、`// Marks from svgl.app` とあり、パスが原典
+  （コミット `69f2cee9`）の `claude-ai-icon.svg`・`openai.svg` と一致する。ロゴは各社の商標でもある
 
 ## 公開の検査
 
