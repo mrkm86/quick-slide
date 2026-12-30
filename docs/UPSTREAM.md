@@ -69,7 +69,7 @@ git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 
 このリポで `open-slide/` の中を直していて、上流も同じ所を変えていると、ふつうのマージの衝突になる。
 ファイルを直して `git add` し、`git commit` する。こちらの直しの意図を残し、上流の新しい形に合わせる
-（直している所とその理由は [`adr/0065-quick-slide-open-slide-brand.md`](adr/0065-quick-slide-open-slide-brand.md)）。
+（直している所とその理由は [`adr/0066-quick-slide-open-slide-brand.md`](adr/0066-quick-slide-open-slide-brand.md)）。
 `dist/` の衝突は直さない。どちらかを選んで進め、次の作り直しで置き換える。やめるときは `git merge --abort`。
 
 ### 5. 切り出した物との差を確かめる（dist を作り直す前に）
@@ -80,7 +80,7 @@ git diff --name-status "$split^{tree}" HEAD:open-slide -- . \
 ```
 
 このリポで足した `LICENSE`・`LICENSE.third-party.md`・`dist/` を除いた差が出る。出てよいのは、
-[`adr/0065-quick-slide-open-slide-brand.md`](adr/0065-quick-slide-open-slide-brand.md) の「直したファイル」だけで、どれも `M`。
+[`adr/0066-quick-slide-open-slide-brand.md`](adr/0066-quick-slide-open-slide-brand.md) の「直したファイル」だけで、どれも `M`。
 ほかの行が出たら、取り込みで混ざった変更なので原因を調べる。上流が新しく足した画面の文に `open-slide` の名前や
 更新の入口があれば、同じ方針で直して ADR に足す。切り出した木の値は、`tests/test_open_slide_dist.py` の
 `UPSTREAM_TREE` にも書いてあるので、合わせて直す。

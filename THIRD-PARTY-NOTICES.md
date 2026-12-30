@@ -14,7 +14,7 @@
 | 著作権表示 | Copyright (c) 2026 Yiwei Ho |
 | ライセンスの全文 | [`open-slide/LICENSE`](open-slide/LICENSE)（上流の根の `LICENSE` のまま） |
 
-`open-slide/src/` の一部は、このリポで直しています（画面の名前・アイコン・更新の確認。[ADR 0065](docs/adr/0065-quick-slide-open-slide-brand.md)）。
+`open-slide/src/` の一部は、このリポで直しています（画面の名前・アイコン・更新の確認。[ADR 0066](docs/adr/0066-quick-slide-open-slide-brand.md)）。
 `open-slide/dist/` は、直した後の `src/` から作った生成物で、同じライセンスに従います。
 `open-slide/src/` には、次の第三者に由来する部品があります（下の 2 節）。
 

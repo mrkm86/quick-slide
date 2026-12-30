@@ -36,7 +36,7 @@ from . import oscompat as OS
 from . import places as PL
 
 # --- 取得先と版（変えるときはここだけ）---------------------------------------------------------
-# `@open-slide/core` は公開の npm から取らず、同梱の `open-slide/` を作業場所で `npm pack` して入れる（docs/adr/0065）。
+# `@open-slide/core` は公開の npm から取らず、同梱の `open-slide/` を作業場所で `npm pack` して入れる（docs/adr/0066）。
 # 版を変えるときは、ここと `open-slide/package.json` をそろえる
 CORE_NAME = "@open-slide/core"
 CORE_VERSION = "2.6.0"

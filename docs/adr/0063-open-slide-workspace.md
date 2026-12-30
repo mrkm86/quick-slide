@@ -11,7 +11,7 @@ Quick Slide を入れた人が open-slide（`@open-slide/core`。MIT）を別に
 
 - **入口**: `slide.py open-slide [--port N] [--no-open]` と `--stop`。導入だけは `quick_slide_setup.py --setup --open-slide`。`screen` は変えない
 - **置き場**: `places.open_slide_root()`（データの置き場の `open-slide/`）の下の 1 か所。`workspace/`・起動の記録・ロック・ログを置く。設定のキーと環境変数は足さない
-- **取得先と版**: 公開の npm の `@open-slide/cli` 2.0.1 と `@open-slide/core` 2.6.0（`core` の取得先は、[0065](0065-quick-slide-open-slide-brand.md) で同梱の `open-slide/` から作る配布ファイルに替えた）。定数は `core/slidecore/open_slide_workspace.py` の先頭 1 か所。Node は `^20.19.0 || >=22.12.0`
+- **取得先と版**: 公開の npm の `@open-slide/cli` 2.0.1 と `@open-slide/core` 2.6.0（`core` の取得先は、[0066](0066-quick-slide-open-slide-brand.md) で同梱の `open-slide/` から作る配布ファイルに替えた）。定数は `core/slidecore/open_slide_workspace.py` の先頭 1 か所。Node は `^20.19.0 || >=22.12.0`
 - **作り方**: 同じ置き場の一時のフォルダで `init` と `npm install` を済ませ、確かめてから名前を変えて確定する。版の一致を確かめるのは作るときだけ（後から上げた版も開ける）。壊れた・途中の作業場所はデッキがありうるので、消さず直さず、足りない物を言って止まる
 - **画面の言葉と見本**: 新しく作るときだけ、設定に `locale: ja`（`@open-slide/core/locale`）を入れ、確定前の一時の場所から init の見本のデッキ（`slides/getting-started`）を消す。`slides/` は残す。すでにある作業場所は変えない
 - **画面の選び方**: 聞き返さずに、利用者が言った画面 → 話している資料の形（open-slide のデッキは open-slide、`deck.json` のフォルダは `screen`）→ 両方あれば最後に作った・直した方 → 資料が無ければ open-slide。open-slide の画面に今までの形の資料は出ない

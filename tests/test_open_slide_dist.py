@@ -38,7 +38,7 @@ LICENSE_SHA256 = "c9d162644eab18fee59327c901e0b94dcc34f5bdc68c513b92c6d938aa9605
 NOTICE_SECTIONS = {"shadcn/ui": "Copyright (c) 2023 shadcn", "svgl": "Copyright (c) 2022 Pablo Hdez"}
 # 上流から切り出した木（2.6.0）。取り込みを更新したら、docs/UPSTREAM.md の値とそろえて直す
 UPSTREAM_TREE = "89a5e1aef2304059f08a1c9e02296b5e4b0fc73d"
-# このリポで足したファイルと、直したファイル（docs/adr/0065）。dist は src から作り直す物なので別に見る
+# このリポで足したファイルと、直したファイル（docs/adr/0066）。dist は src から作り直す物なので別に見る
 ADDED = {"LICENSE", "LICENSE.third-party.md"}
 CHANGED = {f"src/{name}" for name in (
     "app/index.html", "app/lib/use-document-title.ts", "app/favicon.svg", "app/favicon.ico", "app/assets/open-slide.svg",

@@ -1,4 +1,4 @@
-"""open-slide の画面が Quick Slide の名前・ロゴ・アイコンで開き、上流へ更新を確かめに行かない（docs/adr/0065）。
+"""open-slide の画面が Quick Slide の名前・ロゴ・アイコンで開き、上流へ更新を確かめに行かない（docs/adr/0066）。
 
 `QUICK_SLIDE_OPEN_SLIDE_E2E=1` のときだけ走る（ネットワーク・Node・Chrome が要る）。使い捨ての HOME・置き場・
 npm のキャッシュに、標準の入口（`quick_slide_setup.py --setup --open-slide` → `slide.py open-slide`）で入れる。
