@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
@@ -31,11 +32,21 @@ def noise(who):
 def stopped(*a):
     noise("TargetCloseError")
     sys.exit(1)
+def leak():
+    # 別のセッションの孫に stderr を握らせる（組ごとの後始末では止まらない）。PID は試験が止めるために控える
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    open(os.environ["FAKE_LEAK"], "w").write(str(p.pid))
 """
 NODE = COMMON + """
 if not sys.argv[1].endswith("record.mjs"):
     os.execv(os.environ["REAL_NODE"], [os.environ["REAL_NODE"], *sys.argv[1:]])
 job = json.load(open(sys.argv[2], encoding="utf-8"))
+if mode == "node-leak":
+    leak()
+    say("TimeoutError: 録画の本当の失敗")
+    sys.stderr.write("改行の無い最後の行")
+    sys.exit(1)
 if mode == "node-fail":
     say("TimeoutError: 録画の本当の失敗")
     sys.exit(1)
@@ -45,13 +56,17 @@ if mode.startswith("mix"):                       # 撮り終えて、音を重�
     json.dump({"start": 0, "seconds": 1, "sounds": 1, "frames": 1}, open(sys.argv[3], "w"))
     sys.exit(0)
 signal.signal(signal.SIGTERM, stopped)
+if mode == "hang-leak":
+    leak()
 say("@qs-progress   30 / 60 秒")
 noise("node")
 child = subprocess.Popen(["ffmpeg"])
 time.sleep(90)
 """
 FFMPEG = COMMON + """
-if mode == "mix-fail":
+if mode == "mix-leak":
+    leak()
+if mode in ("mix-fail", "mix-leak"):
     say("ffmpeg の本当の失敗")
     sys.exit(1)
 signal.signal(signal.SIGTERM, stopped)
@@ -86,7 +101,7 @@ class Box:
             path.chmod(0o755)
         self.mark = self.root / "mark"
         self.env = {**os.environ, "PATH": f"{node.parent}{os.pathsep}{os.environ['PATH']}", "HTML_SLIDE_NODE": str(node),
-                    "FAKE_MODE": mode, "FAKE_MARK": str(self.mark), "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+                    "FAKE_MODE": mode, "FAKE_MARK": str(self.mark), "FAKE_LEAK": str(self.root / "leak.pid"), "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
         if real_tools:                                     # build は、組み立てを本物の node と Chrome で通す
             from slidecore import browser as B
             if B.chrome(B.core_cfg())[0] is None:
@@ -185,6 +200,47 @@ def t_video_real_errors_survive():
         box = Box(mode)
         rc, said = box.run(box.video())
         check(rc == 1 and why in said and ng in said and SAID not in said, f"rc={rc}\n{said[-3000:]}")
+
+
+# 読み取りの締め切りだけを短くして、本物の入口を起こす
+SHORT_WAIT = """import runpy, sys
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import video
+video.READ_WAIT = 1
+sys.argv = sys.argv[3:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+CUT = "子の出力を最後まで読めませんでした。"
+
+
+def held_open(box: Box, how: str = "", ready: str = "") -> tuple[int, str]:
+    """stderr を握り続ける孫がいる回を流し、(終了コード, stderr)。孫が残ったままプロセスが終わったことも確かめる。"""
+    code, pid_file = box.root / "short_wait.py", box.root / "leak.pid"
+    code.write_text(SHORT_WAIT, encoding="utf-8")
+    try:
+        rc, said = box.run([code, ROOT / "core", ROOT / "skills" / "motion-slide" / "scripts", *box.video()], how, ready)
+        os.kill(int(pid_file.read_text()), 0)          # まだ居る = 締め切りを通って終わった
+        return rc, said
+    finally:
+        if pid_file.is_file():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)      # この試験が起こした孫
+
+
+def t_video_reason_survives_a_held_pipe():
+    """動画: 子が終わっても stderr を握る孫がいると、届いた分（改行の無い行も）と、読み切れなかったことを出す"""
+    for mode, whys, ng in (("node-leak", ("TimeoutError: 録画の本当の失敗", "改行の無い最後の行"), "NG: 動画にできなかった"),
+                           ("mix-leak", ("ffmpeg の本当の失敗",), "NG: 音を重ねられなかった")):
+        rc, said = held_open(Box(mode))
+        check(rc == 1 and all(w in said for w in whys) and said.count(CUT) == 1 and ng in said and SAID not in said, f"{mode}: rc={rc}\n{said[-3000:]}")
+
+
+def t_video_interrupt_with_a_held_pipe():
+    """動画: 止めた回に stderr を握る孫がいても、中断の 1 行だけで終わる"""
+    for how, want in HOWS:
+        rc, said = held_open(Box("hang-leak"), how, "30 / 60 秒")
+        quiet(rc, want, said)
+        check(CUT not in said, said[-3000:])
 
 
 def t_stopped_mark_only():

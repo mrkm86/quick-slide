@@ -37,6 +37,7 @@ from slidecore import render as R
 
 HERE = Path(__file__).resolve().parent
 PROGRESS = b"@qs-progress "      # record.mjs が進みの行の頭に付ける
+READ_WAIT = 10                    # 子が終わったあと、stderr の残りを待つ秒数
 
 
 @contextlib.contextmanager
@@ -71,17 +72,38 @@ def _noting_stops():
 
 @contextlib.contextmanager
 def _held_stderr(stopped):
-    """子の stderr の口を渡す。進みの行はすぐ出し、ほかは溜めて、抜けるときに返す。止められた回（stopped）は捨てる。"""
+    """子の stderr の口を渡す。進みの行はすぐ出し、ほかは溜めて、抜けるときに返す。止められた回（stopped）は捨てる。
+
+    別の組に移った孫が口を握ったままだと、読み終わりが来ない。READ_WAIT 秒で締め切り、そこまでに届いた分を出す。
+    締め切った後も読み手（daemon）は読んで捨てる。読み取りの口は読み手だけが閉じる（待っている口を別の所から閉じない）。
+    """
     r, w = os.pipe()
     held = tempfile.TemporaryFile()
+    lock = threading.Lock()              # 下の 3 つと held、読み手からの stderr への書き込みを守る
+    part = bytearray()                   # まだ改行の来ていない分
+    closed = ended = False
+
+    def take(line: bytes) -> None:
+        if line.startswith(PROGRESS):
+            _pass_on(line[len(PROGRESS):])
+        else:
+            held.write(line)
 
     def pump() -> None:
-        with os.fdopen(r, "rb") as pipe:
-            for line in pipe:
-                if line.startswith(PROGRESS):
-                    _pass_on(line[len(PROGRESS):])
-                else:
-                    held.write(line)
+        nonlocal ended
+        with os.fdopen(r, "rb", buffering=0) as pipe:
+            while chunk := pipe.read(65536):
+                with lock:
+                    if closed:
+                        continue
+                    *lines, rest = (part + chunk).split(b"\n")
+                    part[:] = rest
+                    for line in lines:
+                        take(line + b"\n")
+        with lock:
+            ended = True
+            if not closed and part:
+                take(bytes(part))
 
     reader = threading.Thread(target=pump, daemon=True)      # 口が詰まらないように、子が動いている間も読む
     reader.start()
@@ -89,12 +111,17 @@ def _held_stderr(stopped):
         yield w
     finally:
         os.close(w)
-        reader.join(timeout=10)                              # 止められなかった子が口を握っていても、待ち続けない
-        if not reader.is_alive():
-            if not stopped:
-                held.seek(0)
-                _pass_on(held.read())
-            held.close()
+        reader.join(timeout=READ_WAIT)
+        with lock:
+            closed = True                # これより後、読み手は held にも stderr にも触らない
+            cut = not ended
+        if not stopped:
+            held.seek(0)
+            _pass_on(held.read())
+            if cut:
+                _pass_on(bytes(part) + (b"\n" if part else b""))
+                _pass_on("子の出力を最後まで読めませんでした。\n".encode("utf-8"))
+        held.close()
 
 
 def _pass_on(data: bytes) -> None:
