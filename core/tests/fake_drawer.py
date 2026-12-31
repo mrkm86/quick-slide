@@ -20,7 +20,7 @@ def main() -> int:
     log = pathlib.Path(os.environ["PLAN_LOG"])
     log.mkdir(parents=True, exist_ok=True)
     n = len(list(log.iterdir()))
-    (log / str(n)).write_text("")
+    (log / str(n)).write_text("", encoding="utf-8")
     plan = os.environ["PLAN"].split(",")
     act = plan[min(n, len(plan) - 1)]
     asked = sys.stdin.buffer.read()
