@@ -1,6 +1,6 @@
 import { type Page, type SlideMeta, Step, Steps } from '@open-slide/core';
 
-export const meta: SlideMeta = { title: '東西の店の伝票' };
+export const meta: SlideMeta = { title: '東西の店の伝票', kind: 'html' };
 
 export const notes = [
   '今日は、東と西の店の伝票の件数を足します。',
