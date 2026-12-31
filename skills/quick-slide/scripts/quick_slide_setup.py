@@ -7,7 +7,8 @@
     python3 quick_slide_setup.py --setup --open-slide   # open-slide の作業場所だけを作る（聞かない。始める前に 1 行言う）
 
 見るもの: Python と 4 つのパッケージ（python-pptx・lxml・Pillow・PyYAML）・Node・puppeteer-core・Chrome（headless shell）・
-`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・道具の置き場。
+`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・道具の置き場。Quick Slide の置き場の puppeteer-core は、
+Node で読み込めるかまで確かめる（欠けていれば入れ直す）。
 
 入れるもの（`--setup`。どれも Quick Slide の置き場か利用者の場所。全体に入れるもの・ログインはしない。コマンドを言う）:
 
@@ -221,7 +222,30 @@ def browser_report(home: Path) -> dict[str, Any] | None:
         return None
 
 
-def check_browser(rep: Report, home: Path) -> dict[str, Any] | None:
+LOAD_TIMEOUT = 60.0
+UNLOADABLE = 41                 # 下の子が「読み込めない」と言う終了コード（ほかの失敗と分ける）
+# 描く側（core/web の .mjs）と同じ形で読み込む
+LOAD_JS = ("try { require(require('path').join(process.env.HTML_SLIDE_NODE_MODULES, 'puppeteer-core')) } "
+           f"catch (e) {{ process.exit({UNLOADABLE}) }}")
+
+
+def unloadable(node: str, node_modules: str) -> bool:
+    """puppeteer-core を Node で読み込めないと分かったときだけ True（時間切れ・起こせないときは False）。"""
+    open_slide_module()                 # 芯を import の道に足す
+    from slidecore import oscompat
+    restore = oscompat.exit_on_stop()   # 止められても、起こした子を残さない
+    try:
+        r = oscompat.run_group([node, "-e", LOAD_JS], timeout=LOAD_TIMEOUT, capture_output=True,
+                               env=dict(os.environ, HTML_SLIDE_NODE_MODULES=node_modules))
+    except (OSError, subprocess.TimeoutExpired, oscompat.StopFailed):
+        return False
+    finally:
+        restore()
+    return r.returncode == UNLOADABLE
+
+
+def check_browser(rep: Report, home: Path, node: str | None = None) -> dict[str, Any] | None:
+    """node は、版まで確かめた Node（無ければ None。そのときは読み込みを確かめない）。"""
     found = browser_report(home)
     if found is None:
         rep.add("puppeteer-core", "puppeteer-core", "ng", "探せませんでした（core/slidecore/browser.py が動きません）",
@@ -230,8 +254,12 @@ def check_browser(rep: Report, home: Path) -> dict[str, Any] | None:
         return None
     where = {"env": "環境変数", "config": "エンジンの設定", "quick-slide": "Quick Slide の置き場", "legacy": "前からの置き場"}
     nm = found["node_modules"]
+    lacking = "入っていません"
+    if nm["ok"] and nm["source"] == "quick-slide" and node and unloadable(node, nm["path"]):
+        nm["ok"] = False                # 入れる手順（plan_steps）もこれを見る
+        lacking = "中身が欠けていて読み込めません"
     rep.add("puppeteer-core", "puppeteer-core", "ok" if nm["ok"] else "ng",
-            f"{nm['path']}（{where.get(nm['source'], nm['source'])}）" if nm["ok"] else f"入っていません（入れる先: {nm['path']}）",
+            f"{nm['path']}（{where.get(nm['source'], nm['source'])}）" if nm["ok"] else f"{lacking}（入れる先: {nm['path']}）",
             fix=None if nm["ok"] else f"{SETUP_CMD}", needed_for=("pages",), source=nm["source"])
     ch = found["chrome"]
     rep.add("chrome", "Chrome（headless shell）", "ok" if ch["ok"] else "ng",
@@ -432,7 +460,7 @@ def doctor(home: Path) -> tuple[Report, dict[str, Any]]:
     facts: dict[str, Any] = {}
     facts["missing_packages"] = check_python(rep)
     facts.update(check_node(rep))
-    facts["browser"] = check_browser(rep, home)
+    facts["browser"] = check_browser(rep, home, facts["node"] if rep.get("node")["level"] == "ok" else None)
     check_codex(rep)
     facts["home"] = check_home(rep, home)
     if os.name == "nt":
