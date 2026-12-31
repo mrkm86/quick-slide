@@ -248,9 +248,14 @@ class SetupTests(SetupBase):
         rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(log))
         calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         engine = self.qs / "engines" / "html-slide"
-        self.assertEqual(calls[0][:4], ["npm", "install", "--prefix", str(engine / "node")])
+        self.assertEqual(calls[0][:3], ["npm", "install", "--prefix"])
         self.assertEqual(calls[1][:3], ["browsers", "install", "chrome-headless-shell@stable"])
-        self.assertEqual(calls[1][-1], str(engine / "chrome"))
+        # 入れる先は置き場の隣の一時フォルダ。入れたあとで置き場へ移し、一時フォルダは残さない
+        for said, name in ((calls[0][3], "node"), (calls[1][-1], "chrome")):
+            staged = Path(said)
+            self.assertEqual((staged.name, staged.parent.parent), (name, engine.resolve()), said)
+            self.assertTrue(staged.parent.name.startswith("installing-"), said)
+        self.assertEqual(sorted(p.name for p in engine.iterdir()), ["chrome", "node"])
         self.assertEqual([d["id"] for d in out["installed"]], ["puppeteer-core", "chrome"])
         self.assertTrue(all(d["ok"] for d in out["installed"]), out["installed"])
         c = self.checks(out)
