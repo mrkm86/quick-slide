@@ -108,3 +108,67 @@ def t_steps_css_example_in_sync():
     block = source.split(begin)[1].split(end)[0]
     got = tool()["generate"](json.loads((EXAMPLE / "states.json").read_text(encoding="utf-8")))
     check(block == got, f"states.json から作り直して貼る:\n{got}")
+
+
+def read_failure(out, name, message):
+    """終了コード 2・標準出力は空・標準エラーは日本語の 1 行（全文一致）で、英語の例外の断片が無い"""
+    err = out.stderr.decode("utf-8", "replace")
+    check(out.returncode == 2 and not out.stdout, f"{out.returncode} {out.stdout!r} {err}")
+    check(err == f"NG: {name}: {message}\n", repr(err))
+    for part in ("Expecting", "Errno", "codec", "decode", "Traceback", "Error"):
+        check(part not in err.replace(str(name), ""), repr(err))
+
+
+def run_file(path):
+    return subprocess.run([sys.executable, "-B", str(SCRIPT), str(path)], capture_output=True, timeout=60)
+
+
+SYNTAX = "JSON として読めません（2 行目の 1 文字目。途中で切れていないか確かめてください）"
+
+
+def t_steps_css_read_failures_are_japanese():
+    """読み込みの失敗は、種類ごとに日本語の 1 行"""
+    folder = tmp()
+    broken, binary, missing = folder / "bad.json", folder / "bin.json", folder / "nothere.json"
+    broken.write_bytes(b'{"a":\n')
+    binary.write_bytes(b"\xff\xfe{}")
+    read_failure(run_file(broken), broken, SYNTAX)
+    read_failure(run_file(missing), missing, "ファイルがありません（パスを確かめてください）")
+    read_failure(run('{"a":\n'), "標準入力", SYNTAX)
+    read_failure(run_file(folder), folder, "フォルダです。JSON のファイルを渡してください")
+    read_failure(run_file(binary), binary, "UTF-8 の文字ではありません。UTF-8 で保存し直してください")
+    # 中身の誤りの文は変えず、標準入力の表示名だけ替わる
+    read_failure(run("[]"), "標準入力", "入力: キーは root・markers・elements の 3 つ")
+
+
+# 起こしにくい失敗は、子プロセスの中で読み込みの関数を差し替えて起こす
+INJECT = """
+import builtins, json, runpy, sys
+script, path, target, raised = sys.argv[1:]
+main = runpy.run_path(script, run_name="steps_css")["main"]
+error = eval(raised)
+def fail(*args, **kwargs):
+    raise error
+setattr({"open": builtins, "loads": json}[target], target, fail)
+sys.exit(main([path]))
+"""
+
+
+def injected(path, target, raised):
+    return subprocess.run([sys.executable, "-B", "-c", INJECT, str(SCRIPT), str(path), target, raised],
+                          capture_output=True, timeout=60)
+
+
+def t_steps_css_read_failures_injected():
+    """権限・Windows のフォルダ（PermissionError になる）・残りの ValueError と OSError"""
+    folder = tmp()
+    file = folder / "states.json"
+    file.write_bytes(b"{}")
+    denied = "PermissionError(13, 'Permission denied')"
+    read_failure(injected(folder, "open", denied), folder, "フォルダです。JSON のファイルを渡してください")
+    read_failure(injected(file, "open", denied), file, "読めません（権限）")
+    read_failure(injected(file, "loads", "ValueError('Exceeds the limit for integer string conversion')"),
+                 file, "JSON の値を読めません。入力を確かめてください")
+    out = injected(file, "open", "OSError('first line\\nsecond line')")
+    err = out.stderr.decode("utf-8", "replace")
+    check(out.returncode == 2 and not out.stdout and err == f"NG: {file}: 読めません（first line second line）\n", repr(err))
