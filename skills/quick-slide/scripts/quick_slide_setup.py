@@ -402,6 +402,8 @@ def check_open_slide(rep: Report, home: Path) -> None:
 def setup_open_slide(home: Path) -> int:
     """open-slide の作業場所だけを作る。"""
     mod = open_slide_module()
+    from slidecore import oscompat      # open_slide_module が芯を import の道に足している
+    restore = oscompat.exit_on_stop()   # 止められても、起こした npm の組を止めて終わる（open_slide_workspace.main と同じ）
     try:
         status = mod.workspace_status(home)[0]
         ws = mod.ensure_workspace(home)
@@ -411,6 +413,8 @@ def setup_open_slide(home: Path) -> int:
     except OSError as exc:
         from slidecore.oserrors import describe   # open_slide_module が芯を import の道に足している
         ws, message, rc = None, describe(exc, "導入できませんでした"), 1
+    finally:
+        restore()
     say(message)
     emit({"status": "setup", "ok": rc == EXIT_OK, "open_slide": str(ws) if ws else None, "home": str(home), "message": message})
     return rc

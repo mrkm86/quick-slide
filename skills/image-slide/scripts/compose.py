@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pathlib
 
+import _core  # noqa: F401  芯を import の道に足す
 import layout as L
 from slidecore import oscompat as OS
 from slidecore.oserrors import describe

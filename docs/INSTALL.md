@@ -82,6 +82,83 @@ Codex・Claude は更新スキルから `skills/quick-slide/scripts/quick_slide_
 最新の版と変更点を確認して更新します。以下は手動で操作するときの補足です。
 両方入っている機械では、どちらを更新するか指定できます。Windows でもプラグイン管理のコマンドは同じです。
 
+### 2.0.1 までの画面を自動で起こしていた場合（更新の前にやる）
+
+3.0.0 で前の画面（`slide.py screen`）は無くなりました。ログインや起動のたびに自動で起こすように自分で登録していた人は、
+**更新の前に**、動いている画面を止めて、登録を外してください。外し忘れると、無くなった命令を起こし続けます。
+資料と設定はデータの置き場（既定 `~/.quick-slide/`）にそのまま残ります。
+自動で起こしていなければ、ここは飛ばせます。
+
+自動起動の道具は OS ごとに違います。macOS の手順で確かめたのは、使い捨てのラベルの登録で画面を起こし、
+登録を外して plist を別のフォルダに移すところまでです。**実際の `LaunchAgents` に置いた登録と、ログインし直したあとに
+起きてこないことは、確かめていません。**
+**Linux と Windows の手順は、実際の機械では未確認です。**
+
+#### 1. 動いている画面を確かめて止める
+
+ターミナルで起こしたものは、そのターミナルで `Ctrl+C` を押して止めます。
+自動で起こしたものは、止めるだけだとすぐ起こし直されることがあるので、次の「2」の手順で止めます。
+動いているかは、macOS・Linux では次で分かります（何も出なければ動いていません。`quick_slide` は、`python -m quick_slide.server` で起きる 1.x の画面に当てます）。
+
+```text
+ps -axo pid=,command= | grep -E "[s]lide\.py screen|[q]uick_slide\.server"
+```
+
+Windows（PowerShell）:
+
+```text
+Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'slide\.py.+screen|quick_slide' } | Select-Object ProcessId, CommandLine
+```
+
+#### 2. 自動起動の登録を探して外す
+
+登録の中身に自分で作った起動用のスクリプトを指定した場合は、命令の名前が出てきません。そのときは、スクリプトの中身も確かめてください。
+**どれが前の画面の登録か分からないときは、外さずに中身を確かめてください。**
+
+macOS（launchd）。自分の `LaunchAgents` フォルダから探し、ラベルを確かめます。
+
+```text
+for f in ~/Library/LaunchAgents/*.plist; do plutil -p "$f" | grep -q -e slide.py -e quick_slide && echo "$f"; done
+plutil -extract Label raw "<見つかった plist>"
+launchctl print gui/$(id -u)/<ラベル>
+```
+
+`print` に出る `path` が、見つけた plist と同じことを確かめてから、登録を外します（起こし直す指定があっても、これで止まります）。
+plist を残すと次のログインで戻るので、`LaunchAgents` の外へ移します。
+
+```text
+launchctl bootout gui/$(id -u)/<ラベル>
+mv "<見つかった plist>" "<LaunchAgents の外の、控えを置くフォルダ>/"
+```
+
+Linux（systemd のユーザーサービス。実機では未確認）:
+
+```text
+grep -l -e slide.py -e quick_slide ~/.config/systemd/user/*.service
+systemctl --user disable --now <サービス名>
+mv ~/.config/systemd/user/<サービス名> "<控えを置くフォルダ>/"
+systemctl --user daemon-reload
+```
+
+Windows（タスク スケジューラ。実機では未確認）。PowerShell で次を実行するか、「タスク スケジューラ」の画面で、
+操作（実行するプログラムと引数）を見て探します。
+
+```text
+Get-ScheduledTask | Where-Object { ($_.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -match 'slide\.py|quick_slide' } | Select-Object TaskPath, TaskName
+Stop-ScheduledTask -TaskPath "<TaskPath>" -TaskName "<TaskName>"
+Unregister-ScheduledTask -TaskPath "<TaskPath>" -TaskName "<TaskName>"
+```
+
+#### 3. 外し終わったかを確かめる
+
+「1」の一覧に前の画面が出ないことに加えて、次を確かめます。
+
+- macOS: `launchctl print gui/$(id -u)/<ラベル>` が `Could not find service` になり、plist が `LaunchAgents` に残っていない
+- Linux: `systemctl --user list-unit-files` と `systemctl --user list-units --all` にサービスが出ない（実機では未確認）
+- Windows: `Get-ScheduledTask -TaskName "<TaskName>"` が見つからないと言う（実機では未確認）
+
+一度ログアウトして入り直し、画面が起きてこないことを見ると確実です。そのあとで更新してください。
+
 ### 登録先と現在の版を確認する
 
 Codex:

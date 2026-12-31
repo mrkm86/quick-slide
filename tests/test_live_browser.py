@@ -38,6 +38,13 @@ class FakeProc:
         pass
 
 
+class PlatformFlagTests(unittest.TestCase):
+    def test_mock_keychain_is_only_for_mac(self) -> None:
+        for name, want in (("darwin", ["--use-mock-keychain"]), ("linux", []), ("win32", [])):
+            with patch.object(browser.sys, "platform", name):
+                self.assertEqual(browser.platform_flags(), want, name)
+
+
 class BrowserRetryTests(unittest.TestCase):
     """止められなかった後の再試行が、ほかのプロセスに作用しない（Chrome は起こさない・合図も送らない）。"""
 

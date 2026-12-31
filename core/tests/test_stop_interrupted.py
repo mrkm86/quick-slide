@@ -1173,3 +1173,49 @@ def t_broken_stderr_export():
             for p in (a, b):
                 p.kill()
                 p.wait()
+
+
+# --- quick_slide_setup.py --setup --open-slide の SIGTERM ------------------------------------
+
+SETUP = REPO / "skills" / "quick-slide" / "scripts" / "quick_slide_setup.py"
+
+INIT_DONE = """#!/bin/sh
+# init の段を素早く通し、次の npm の段まで進ませる（ネットワークは使わない）
+mkdir -p workspace && echo '{}' > workspace/package.json
+echo 'const config: OpenSlideConfig = {};' > workspace/open-slide.config.ts
+"""
+
+
+def setup_sigterm(stage: str, mode: str) -> None:
+    """偽の npm・npx を PATH の先頭に置き、導入の `stage` の子が起きている間に、親にだけ SIGTERM を送る。"""
+    need_posix()
+    with box() as r:
+        bin_dir = r.root / "bin"
+        waiting = fake(r.root / "f")
+        hang = f'#!/bin/sh\nexec "{sys.executable}" "{waiting}" "$@"\n'
+        for name, text in (("npx", hang if stage == "init" else INIT_DONE), ("npm", hang)):
+            bin_dir.mkdir(exist_ok=True)
+            (bin_dir / name).write_text(text, encoding="utf-8")
+            (bin_dir / name).chmod(0o755)
+        env = box_env(r, mode, QUICK_SLIDE_CLI_DIRS="")
+        env["PATH"] = os.pathsep.join([str(bin_dir), env.get("PATH", os.environ["PATH"])])
+        r.start([sys.executable, str(SETUP), "--setup", "--open-slide"], env)
+        r.until("偽の npm が起きる", lambda: (r.root / "f" / "ready").exists(), 60)
+        check(any(p["pid"] == pid_of(r, "child") for p in r.alive()), "合図を送る前に、子が居ない")
+        check(list((r.root / "h" / "open-slide").glob("creating-*")), "作りかけのフォルダが無い")
+        r.proc.send_signal(signal.SIGTERM)
+        rc = r.proc.wait(timeout=90)
+        time.sleep(1)
+        row = count(r, "step")
+        check(rc == 128 + signal.SIGTERM, f"終了コード {rc}\n{r.said()[-600:]}")
+        check(not (row["child"] or row["grand"] or row["other"] or row["folders"]), f"{stage} {mode} の後に残った: {row}")
+
+
+def t_setup_open_slide_term_init():
+    """open-slide だけの導入: init（npx）の最中の SIGTERM で、子・孫・作りかけのフォルダが残らない"""
+    setup_sigterm("init", "A")
+
+
+def t_setup_open_slide_term_install():
+    """open-slide だけの導入: npm の最中の SIGTERM で、子が終わって孫が残る形でも、何も残らない"""
+    setup_sigterm("install", "B")
