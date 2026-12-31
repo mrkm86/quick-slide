@@ -11,6 +11,8 @@ Quick Slide のバージョンごとの変更です。バージョンの付け�
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-31
+
 ### 追加
 
 - 前の版で作った open-slide の作業場所を、Quick Slide の名前の画面に切り替える手順と戻し方を文書にした（`docs/SWITCH_OPEN_SLIDE_SCREEN.md`）
