@@ -19,7 +19,7 @@ import isolated
 SAID = "動画の書き出しを中断しました。"
 NOISE = "子の長い出力"
 
-# 2000 行（200KB 超）は、読み手がいなければ口が詰まる量
+# 2000 行（200KB 超）の長い出力
 COMMON = f"""#!{sys.executable}
 import json, os, signal, subprocess, sys, time
 mode, mark = os.environ["FAKE_MODE"], os.environ["FAKE_MARK"]
@@ -32,11 +32,17 @@ def noise(who):
 def stopped(*a):
     noise("TargetCloseError")
     sys.exit(1)
+def progress(text):
+    sys.stdout.write(text + "\\n")
+    sys.stdout.flush()
 def leak():
-    # 別のセッションの孫に stderr を握らせる（組ごとの後始末では止まらない）。PID は試験が止めるために控える
-    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    open(os.environ["FAKE_LEAK"], "w").write(str(p.pid))
+    # 別のセッションの孫に stderr を握らせる（組ごとの後始末では止まらない）。
+    # PID は孫が自分で書き、書けるまで待つ。試験が止め損ねても、孫は 40 秒で自分で終わる
+    path = os.environ["FAKE_LEAK"]
+    code = "import os,sys,time; open(sys.argv[1]+'.new','w').write(str(os.getpid())); os.rename(sys.argv[1]+'.new',sys.argv[1]); time.sleep(40)"
+    subprocess.Popen([sys.executable, "-c", code, path], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    while not os.path.exists(path):
+        time.sleep(0.02)
 """
 NODE = COMMON + """
 if not sys.argv[1].endswith("record.mjs"):
@@ -46,6 +52,9 @@ if mode == "node-leak":
     leak()
     say("TimeoutError: 録画の本当の失敗")
     sys.stderr.write("改行の無い最後の行")
+    sys.exit(1)
+if mode == "node-big":                           # 改行の無い大きな出力
+    sys.stderr.write("y" * 4_000_000 + "末尾の理由")
     sys.exit(1)
 if mode == "node-fail":
     say("TimeoutError: 録画の本当の失敗")
@@ -58,7 +67,7 @@ if mode.startswith("mix"):                       # 撮り終えて、音を重�
 signal.signal(signal.SIGTERM, stopped)
 if mode == "hang-leak":
     leak()
-say("@qs-progress   30 / 60 秒")
+progress("  30 / 60 秒")
 noise("node")
 child = subprocess.Popen(["ffmpeg"])
 time.sleep(90)
@@ -115,6 +124,7 @@ class Box:
         (self.root / "deck.html").write_text("<html></html>", encoding="utf-8")
         self.out = self.root / "out.mp4"
         self.log = self.root / "stderr.log"
+        self.stdout = self.root / "stdout.log"
 
     def video(self, skill: str = "motion-slide/scripts/motion_slide.py") -> list:
         return [ROOT / "skills" / skill, "video", self.root / "deck.html", "--out", self.out, "--overwrite"]
@@ -125,9 +135,9 @@ class Box:
             for sig in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(sig, signal.SIG_DFL)
 
-        with open(self.log, "wb") as log:
+        with open(self.log, "wb") as log, open(self.stdout, "wb") as out:
             p = subprocess.Popen([sys.executable, "-B", *map(str, argv)], env=self.env, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=log, start_new_session=True, preexec_fn=defaults)
+                                 stdout=out, stderr=log, start_new_session=True, preexec_fn=defaults)
         try:
             if how:
                 end = time.monotonic() + 200
@@ -152,7 +162,7 @@ HOWS = (("group-INT", -signal.SIGINT), ("py-TERM", 128 + signal.SIGTERM))
 def quiet(rc: int, want: int, said: str) -> None:
     check(rc == want, f"rc={rc}（{want} のはず）\n{said[-3000:]}")
     check(said.count(SAID) == 1, said[-3000:])
-    for word in ("Traceback", "TargetCloseError", NOISE, "KeyboardInterrupt", "@qs-progress"):
+    for word in ("Traceback", "TargetCloseError", NOISE, "KeyboardInterrupt"):
         check(word not in said, f"{word} が出た\n{said[-3000:]}")
 
 
@@ -166,6 +176,7 @@ def t_video_interrupt_stderr():
                 rc, said = box.run(box.video(skill), how, ready)
                 quiet(rc, want, said)
                 check(box.out.read_bytes() == b"before", "前の出力に触った")
+                check(("30 / 60 秒" in said) is (mode == "hang") and "30 / 60" not in box.stdout.read_text(encoding="utf-8"), "進みの出し先が違う")
 
 
 def t_build_video_interrupt_stderr():
@@ -202,24 +213,12 @@ def t_video_real_errors_survive():
         check(rc == 1 and why in said and ng in said and SAID not in said, f"rc={rc}\n{said[-3000:]}")
 
 
-# 読み取りの締め切りだけを短くして、本物の入口を起こす
-SHORT_WAIT = """import runpy, sys
-sys.path[:0] = [sys.argv[1], sys.argv[2]]
-import video
-video.READ_WAIT = 1
-sys.argv = sys.argv[3:]
-runpy.run_path(sys.argv[0], run_name="__main__")
-"""
-CUT = "子の出力を最後まで読めませんでした。"
-
-
 def held_open(box: Box, how: str = "", ready: str = "") -> tuple[int, str]:
     """stderr を握り続ける孫がいる回を流し、(終了コード, stderr)。孫が残ったままプロセスが終わったことも確かめる。"""
-    code, pid_file = box.root / "short_wait.py", box.root / "leak.pid"
-    code.write_text(SHORT_WAIT, encoding="utf-8")
+    pid_file = box.root / "leak.pid"
     try:
-        rc, said = box.run([code, ROOT / "core", ROOT / "skills" / "motion-slide" / "scripts", *box.video()], how, ready)
-        os.kill(int(pid_file.read_text()), 0)          # まだ居る = 締め切りを通って終わった
+        rc, said = box.run(box.video(), how, ready)
+        os.kill(int(pid_file.read_text()), 0)          # まだ居る = 孫の終わりを待たずに終わった
         return rc, said
     finally:
         if pid_file.is_file():
@@ -228,11 +227,11 @@ def held_open(box: Box, how: str = "", ready: str = "") -> tuple[int, str]:
 
 
 def t_video_reason_survives_a_held_pipe():
-    """動画: 子が終わっても stderr を握る孫がいると、届いた分（改行の無い行も）と、読み切れなかったことを出す"""
+    """動画: 子が終わっても stderr を握る孫がいても、待たずに、子が書いた分（改行の無い行も）を出す"""
     for mode, whys, ng in (("node-leak", ("TimeoutError: 録画の本当の失敗", "改行の無い最後の行"), "NG: 動画にできなかった"),
                            ("mix-leak", ("ffmpeg の本当の失敗",), "NG: 音を重ねられなかった")):
         rc, said = held_open(Box(mode))
-        check(rc == 1 and all(w in said for w in whys) and said.count(CUT) == 1 and ng in said and SAID not in said, f"{mode}: rc={rc}\n{said[-3000:]}")
+        check(rc == 1 and all(w in said for w in whys) and ng in said and SAID not in said, f"{mode}: rc={rc}\n{said[-3000:]}")
 
 
 def t_video_interrupt_with_a_held_pipe():
@@ -240,7 +239,13 @@ def t_video_interrupt_with_a_held_pipe():
     for how, want in HOWS:
         rc, said = held_open(Box("hang-leak"), how, "30 / 60 秒")
         quiet(rc, want, said)
-        check(CUT not in said, said[-3000:])
+
+
+def t_video_long_output_without_newline():
+    """動画: 改行の無い大きな出力も、末尾まで欠けずに出る"""
+    box = Box("node-big")
+    rc, said = box.run(box.video())
+    check(rc == 1 and said.count("y") >= 4_000_000 and "y末尾の理由" in said and "NG: 動画にできなかった" in said, f"rc={rc} {len(said)}\n{said[-500:]}")
 
 
 def t_stopped_mark_only():

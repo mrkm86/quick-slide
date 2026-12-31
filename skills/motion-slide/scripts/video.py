@@ -36,8 +36,6 @@ from slidecore import places as PL
 from slidecore import render as R
 
 HERE = Path(__file__).resolve().parent
-PROGRESS = b"@qs-progress "      # record.mjs が進みの行の頭に付ける
-READ_WAIT = 10                    # 子が終わったあと、stderr の残りを待つ秒数
 
 
 @contextlib.contextmanager
@@ -71,67 +69,34 @@ def _noting_stops():
 
 
 @contextlib.contextmanager
-def _held_stderr(stopped):
-    """子の stderr の口を渡す。進みの行はすぐ出し、ほかは溜めて、抜けるときに返す。止められた回（stopped）は捨てる。
+def _held_stderr(path: Path, stopped):
+    """子の stderr をファイルに受ける。抜けるときに、止められた回（stopped）でなければ全部出し、止められた回は捨てる。
 
-    別の組に移った孫が口を握ったままだと、読み終わりが来ない。READ_WAIT 秒で締め切り、そこまでに届いた分を出す。
-    締め切った後も読み手（daemon）は読んで捨てる。読み取りの口は読み手だけが閉じる（待っている口を別の所から閉じない）。
+    パイプにしないので、別の組に移った孫が口を握ったままでも、待たずに読める。
     """
-    r, w = os.pipe()
-    held = tempfile.TemporaryFile()
-    lock = threading.Lock()              # 下の 3 つと held、読み手からの stderr への書き込みを守る
-    part = bytearray()                   # まだ改行の来ていない分
-    closed = ended = False
-
-    def take(line: bytes) -> None:
-        if line.startswith(PROGRESS):
-            _pass_on(line[len(PROGRESS):])
-        else:
-            held.write(line)
-
-    def pump() -> None:
-        nonlocal ended
-        with os.fdopen(r, "rb", buffering=0) as pipe:
-            while chunk := pipe.read(65536):
-                with lock:
-                    if closed:
-                        continue
-                    *lines, rest = (part + chunk).split(b"\n")
-                    part[:] = rest
-                    for line in lines:
-                        take(line + b"\n")
-        with lock:
-            ended = True
-            if not closed and part:
-                take(bytes(part))
-
-    reader = threading.Thread(target=pump, daemon=True)      # 口が詰まらないように、子が動いている間も読む
-    reader.start()
     try:
-        yield w
+        with open(path, "wb") as f:
+            yield f
     finally:
-        os.close(w)
-        try:
-            reader.join(timeout=READ_WAIT)
-        finally:                             # 待っている間に止められても、締め切ってから閉じる
-            with lock:
-                closed = True                # これより後、読み手は held にも stderr にも触らない
-                cut = not ended
-            if not stopped:
-                held.seek(0)
-                _pass_on(held.read())
-                if cut:
-                    _pass_on(bytes(part) + (b"\n" if part else b""))
-                    _pass_on("子の出力を最後まで読めませんでした。\n".encode("utf-8"))
-            held.close()
+        if not stopped:
+            _replay(path)
 
 
-def _pass_on(data: bytes) -> None:
-    """子が書いたバイトを、そのまま stderr へ。端末が閉じていても、呼ぶ側の例外と終了コードは変えない。"""
+def _replay(path: Path) -> None:
+    """子が書いたバイトを、そのまま stderr へ。端末が閉じていても、呼ぶ側の例外と終了コードは変えない。
+
+    書き込みに使った口とは別に開く（残った孫と、位置を共有しない）。読むのは開いた時点の長さまで（孫が書き足し続けても終わる）。
+    """
+    if sys.stderr is None:          # stderr の無いまま起こされた
+        return
     with contextlib.suppress(OSError, ValueError):
         sys.stderr.flush()
-        while data:
-            data = data[os.write(2, data):]
+        with open(path, "rb") as f:
+            left = os.fstat(f.fileno()).st_size
+            while left and (data := f.read(min(left, 65536))):
+                left -= len(data)
+                while data:
+                    data = data[os.write(2, data):]
 
 
 def err(s: str) -> None:
@@ -204,8 +169,11 @@ def _record(a, m, src: Path, out: Path, stopped=()) -> int:
         job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
                "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
         (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
-        with _held_stderr(stopped) as said:
-            r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()), stderr=said)
+        # record.mjs の stdout は進みの行だけ（結果は result.json）。そのまま stderr へ流す。
+        # stderr の無いまま起こされたときは捨てる（空いた 2 番は、別のファイルが取っていることがある）
+        progress = 2 if sys.__stderr__ is not None else subprocess.DEVNULL
+        with _held_stderr(t / "record.err", stopped) as said:
+            r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()), stdout=progress, stderr=said)
         if r.returncode or not (t / "result.json").is_file():
             err("NG: 動画にできなかった")
             return 1
@@ -239,7 +207,7 @@ def _record(a, m, src: Path, out: Path, stopped=()) -> int:
         else:
             chain = ";".join(f"[{i}:a]aresample=44100,{v}[a{i}]" for i, v in enumerate(mix, 1))
             fc = f"{chain};{''.join(f'[a{i}]' for i in range(1, len(mix) + 1))}amix=inputs={len(mix)}:normalize=0:duration=longest,apad,alimiter=limit=0.95[out]"
-            with _held_stderr(stopped) as said:
+            with _held_stderr(t / "mix.err", stopped) as said:
                 try:
                     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
                                         "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")], stderr=said)
