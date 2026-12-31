@@ -11,6 +11,24 @@ description: 順を追って見せる発表の資料を作る。ページは htm
 > **要るときに読む**: [`references/sound-video.md`](references/sound-video.md)（効果音・曲・動画）・[`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（色・調子・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）
 > **出荷検品**: 芯の [`INSPECTION.md`](../../core/INSPECTION.md) と、[`INSPECTION.md`](INSPECTION.md)（動きのページの章）。検品役が読むのは `<出力先>/inspect.md` と、段ごとの画像 `slides/steps/`。設計の理由は [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 
+## 書き方の選び方
+
+| 使うとき | 書き方 |
+|---|---|
+| mp4・自動再生・語りの時間・効果音・曲・線や丸の自動配置が要る／`deck.json` の資料 | 今までの形（このファイルの以下の節） |
+| 上が要らず、新しい画面（open-slide）のデッキのページにする | `index.tsx` に `Steps`・`Step` で書く（[`references/open-slide.md`](references/open-slide.md)。見本は [`examples/steps/`](examples/steps/index.tsx)、段の CSS は `scripts/steps_css.py` でデータから作れる） |
+
+open-slide のページの要点（詳しくと、今までの属性の読み替えの表は [`references/open-slide.md`](references/open-slide.md)）:
+
+1. 動きのページを 1 ページ目に置かない（前に表紙などを 1 枚）
+2. 段の印の class 名（`q1`…）と、図の部品の class 名を分ける
+3. `Step` の囲みは `.stage > [data-osd-step] { position:absolute; width:0; height:0; overflow:hidden }`
+4. 同じ物が段ごとに場所を変えるときは、後の段の規則を後ろに書いて上書きする
+5. `transition-delay` は戻るときにも効く（戻った先の段の値）
+6. 発表者ノートはページに 1 つ（`export const notes` はページ番号の順）
+7. 最後の段が、配る 1 枚（PDF・PPTX・検査はこの形）
+8. 動きを減らす設定では `transition: none`
+
 ## 入口
 
 すべて `python3 <このスキルのフォルダ>/scripts/motion_slide.py <入口> …`（Windows では `py -3`。引数は `--help`）。

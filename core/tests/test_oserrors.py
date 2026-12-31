@@ -466,7 +466,7 @@ def t_every_entry_closes_uncaught():
     """利用者が起こす入口の __main__ は、どれも受け口を入れる（足した入口の入れ忘れを見つける）"""
     entries = [p for p in [*ROOT.glob("skills/*/scripts/*.py"), *ROOT.glob("core/slidecore/*.py")]
                if '\nif __name__ == "__main__":' in p.read_text(encoding="utf-8")]
-    check(len(entries) == 7, str(entries))
+    check(len(entries) == 8, str(entries))
     for p in entries:
         main = p.read_text(encoding="utf-8").split('\nif __name__ == "__main__":')[1]
         check("close_uncaught()" in main, str(p))

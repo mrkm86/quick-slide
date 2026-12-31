@@ -1,0 +1,17 @@
+{
+  "root": "stage",
+  "markers": ["q1", "q2", "q3"],
+  "elements": {
+    "east": {
+      "1": {"transform": "translate(880px, 0px)"},
+      "3": {"background-color": "#ffe3a3"}
+    },
+    "west": {
+      "2": {"transform": "translate(880px, 0px)", "transition-delay": "150ms"},
+      "3": {"background-color": "#ffe3a3"}
+    },
+    "total": {
+      "3": {"opacity": "1", "transform": "translateY(0px)"}
+    }
+  }
+}
