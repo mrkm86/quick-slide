@@ -155,6 +155,249 @@ def t_each_broken_page():
     check(sorted(p.name for p in png_dir(out).iterdir()) == [f"p{n:02}.png" for n in range(1, total + 1)], str(list(png_dir(out).iterdir())))
 
 
+def measured(pages: list) -> list[list[str]]:
+    """静的なページの並びを流し、ページごとの指摘を返す。"""
+    with site({"deck": pages}) as s:
+        out = run("deck", "--url", s.url)
+    check(f"{len(pages)} ページ・指摘 " in out, out)
+    return [page_lines(out, no) for no in range(1, len(pages) + 1)]
+
+
+def box(style, inner="", attrs=""):
+    return f'<div {attrs} style="position:absolute;{style}">{inner}</div>'
+
+
+def stage_svg(inner, style="left:0;top:0;width:1920px;height:1080px"):
+    return f'<svg style="position:absolute;{style}">{inner}</svg>'
+
+
+def kinds(lines: list[str]) -> list[str]:
+    return [ln.split("(x")[0] for ln in lines]
+
+
+def t_text_near_the_edge():
+    """字が端から 40px より外にあれば出す。内側・data-bleed-ok は出さない。舞台の外へ出た字は、はみ出しだけ"""
+    right = lambda px, attrs="": f'<div {attrs} style="{BASE_STYLE}right:{px}px;top:500px">右の段の見出し</div>'   # noqa: E731
+    both = f'<div style="{BASE_STYLE}left:1760px;top:400px">外へ出る長い一行の文<br><span style="position:relative;left:-1700px">端に寄る行</span></div>'
+    near, inside, free, parent, out, block = measured([
+        right(20), right(40), right(20, "data-bleed-ok"), box("left:0;top:0;width:1920px;height:1080px", right(20), "data-bleed-ok"),
+        text("舞台の外へ出ていく長い一行", x=1760, style="").replace("<div ", "<div data-bleed-ok ", 1), both])
+    check(len(near) == 1 and near[0].startswith("端の余白「右の段の見出し」(x") and "data-bleed-ok" in near[0], str(near))
+    check(not inside and not free and not parent, str((inside, free, parent)))
+    for lines in (out, block):
+        check(len(lines) == 1 and lines[0].startswith("はみ出し「"), str(lines))
+
+
+def t_edge_margin_allows_one_px():
+    """端の余白のずれは 1px まで出さない（字面の左端を 1px ずつ寄せ、出る最小の値が 2px）"""
+    got = measured([text("左端の字", x=x) for x in range(30, 46)])
+    shown = [int(re.search(r"より外へ (\d+)px", lines[0]).group(1)) for lines in got if lines]
+    check(shown and not got[-1] and shown == list(range(shown[0], 1, -1)), str(got))
+
+
+def t_figures_off_stage():
+    """舞台の外へ出た罫線・塗り・SVG の形は「はみ出し」。要素ごとに 1 件で、data-bleed-ok は出さない"""
+    rule = lambda attrs="", left=1700: box(f"left:{left}px;top:600px;width:360px;height:100px;border-top:8px solid #222", attrs=attrs)   # noqa: E731
+    pages = [rule(), rule("data-bleed-ok"), box("left:0;top:0;width:1px;height:1px", rule(), "data-bleed-ok"),
+             rule() + rule(left=-60), box("left:1800px;top:-40px;width:200px;height:200px;background:#c33;border-radius:50%"),
+             rule(left=1561), rule(left=1562),
+             stage_svg('<line x1="1500" y1="300" x2="2000" y2="300" stroke="#222" stroke-width="5"/>'),
+             stage_svg('<line x1="100" y1="1078" x2="900" y2="1078" stroke="#222" stroke-width="10"/>'),
+             stage_svg('<rect x="-30" y="500" width="100" height="50"/><path d="M1900 700 h50 v20 h-50z"/>'),
+             stage_svg('<g data-bleed-ok><rect x="-30" y="500" width="100" height="50"/></g>'),
+             '<svg viewBox="0 0 960 540" style="position:absolute;left:0;top:0;width:1920px;height:1080px">'
+             '<line x1="100" y1="538" x2="500" y2="538" stroke="#222" stroke-width="10"/></svg>',
+             stage_svg('<path d="M1800 540 H2000" fill="none" stroke="#222" stroke-width="6"/>')]
+    one, ok, parent, two, corner, within, over, line, stroke, shapes, svg_ok, scaled, path = measured(pages)
+    check(kinds(one) == ["はみ出し「罫線 div」"] and "1920×1080 の外へ 140px" in one[0] and "data-bleed-ok" in one[0], str(one))
+    check(not ok and not parent and not svg_ok, str((ok, parent, svg_ok)))
+    check(kinds(two) == ["はみ出し「罫線 div」"] * 2, str(two))
+    check(kinds(corner) == ["はみ出し「塗り div」"], str(corner))
+    check(not within and len(over) == 1 and "外へ 2px" in over[0], str((within, over)))   # 右端 1921px は出さず、1922px は出す
+    check(kinds(line) == ["はみ出し「線 line」"] and "外へ 80px" in line[0], str(line))
+    check(len(stroke) == 1 and "外へ 3px" in stroke[0], str(stroke))                     # 線の太さも数える
+    check(len(scaled) == 1 and "外へ 6px" in scaled[0], str(scaled))                     # viewBox で拡大した線
+    check(kinds(path) == ["はみ出し「図形 path」"] and "外へ 80px" in path[0], str(path))
+    check(sorted(kinds(shapes)) == ["はみ出し「図形 path」", "はみ出し「図形 rect」"], str(shapes))
+
+
+def t_figures_left_alone():
+    """背景・見えない物・途中の箱で隠れた部分・回した図形などは出さない。画面いっぱいの箱の切れは無いものとする"""
+    wide = "left:1700px;top:600px;width:360px;height:100px;"
+    full = "left:0;top:0;width:1920px;height:1080px;overflow:hidden"
+    quiet = [
+        box("left:-100px;top:-100px;width:2200px;height:1300px;background:#eee"),                 # 全面の背景
+        stage_svg('<rect x="-10" y="-10" width="1940" height="1100" fill="#eee"/>'),
+        box(wide),                                                                              # 何も描かない箱
+        box(wide + "background:oklch(0.5 0.1 200 / 0);border-top:8px solid transparent"),
+        box(wide + "border-top:8px solid #222;opacity:0"),
+        box(wide + "border-top:8px solid #222;visibility:hidden"),
+        box("left:1500px;top:580px;width:300px;height:200px;overflow:hidden", box("left:200px;top:20px;width:360px;height:100px;border-top:8px solid #222")),
+        stage_svg('<line x1="0" y1="10" x2="900" y2="10" stroke="#222" stroke-width="5"/>', "left:1400px;top:600px;width:300px;height:40px"),
+        box(wide + "border-top:8px solid #222;transform:rotate(3deg)"),
+        box(wide + "background:#c33;clip-path:inset(0 300px 0 0)"),
+        f'<img alt="" style="position:absolute;{wide}background:#c33" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">',
+        stage_svg('<rect x="1900" y="10" width="100" height="10" fill="none"/>'),
+        stage_svg('<path d="M0 540 H1920" fill="none" stroke="#222" stroke-width="6"/>'),     # 端から端までの線
+        stage_svg('<polyline points="0,540 960,400 1920,540" fill="none" stroke="#222" stroke-width="6"/>'),
+    ]
+    got = measured([*quiet, box(full, box(wide + "border-top:8px solid #222"))])
+    for no, lines in enumerate(got[:-1], 1):
+        check(not lines, f"p{no}: {lines}")
+    check(kinds(got[-1]) == ["はみ出し「罫線 div」"], str(got[-1]))
+
+
+def t_stroke_of_paths():
+    """path・折れ線の太さは、実際に描かれる所まで測る。端から端の横線は出さず、太さ・とがった角・丸い端だけが外へ出る分は出す"""
+    line = lambda tag, more: stage_svg(f'<{tag} fill="none" stroke="#222" {more}/>')   # noqa: E731
+    quiet = [line("path", 'd="M0 540 H1920" stroke-width="40"'), line("polyline", 'points="0,540 960,400 1920,540" stroke-width="6"')]
+    loud = [(line("path", 'd="M1910 200 V600" stroke-width="40"'), "path", 10),
+            (line("path", 'd="M100 100 H300 M1910 200 V600" stroke-width="40"'), "path", 10),      # 2 つに分かれた path
+            (line("line", 'x1="1700" y1="300" x2="1900" y2="500" stroke-width="60" stroke-linecap="round"'), "line", 10),
+            (line("line", 'x1="1500" y1="300" x2="2000" y2="300" stroke-width="1"'), "line", 80),     # 細い線
+            (line("path", 'd="M1500 300 H2000" stroke-width="0.8"'), "path", 80)]
+    sharp = line("polyline", 'points="1500,400 1900,500 1500,600" stroke-width="20" stroke-miterlimit="10"')
+    got = measured([*quiet, *(body for body, _, _ in loud), sharp])
+    # とがった角の先は、計算上は約 21px 外。先が細いので、画素で測る値には幅がある
+    tip = got.pop()
+    check(len(tip) == 1 and 19 <= int(re.search(r"外へ (\d+)px", tip[0]).group(1)) <= 22, str(tip))
+    check(not any(got[:2]), str(got[:2]))
+    for lines, (_, tag, px) in zip(got[2:], loud):
+        name = "線" if tag == "line" else "図形"
+        check(len(lines) == 1 and lines[0].startswith(f"はみ出し「{name} {tag}」") and f"外へ {px}px" in lines[0], f"{tag} {px}: {lines}")
+
+
+def t_nested_viewports():
+    """入れ子の <svg> と foreignObject の枠で隠れた図形は出さない。枠ごと舞台の外なら出す"""
+    bar = '<rect width="300" height="100" fill="#222"/>'
+    inner = lambda x, more="": f'<svg x="{x}" y="100" width="100" height="100" {more}>{bar}</svg>'   # noqa: E731
+    html = '<div style="width:400px;height:50px;background:#222"></div>'
+    frame = lambda x: f'<foreignObject x="{x}" y="100" width="100" height="100">{html}</foreignObject>'   # noqa: E731
+    zoomed = ('<svg viewBox="0 0 960 540" style="position:absolute;left:0;top:0;width:1920px;height:1080px">'
+              f'{inner(800)}</svg>')
+    *hidden, outside, framed = measured([
+        stage_svg(inner(1700)), zoomed, stage_svg(f'<g transform="translate(1000 0)">{inner(700)}</g>'),
+        stage_svg(inner(700, 'transform="translate(1000 0)"')), stage_svg(frame(1700)),
+        stage_svg(inner(1900)), stage_svg(frame(1850))])
+    check(not any(hidden), str(hidden))
+    check(kinds(outside) == ["はみ出し「図形 rect」"] and "外へ 80px" in outside[0], str(outside))
+    check(kinds(framed) == ["はみ出し「塗り div」"] and "外へ 30px" in framed[0], str(framed))
+
+
+def t_round_backing():
+    """円や角丸の地は、実際に塗った中の字だけを隠れた扱いにする（外接矩形の角の字は、線が通れば出す）"""
+    rule = lambda y: stage_svg(f'<line x1="100" y1="{y}" x2="1000" y2="{y}" stroke="#888" stroke-width="4"/>')   # noqa: E731
+    dot = '<circle cx="500" cy="500" r="30" fill="#135"/><text x="500" y="510" font-size="30" text-anchor="middle" fill="#fff">12</text>'
+    circle = '<circle cx="500" cy="500" r="100" fill="#eee"/><text x="402" y="436" font-size="30">角</text>'
+    round_box = box("left:400px;top:400px;width:200px;height:200px;border-radius:50%;background:#eee")
+    pill = box("left:280px;top:470px;width:400px;height:60px;border-radius:30px;background:#eee;font-size:30px;line-height:60px;text-align:center", "丸い札の字")
+    number, inside, corner, box_corner = measured([
+        stage_svg('<line x1="100" y1="500" x2="1000" y2="500" stroke="#888" stroke-width="5"/>' + dot),
+        rule(500) + pill,
+        stage_svg('<line x1="100" y1="425" x2="1000" y2="425" stroke="#888" stroke-width="4"/>' + circle),
+        rule(425) + round_box + text("角", x=402, y=405, style="font-size:30px")])
+    crossed = lambda lines: [ln for ln in lines if ln.startswith("線が字を通る「")]   # noqa: E731
+    check(not crossed(number) and not crossed(inside), str((number, inside)))
+    check(crossed(corner) and crossed(box_corner), str((corner, box_corner)))
+
+
+def t_beyond_the_measured_band():
+    """舞台の外 500px より先にだけ描かれる破線・別の部分の線も出す。先が破線の切れ目だけなら出さない"""
+    path = lambda d, more="": stage_svg(f'<path d="{d}" fill="none" stroke="#222" stroke-width="6" {more}/>')   # noqa: E731
+    dashed, parts, gap = measured([path("M1000 300 H4000", 'stroke-dasharray="500 2000 500"'), path("M3000 300 H3200 M100 500 H400"),
+                                   path("M1000 300 H4000", 'stroke-dasharray="500 5000"')])
+    for lines in (dashed, parts):
+        check(kinds(lines) == ["はみ出し「図形 path」"] and "外へ 500px 以上" in lines[0], str(lines))
+    check(not gap, str(gap))
+
+
+def t_stroke_of_a_full_stage_shape():
+    """舞台を覆う塗りは背景でも、その枠線が外へ 1px を超えて出れば出す"""
+    rect = lambda w: stage_svg(f'<rect x="0" y="0" width="1920" height="1080" fill="#eee" stroke="#222" stroke-width="{w}"/>')   # noqa: E731
+    shape = stage_svg('<path d="M0 0H1920V1080H0Z" fill="#eee" stroke="#222" stroke-width="40"/>')
+    thick, thin, path = measured([rect(40), rect(2), shape])
+    check(kinds(thick) == ["はみ出し「図形 rect」"] and "外へ 20px" in thick[0], str(thick))
+    check(not thin, str(thin))
+    check(kinds(path) == ["はみ出し「図形 path」"] and "外へ 20px" in path[0], str(path))
+
+
+def t_line_hidden_by_a_box_off_stage():
+    """舞台の外の箱に完全に隠れた線は、字を通る線にしない"""
+    line = stage_svg('<line x1="100" y1="530" x2="1000" y2="530" stroke="#888" stroke-width="5"/>', "left:{}px;top:0;width:1920px;height:1080px")
+    words = text("時間軸の説明の文章です", x=200, y=500)
+    hidden = box("left:2000px;top:0;width:10px;height:10px;overflow:hidden", line.format(-2000)) + words
+    hid, shown = measured([hidden, line.format(0) + words])
+    check(not hid, str(hid))
+    check(len(shown) == 1 and shown[0].startswith("線が字を通る「"), str(shown))
+
+
+def t_backing_with_a_hole():
+    """穴のある地は、線が穴を通れば出す。線の通らない穴なら出さない"""
+    line = '<line x1="100" y1="500" x2="1000" y2="500" stroke="#888" stroke-width="5"/>'
+    plate = lambda y: f'<path fill="#fff" fill-rule="evenodd" d="M280 460H560V545H280Z M348 {y}h8v12h-8Z"/>'   # noqa: E731
+    words = '<text x="300" y="515" font-size="40">説明の文章</text>'
+    through, clear = measured([stage_svg(line + plate(494) + words), stage_svg(line + plate(465) + words)])
+    check(len(through) == 1 and through[0].startswith("線が字を通る「"), str(through))
+    check(not clear, str(clear))
+
+
+def t_hidden_text_near_the_edge():
+    """入れ子の枠で完全に隠れた字は、端の余白に数えない。枠の中に見えていれば出す"""
+    frame = lambda x, at: stage_svg(f'<svg x="{x}" y="100" width="100" height="100"><text x="{at}" y="60" font-size="30">端</text></svg>')   # noqa: E731
+    hidden, shown = measured([frame(1700, 185), frame(1820, 65)])
+    check(not any(ln.startswith("端の余白") for ln in hidden), str(hidden))     # 「字が見えない」は、前からある別の判定
+    check(len(shown) == 1 and shown[0].startswith("端の余白「端」"), str(shown))
+
+
+def t_hidden_parts_and_plates():
+    """入れ子の枠で隠れた字に線の指摘を出さない。帯より先の塗りは出し、帯の外の枠に触れない斜線は出さない。地は 2 枚にまたがってもよい"""
+    line = lambda y: stage_svg(f'<line x1="100" y1="{y}" x2="1000" y2="{y}" stroke="#888" stroke-width="5"/>')   # noqa: E731
+    hidden_text = stage_svg('<svg x="200" y="100" width="50" height="100"><text x="100" y="60" font-size="30">隠れた字</text></svg>')
+    plate = lambda x, w: f'<rect x="{x}" y="460" width="{w}" height="80" fill="#fff"/>'   # noqa: E731
+    far_frame = box("left:3000px;top:0;width:100px;height:100px;overflow:hidden",
+                    stage_svg('<line x1="1500" y1="0" x2="3200" y2="1000" stroke="#222" stroke-width="4"/>', "left:-3000px;top:0;width:3200px;height:1080px"))
+    hid, fill, plates, far = measured([
+        line(150) + hidden_text,
+        stage_svg('<path d="M100 100h50v50h-50Z M3000 100h200v100h-200Z" fill="#222"/>'),
+        stage_svg('<line x1="100" y1="500" x2="1000" y2="500" stroke="#888" stroke-width="5"/>' + plate(280, 80) + plate(360, 200)
+                  + '<text x="300" y="515" font-size="40">説明の文章</text>'),
+        far_frame])
+    crossed = [ln for ln in hid + plates if ln.startswith("線が字を通る「")]
+    check(not crossed, str(crossed))
+    check(kinds(fill) == ["はみ出し「図形 path」"] and "外へ 500px 以上" in fill[0], str(fill))
+    check(not far, str(far))
+
+
+def t_line_over_text():
+    """細い直線が字の中を通れば出す。字の外・自分の下線・線より上の不透明な地に載る字は出さない"""
+    words = lambda style="": text("時間軸の説明の文章です", x=200, y=500, style=style)   # noqa: E731 - 字面は y≈510〜550
+    line = lambda y: stage_svg(f'<line x1="100" y1="{y}" x2="1000" y2="{y}" stroke="#888" stroke-width="5"/>')   # noqa: E731
+    svg, border, upright, above, own, on_top, under, thick = measured([
+        line(530) + words(), words() + box("left:100px;top:528px;width:900px;border-top:4px solid #888"),
+        words() + box("left:330px;top:400px;height:300px;border-left:4px solid #888"), line(470) + words(),
+        words("border-bottom:4px solid #888"), line(530) + words("background:#fff"), words("background:#fff") + line(530),
+        words() + box("left:100px;top:520px;width:900px;border-top:20px solid #eee")])
+    for lines, name in ((svg, "線 line"), (border, "罫線 div"), (upright, "罫線 div")):
+        check(len(lines) == 1 and lines[0].startswith("線が字を通る「時間軸の説明の文章です」") and f"{name} が字の上を通る" in lines[0], str(lines))
+    check(not above and not own and not on_top, str((above, own, on_top)))
+    check(any(ln.startswith("線が字を通る「") for ln in under), str(under))
+    check(not any(ln.startswith("線が字を通る「") for ln in thick), str(thick))
+
+
+def t_line_hidden_under_a_backing():
+    """字の地が兄弟の図形でも、線より上にあれば出さない。半透明の地と、線より下の地は出す"""
+    line = '<line x1="100" y1="500" x2="1000" y2="500" stroke="#888" stroke-width="5"/>'
+    words = '<text x="300" y="515" font-size="40">説明の文章</text>'
+    plate = lambda more="": f'<rect x="280" y="460" width="260" height="80" fill="#fff" {more}/>'   # noqa: E731
+    dot = '<circle cx="500" cy="500" r="30" fill="#135"/><text x="489" y="515" font-size="40" fill="#fff">1</text>'
+    sibling = stage_svg(line) + box("left:280px;top:460px;width:260px;height:80px;background:#fff") + text("説明の文章", x=300, y=470)
+    *hidden, faint, below = measured([stage_svg(line + plate() + words), stage_svg(line + dot), sibling,
+                                      stage_svg(line + plate('fill-opacity="0.3"') + words), stage_svg(plate() + line + words)])
+    crossed = lambda lines: [ln for ln in lines if ln.startswith("線が字を通る「")]   # noqa: E731
+    check(not any(map(crossed, hidden)), str(hidden))
+    check(crossed(faint) and crossed(below), str((faint, below)))
+
+
 def t_five_and_the_rest():
     """同じ種類が 1 ページに 6 件以上あれば、5 件と残りの件数にする"""
     body = "".join(text(f"小さい字の {i} 行目", y=60 + i * 90, style="font-size:18px") for i in range(8))
@@ -640,6 +883,22 @@ export default [One, Two];
 """
 
 
+# 端・舞台の外・線。1 ページ目と 3 ページ目だけに指摘が出る
+REAL_EDGE = """import type { Page } from '@open-slide/core';
+
+const page = { width: '100%', height: '100%', background: '#fff', color: '#111', fontSize: 48, position: 'relative' } as const;
+const at = (top: number) => ({ position: 'absolute', top } as const);
+const rule = { ...at(600), left: 1700, width: 360, height: 100, borderTop: '8px solid #222' } as const;
+const Edge: Page = () => <div style={page}><div style={{ ...at(300), right: 20 }}>端に寄る字</div><div style={rule} /></div>;
+const Free: Page = () => <div style={page}><div style={{ ...at(300), right: 40 }}>内側の字</div>
+  <div data-bleed-ok><div style={{ ...at(500), right: 20 }}>わざと端の字</div><div style={rule} /></div></div>;
+const Line: Page = () => <div style={page}><svg width="1920" height="1080" style={{ position: 'absolute', left: 0, top: 0 }}>
+  <line x1="100" y1="330" x2="900" y2="330" stroke="#888" strokeWidth="5" /></svg><div style={{ ...at(300), left: 200 }}>線が通る説明文</div></div>;
+
+export default [Edge, Free, Line];
+"""
+
+
 def t_real_open_slide():
     """本物の作業場所で、崩した 2 ページの指摘が出て、直すと 0 件（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）"""
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
@@ -671,6 +930,13 @@ def t_real_open_slide():
         out = run("check-e2e", home=home)
         print(out)
         check("2 ページ・指摘 0 件" in out, out)
+        edge = ws / "slides" / "edge-e2e"
+        edge.mkdir()
+        (edge / "index.tsx").write_text(REAL_EDGE, encoding="utf-8")
+        out = run("edge-e2e", home=home)
+        print(out)
+        kinds_edge = [sorted(ln.split("「")[0] for ln in page_lines(out, no)) for no in (1, 2, 3)]
+        check(kinds_edge == [["はみ出し", "端の余白"], [], ["線が字を通る"]], out)
         out = run("no-such-deck", home=home)
         print(out)
         only_line(out, "そのデッキがありません（no-such-deck）")
