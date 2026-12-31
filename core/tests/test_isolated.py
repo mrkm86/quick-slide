@@ -88,6 +88,16 @@ def t_every_loader_checks_the_data_place():
         _refused(_start({**env, "QUICK_SLIDE_HOME": str(home / ".quick-slide")}, code, where), home, module)
 
 
+def t_painter_variables_are_removed():
+    """描き手の選びに関わる変数は、どの共通部品を読んでも外れる（Codex の端末の中でも同じ結果になる）"""
+    for where, module in LOADERS:
+        _, env = _layout()
+        code = (f"import os, sys; sys.path.insert(0, sys.argv[1]); import {module}, isolated; "
+                "print([n for n in isolated.PAINTER_VARS if n in os.environ])")
+        done = _start({**env, **{n: "x" for n in isolated.PAINTER_VARS}}, code, where)
+        check(done.returncode == 0 and done.stdout.strip() == "[]", f"{module}: {done.stdout}{done.stderr}")
+
+
 def t_test_files_import_isolation():
     """全部の試験ファイルが、置き場の確かめを読んでいる"""
     bad = isolated.unguarded(ROOT)
