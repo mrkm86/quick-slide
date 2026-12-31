@@ -21,6 +21,33 @@ Windows は `python3` を `py -3` に替えます。空白のあるパスは引�
 セットアップはプラグイン登録やアカウントへのログインを代行しません。
 画面（「画面を開いて」）は、この機体の中で開きます。
 
+### 導入が途中で止まった・止めたとき（macOS）
+
+puppeteer-core か Chrome の取得が途中で止まった（止めた）ときのやり直し方です。
+環境変数や設定で、置き場の外の puppeteer-core や Chrome を指している場合は対象外です。
+中身が壊れていても `--doctor` が OK と出ることがあります。OK と出ても、下の手順でやり直してください。
+
+1. 導入の実行が終わるのを待ってから次を実行し、何も出なくなるまで繰り返します。実行が終わった後も、取得の処理が残ることがあります。
+   出る番号は待つためだけに使い、そのプロセスは止めないでください（ほかの Quick Slide の作業中も番号が出ます）。
+
+   ```text
+   pgrep -f 'quick_slide_setup[.]py|npm install puppeteer-core|engines/html-slide'
+   ```
+
+2. `--doctor` を実行し、1 行目の「道具の置き場」を確かめます。次の `<置き場>` はそのパスに読み替えます。
+3. 取得したフォルダを、新しく作る控えのフォルダへ移します（削除はしません）。次の 3 行を、同じターミナルで 1 行ずつ実行してください。
+
+   ```text
+   old=$(mktemp -d "<置き場>/engines/html-slide/old-XXXXXX") && echo "$old"
+   mv "<置き場>/engines/html-slide/node" "${old:?}/"
+   mv "<置き場>/engines/html-slide/chrome" "${old:?}/"
+   ```
+
+   1 行目がエラーになったら、先へ進まず `<置き場>` を確かめます。
+   2・3 行目のエラーのうち、そのまま進んでよいのは `No such file or directory` だけです。ほかのエラーが出たら、手順 4 へ進まず原因を確かめてください。
+   `No such file or directory` が両方に出たら、`<置き場>` が `--doctor` の表示と同じかを確かめてから進みます。
+4. 最初と同じ Python・同じコマンドで、`--setup --yes` をもう一度実行します（取得し直すので、通信が必要です）。
+
 ### 管理された Python でパッケージを入れられない場合
 
 Homebrew 等の Python で `externally-managed-environment` が出る場合は、
