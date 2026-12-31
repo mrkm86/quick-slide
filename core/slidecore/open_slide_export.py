@@ -36,6 +36,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 EXPORTER = WEB / "open_slide_export.mjs"
 CONFIG_READER = WEB / "open_slide_config.mjs"
 FORMATS = {"pdf": ".pdf", "pptx": ".pptx", "image-pptx": ".image.pptx"}
+NAME_MAX = 255                  # ファイル名 1 つの上限（バイト。多くの OS のファイルの仕組み）
 TIMEOUT = 600.0
 STOP_GRACE = 5.0                # 止めるときの猶予（締め切りには含めない）
 CHUNK = 1 << 20                 # 写すときに、締め切りを見る刻み
@@ -375,7 +376,20 @@ def check_version(core: Path) -> None:
             "書き出した中身を見る")
 
 
+def check_names(deck_id: str, formats: list[str]) -> None:
+    """出力のファイル名が OS の上限を超えるなら、書き出す前に止める（一部の形式だけ置き換わるのを防ぐ）。
+
+    一時のファイル名は長さが固定なので、見るのは最後の名前だけ。名前は利用者が付けたものなので、縮めない。
+    """
+    longest = max(len(os.fsencode(FORMATS[f])) for f in formats)
+    size = len(os.fsencode(deck_id))
+    if size + longest > NAME_MAX:
+        raise Stop(f"デッキの ID が長すぎる（{size} バイト）。出力のファイル名は {NAME_MAX} バイトまでなので、"
+                   f"この形式の指定では ID を {NAME_MAX - longest} バイトまでにする")
+
+
 def export(root: Path, core: Path, node: str, deck_id: str, out: Path, formats: list[str], seconds: float) -> None:
+    check_names(deck_id, formats)
     missing = B.missing(B.core_cfg())
     if missing:
         raise Stop(f"{'・'.join(missing)}\n{B.SETUP_HINT}", 4)
@@ -489,6 +503,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise Stop("open-slide の作業場所がありません。slide.py open-slide で作ってください。", 4)
             workspace = str(default)
         root, core, node = WS.check(workspace, a.deck)
+        check_names(a.deck, formats)
         out = Path(a.out).expanduser().resolve()
         if out.is_relative_to(root / "node_modules"):
             raise Stop("出力先を node_modules の中にはできない")
