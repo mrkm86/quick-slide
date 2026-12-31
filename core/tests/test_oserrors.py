@@ -4,6 +4,7 @@ import contextlib
 import errno
 import io
 import os
+import random
 import re
 import shutil
 import socket
@@ -152,7 +153,7 @@ def t_launch_in_generate_and_check_and_server():
 
 
 def t_returned_picture():
-    """返った絵の検査: 壊れていれば捨てる。読めない・検査できないは絵を残し、描き直さない。消せなくても壊れた絵として描き直す"""
+    """返った絵の検査: 壊れた絵と読めない絵は捨てて描き直す。上限・メモリ・Pillow なしは残して止める。消せなくても描き直す"""
     from PIL import Image, UnidentifiedImageError
     d = tmp()
     path = d / "slide.tmp"
@@ -165,15 +166,15 @@ def t_returned_picture():
         (OSError("image file is truncated"), broken, False),
         (SyntaxError("broken PNG file"), "返った絵が壊れている: broken PNG file", False),
         (RuntimeError("library failed"), "返った絵が壊れている: library failed", False),
-        (ValueError("Decompressed data too large"), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
+        (ValueError("Decompressed data too large"), "返った絵を検査できない（大きすぎて読み切れない）", False),
         (MemoryError(), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
         (Image.DecompressionBombError("too large"), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
         (ModuleNotFoundError("No module named 'PIL'", name="PIL"), "返った絵を検査できない（Pillow が無い）" + kept, True),
         (ImportError("cannot import name 'x'"), "返った絵を検査できない（Pillow を読み込めない）" + kept, True),
-        (PermissionError(errno.EACCES, "Permission denied"), denied + kept, True),
-        (OSError(errno.EIO, "I/O error"), io_error + kept, True),
-        (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください" + kept, True),
-        (urllib.error.URLError("unreachable"), "返った絵を読めない（通信できない）。通信の状態を確かめて、もう一度実行してください" + kept, True),
+        (PermissionError(errno.EACCES, "Permission denied"), denied, False),
+        (OSError(errno.EIO, "I/O error"), io_error, False),
+        (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください", False),
+        (urllib.error.URLError("unreachable"), "返った絵を読めない（通信できない）。通信の状態を確かめて、もう一度実行してください", False),
     )
     real_open, real_unlink, real_replace = Image.open, Path.unlink, X.OS.replace
     for raised, want, keep_file in table:
@@ -238,7 +239,7 @@ def t_picture_inspection():
     from slidecore import image_validation as IV
 
     d = tmp()
-    # JPEG は毎回同じ中身の絵にする（乱数の絵は、末尾 2 バイト欠けでも全画素が復号できることがある）。PNG は、読む量を測れる大きさにする
+    # JPEG は毎回同じ中身の絵にする。PNG は、読む量を測れる大きさにする
     Image.linear_gradient("L").resize((800, 450)).convert("RGB").save(d / "a.jpg", quality=85)
     Image.effect_noise((800, 450), 60).convert("RGB").save(d / "a.png")
     jpg, png = (d / "a.jpg").read_bytes(), (d / "a.png").read_bytes()
@@ -265,23 +266,75 @@ def t_picture_inspection():
     finally:
         Image.MAX_IMAGE_PIXELS, Image.open = limit, real_open
 
-    sizes, opened = [], builtins.open
-    target = str(d / "a.png")
+    big = io.BytesIO()
+    Image.frombytes("RGB", (800, 450), random.Random(0).randbytes(800 * 450 * 3)).save(big, "JPEG", quality=95)
+    (d / "big.jpg").write_bytes(big.getvalue())
+    opened = builtins.open
+    for target in (str(d / "a.png"), str(d / "big.jpg")):
+        sizes, length = [], os.path.getsize(target)
 
-    class Watched(io.BufferedReader):
-        def read(self, n=-1):
-            sizes.append(n)
-            return super().read(n)
+        class Watched(io.BufferedReader):
+            def read(self, n=-1):
+                sizes.append(n)
+                return super().read(n)
 
-    def watch(file, *a, **k):
-        return Watched(io.FileIO(file)) if str(file) == target else opened(file, *a, **k)
+        def watch(file, *a, _t=target, _w=Watched, **k):
+            return _w(io.FileIO(file)) if str(file) == _t else opened(file, *a, **k)
 
-    builtins.open = watch
+        builtins.open = watch
+        try:
+            check(IV.inspect(target)[0] == IV.OK, "読めない")
+        finally:
+            builtins.open = opened
+        check(sizes and all(n is not None and 0 <= n < length // 2 for n in sizes), f"丸ごと読んだ: {sorted(sizes)[-3:]} / {length}")
+
+
+def t_jpeg_without_end():
+    """終わりの印だけ欠けた JPEG は壊れ。EXIF のサムネイルの印には騙されず、印の後ろの余分は通す"""
+    from PIL import Image
+
+    from slidecore import image_validation as IV
+
+    d = tmp()
+    path = d / "a.jpg"
+
+    def jpeg(image, **options) -> bytes:
+        out = io.BytesIO()
+        image.save(out, "JPEG", **options)
+        return out.getvalue()
+
+    def noise(w, h, seed):
+        return Image.frombytes("RGB", (w, h), random.Random(seed).randbytes(w * h * 3))
+
+    # load() が通ってしまう条件の絵（大きさ・品質・種）
+    for w, h, quality, seed in ((300, 200, 60, 2), (800, 450, 85, 42), (1000, 1000, 95, 12)):
+        data = jpeg(noise(w, h, seed), quality=quality)
+        for bytes_, want in ((data, IV.OK), (data[:-2], IV.BROKEN), (data[:-1], IV.BROKEN)):
+            path.write_bytes(bytes_)
+            got = IV.inspect(path)
+            check(got[0] == want, f"{w}x{h} q{quality} {len(data) - len(bytes_)} バイト欠け: {got}")
+
+    plain = jpeg(Image.linear_gradient("L").resize((320, 200)).convert("RGB"))
+    thumb = b"Exif\x00\x00" + jpeg(noise(32, 20, 0))                      # 中にも FF D9 がある
+    app1 = b"\xff\xe1" + (len(thumb) + 2).to_bytes(2, "big") + thumb
+    with_thumb = plain[:2] + app1 + plain[2:]
+    whole = [plain, plain + b"x" * 5000, with_thumb, jpeg(noise(64, 64, 1), progressive=True),
+             jpeg(noise(64, 64, 1), restart_marker_blocks=1), jpeg(noise(64, 64, 1).convert("L")), jpeg(noise(64, 64, 1).convert("CMYK")),
+             plain[:2] + b"\xff\xff\x00junk" + plain[2:]]                  # 詰め物とごみ
+    cut = [plain[:-1], plain[:-2], plain[:-2] + b"x" * 5000, with_thumb[:-2], jpeg(noise(64, 64, 1), progressive=True)[:-2]]
+    chunk = IV._CHUNK
     try:
-        check(IV.inspect(d / "a.png")[0] == IV.OK, "読めない")
+        for size in (chunk, 1, 2, 3, 7):                                    # 小さい塊で、印が境目をまたぐ
+            IV._CHUNK = size
+            for want, list_ in ((True, whole), (False, cut)):
+                for i, bytes_ in enumerate(list_):
+                    path.write_bytes(bytes_)
+                    check(IV._jpeg_ends(path) is want, f"塊 {size}: {want} の {i} 番目")
     finally:
-        builtins.open = opened
-    check(sizes and all(n is not None and 0 <= n < len(png) // 2 for n in sizes), f"丸ごと読んだ: {sorted(sizes)[-3:]} / {len(png)}")
+        IV._CHUNK = chunk
+    for i, bytes_ in enumerate(whole[:-1]):
+        path.write_bytes(bytes_)
+        check(IV.inspect(path)[0] == IV.OK, f"欠けていない {i} 番目を止めた: {IV.inspect(path)}")
 
 
 def t_check_catch_all():

@@ -59,5 +59,19 @@ def rmtree(path, *a, **k):
 pathlib.Path.unlink, oscompat.replace, shutil.rmtree = unlink, replace, rmtree
 """
 
+# 候補の 1 回目の検査だけを失敗させる（{error} は投げる例外の式）
+FLAKY = """
+import errno
+from PIL import Image
+_open, _seen = Image.open, []
+def open_(f, *a, **k):
+    if ".try-" in str(f) and not _seen:
+        _seen.append(f)
+        raise {error}
+    return _open(f, *a, **k)
+Image.open = open_
+"""
+READ_ERRORS = ("OSError(errno.EIO, 'injected')", "ValueError('injected')")
+
 if __name__ == "__main__":
     sys.exit(main())

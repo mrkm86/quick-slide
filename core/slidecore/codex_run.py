@@ -69,7 +69,7 @@ WRAPPER_REFS = ("The attached image(s) are reference images. Pass them to the im
 class CodexError(Exception):
     """kind: auth（止める・rc=4）/ rate（枠切れ）/ gen（描けなかった）/ timeout / band（帯が空いていない）/ stopped（止めた）。
 
-    keep は、描いた候補を消さずに残す失敗（検査できなかった）。壊れたと決まったわけではないので、描き直しもしない。"""
+    keep は、描いた候補を消さずに残して止める失敗（画素数の上限・メモリ・Pillow が無く、描き直しても検査できない）。"""
 
     def __init__(self, kind: str, detail: str = "", retry_after: int | None = None, keep: bool = False):
         super().__init__(f"{kind}: {detail}" if detail else kind)
@@ -424,19 +424,24 @@ def _discard(path: pathlib.Path) -> pathlib.Path | None:
 
 
 def _verify_image(path: pathlib.Path) -> None:
-    """返った絵を load() まで通す。壊れていれば捨てて描き直し、検査できなければ残して止める（どちらも CodexError）。"""
+    """返った絵を検査する。通らなければ CodexError。
+
+    壊れた絵と、読み出しの失敗（通信・時間切れ・権限・I/O）や ValueError で検査できなかった絵は、捨てて描き直す。
+    画素数の上限・メモリ・Pillow なしは、描き直しても同じなので、絵を残して止める。
+    """
     state, e = IV.inspect(path)
     if state == IV.OK:
         return
+    if state == IV.UNCHECKED and not isinstance(e, (OSError, ValueError)):
+        raise CodexError("gen", f"返った絵を検査できない（{IV.why_unchecked(e)}）（残した絵: {path}）", keep=True)
     if state == IV.BROKEN:
         why = "返った絵が壊れている（画像として読めない）" if isinstance(e, OSError) else f"返った絵が壊れている: {e}"
-        left = _discard(path)
-        raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
-    if isinstance(e, OSError):        # 読み出しの失敗（通信・時間切れ・権限・I/O）。絵が壊れているとは言わない
+    elif isinstance(e, OSError):                  # 絵が壊れているとは言わない
         why = describe(e, "返った絵を読めない", path)
     else:
         why = f"返った絵を検査できない（{IV.why_unchecked(e)}）"
-    raise CodexError("gen", f"{why}（残した絵: {path}）", keep=True)
+    left = _discard(path)
+    raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
 
 
 @contextlib.contextmanager

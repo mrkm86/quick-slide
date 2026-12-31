@@ -1703,16 +1703,21 @@ def t_alt_keeps_line_breaks_apart():
 # --- 利用者の絵の検査（壊れた絵を、入口で止める） ------------------------------
 
 def _user_pictures(root: pathlib.Path) -> dict:
-    """正常な JPEG・PNG と、途中で切れた JPEG（末尾 2 バイト欠け・半分）。"""
+    """正常な JPEG・PNG と、途中で切れた JPEG（末尾 2 バイト欠け・半分・終わりの印だけが欠けて load() も通るもの）。"""
     from PIL import Image
-    # 毎回同じ中身の絵にする（乱数の絵は、末尾 2 バイト欠けでも全画素が復号できることがある）
+    import io
+    import random
+    # 毎回同じ中身の絵にする
     good = Image.linear_gradient("L").resize((800, 450)).convert("RGB")
     good.save(root / "good.jpg", quality=85)
     good.save(root / "good.png")
     data = (root / "good.jpg").read_bytes()
     (root / "tail.jpg").write_bytes(data[:-2])
     (root / "half.jpg").write_bytes(data[:len(data) // 2])
-    return {k: str(root / v) for k, v in (("jpg", "good.jpg"), ("png", "good.png"), ("tail", "tail.jpg"), ("half", "half.jpg"))}
+    noise = io.BytesIO()
+    Image.frombytes("RGB", (800, 450), random.Random(42).randbytes(800 * 450 * 3)).save(noise, "JPEG", quality=85)
+    (root / "eoi.jpg").write_bytes(noise.getvalue()[:-2])
+    return {k: str(root / v) for k, v in (("jpg", "good.jpg"), ("png", "good.png"), ("tail", "tail.jpg"), ("half", "half.jpg"), ("eoi", "eoi.jpg"))}
 
 
 # 画像の読み込みを差し替えて入口を流す
@@ -1763,7 +1768,7 @@ def t_broken_user_pictures():
         "deck --ref": lambda f: ["deck", "--script", p, "--ref", f, "--out", str(root / "out")],
         "revise --attach": lambda f: ["revise", "--script", p, "--page", "1", "--remake", "--attach", f, "--out", str(root / "out")],
     }
-    for bad in ("tail", "half"):
+    for bad in ("tail", "half", "eoi"):
         for name, args in entries.items():
             rc, _, err, calls = run(args(pic[bad]), root, extra_env=missing)
             check(rc == 2 and err.strip() == f"NG: 画像が壊れている: {bad}.jpg" and not calls, f"{name} {bad}: rc={rc} {err}")
@@ -1774,8 +1779,8 @@ def t_broken_user_pictures():
             check(rc == want and "画像が壊れている" not in err and "検査できなかった" not in err, f"{name} {good}: rc={rc} {err}")
 
     n = 0
-    for f in (pic["tail"], pic["half"], pic["jpg"], pic["png"]):
-        broken = pathlib.Path(f).stem in ("tail", "half")
+    for f in (pic["tail"], pic["half"], pic["eoi"], pic["jpg"], pic["png"]):
+        broken = pathlib.Path(f).stem in ("tail", "half", "eoi")
         cases = {**{k: ["--script", p, *v] for k, v in (("--logo", ["--logo", f]), ("--logo-white", ["--logo", pic["jpg"], "--logo-white", f]))},
                  **_convert_scripts(root, f)}
         for kind, args in cases.items():
@@ -1855,6 +1860,12 @@ def t_broken_candidate():
     check(calls == 1 and pair() == first and "検査できない" in said and any(list(d.iterdir()) for d in tries()), f"{calls} {said}")
     logs = sorted(x.name for x in (out / "logs").iterdir())
     check(logs == ["slide-01.jsonl", "slide-01.stderr.txt"], str(logs))
+    from fake_drawer import FLAKY, READ_ERRORS
+    for error in READ_ERRORS:                                            # 1 回だけ読み出せない: 採用せず描き直す
+        for d in tries():
+            shutil.rmtree(d)
+        _, calls = deck("good", 0, FLAKY.format(error=error), redo=True)
+        check(calls == 2 and not tries(), f"{error}: {calls}")
     for inject in ("", stuck):
         _, calls = deck("cut,good", 0, inject, redo=True)
         check(calls == 2 and raw.read_bytes()[-2:] == b"\xff\xd9", f"描き直した絵が入っていない: {calls}")

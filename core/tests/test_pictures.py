@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from common import CLI, check, cli, deck, inspect, png, rules, tmp
-from fake_drawer import STUCK
+from fake_drawer import FLAKY, READ_ERRORS, STUCK
 
 from slidecore import cache as K
 
@@ -301,4 +301,13 @@ def t_unchecked_candidate():
         first = _final(root)
         _, calls = _draw(st, drawer, "good", "revise", root, "--page", "a", "--note", "x", "--remake", ok=1, inject=limit)
         check(calls == 1 and _final(root) == first, f"{drawer}: {calls}")
+
+
+def t_unreadable_candidate():
+    """1 回だけ読み出しに失敗した（I/O・ValueError）ときは、その候補を採用せず描き直す"""
+    for drawer in ("painter", "codex"):
+        for error in READ_ERRORS:
+            st, root = Studio(), deck({"a": ONE})
+            _, calls = _draw(st, drawer, "good", "fill", root, ok=0, inject=FLAKY.format(error=error))
+            check(calls == 2 and len(_final(root)) == 1 and not list(_area(root).glob(".try-*")), f"{drawer} {error}: {calls}")
 
