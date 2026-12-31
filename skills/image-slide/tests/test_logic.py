@@ -1129,11 +1129,11 @@ def t_auth_malformed_is_rc4():
     f = X.freshness(json.dumps({"tokens": {"refresh_token": "r", "access_token": fake_jwt(time.time() + 5 * 86400)},
                                 "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())}).encode())
     check(f["fresh"], f"タイムゾーンの無い時刻で新しいと読めない: {f}")
-    real = X.subprocess.run
+    real = X.OS.run_group
 
-    def slow(*a, **k):
-        raise X.subprocess.TimeoutExpired(a[0], k.get("timeout"))
-    X.subprocess.run = slow
+    def slow(cmd, **k):
+        raise X.subprocess.TimeoutExpired(cmd, k.get("timeout"))
+    X.OS.run_group = slow
     root = tmpdir()
     os.environ["CODEX_HOME"] = str(fake_home(root))
     try:
@@ -1142,7 +1142,7 @@ def t_auth_malformed_is_rc4():
     except X.CodexError as e:
         check(e.kind == "auth" and "秒で終わらなかった" in e.detail, e.detail)
     finally:
-        X.subprocess.run = real
+        X.OS.run_group = real
 
 
 def t_secrets_redacted():

@@ -16,6 +16,7 @@ isolated.require(run="bash core/tests/run.sh")
 CORE = Path(__file__).resolve().parents[1]
 ROOT, WEB = CORE.parent, CORE / "web"
 sys.path.insert(0, str(CORE))
+from slidecore import oscompat as OS  # noqa: E402
 CLI = ROOT / "skills" / "html-slide" / "scripts" / "html_slide.py"
 EXAMPLE = ROOT / "samples" / "decks" / "meeting"
 
@@ -27,6 +28,16 @@ def check(ok, why=""):
 
 def tmp() -> Path:
     return Path(tempfile.mkdtemp(prefix="hsn-"))
+
+
+def run_probe(cmd: list, **kwargs) -> subprocess.CompletedProcess:
+    """`*_probe.mjs` を呼ぶ試験は、みなこれを通す（時間切れの回帰試験 test_stop_interrupted も同じ道を通る）。
+    時間切れ・例外・中断では、node が Chrome を閉じる暇を作る（docs/adr/0068）。"""
+    restore = OS.exit_on_stop()          # node は別の組なので、試験の Python が黙って落ちないようにする
+    try:
+        return OS.run_group(cmd, capture_output=True, **kwargs)
+    finally:
+        restore()
 
 
 def png(path: Path, color=(200, 60, 40), size=(800, 450), alpha=False) -> Path:

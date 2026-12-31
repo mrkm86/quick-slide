@@ -6,7 +6,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from common import ROOT, check, cli, deck, inspect, png, rules, tmp
+from common import ROOT, check, cli, deck, inspect, png, rules, run_probe, tmp
 import isolated
 from slidecore import browser as B
 
@@ -23,9 +23,9 @@ NUM = """<section><h2>件数は半分になった</h2><p id="a" style="font-size
 <svg width="200" height="60"><defs><linearGradient id="g"><stop stop-color="rgb(200,0,0)"/></linearGradient></defs><rect width="200" height="60" fill="url(#g)"/></svg></section>"""
 
 
-def probe(name, *args):
+def probe(name, *args, timeout=300):
     cfg = B.core_cfg()
-    r = subprocess.run([B.node(cfg)[0], str(ROOT / "core" / "tests" / name), *map(str, args)], capture_output=True, env=B.child_env(cfg), timeout=300)
+    r = run_probe([B.node(cfg)[0], str(ROOT / "core" / "tests" / name), *map(str, args)], env=B.child_env(cfg), timeout=timeout)
     check(r.returncode == 0, r.stderr.decode("utf-8", "replace"))
     return json.loads(r.stdout.decode("utf-8").splitlines()[-1])
 
@@ -100,6 +100,10 @@ def t_motion_no_motion():
     check(got == {"still": ["no-motion"], "bare": ["no-motion", "no-title"], "css": [], "fig": []}, str(got))
 
 
+def check_probe(html: Path, timeout: float = 120) -> subprocess.CompletedProcess:
+    return run_probe(["node", str(Path(__file__).with_name("motion_probe.mjs")), str(html), "check"], text=True, encoding="utf-8", timeout=timeout)
+
+
 def t_motion_every_stop():
     """足すだけの段も測る（後から出る地の上の白い字）。同じ名前の別の要素の誤りも残す。画面の検査は、指摘を押すとその段へ移って枠を出す"""
     late = '<section><h2>題が決まる</h2><div style="position:relative;width:900px;height:200px"><div data-step="1" style="position:absolute;inset:0;background:#123"></div><p style="position:relative;color:#fff;padding:40px">先に出ている白い文</p></div></section>'
@@ -112,7 +116,7 @@ def t_motion_every_stop():
     check(late_f and all(s == 0 for _, s in late_f), str(late_f))
     check(sorted((r, s is None) for r, s in twin_f if r == "small-text") == [("small-text", False), ("small-text", True)], str(twin_f))
     check(len({s for r, s in pair_f if r == "text-overlap"}) == 2, f"重なる相手の違う誤りが消えた: {pair_f}")
-    r = subprocess.run(["node", str(Path(__file__).with_name("motion_probe.mjs")), str(out / "deck.html"), "check"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = check_probe(out / "deck.html")
     check(r.returncode == 0, r.stderr)
     got = json.loads(r.stdout)
     check(got["went"]["said"][0][1] == "#1" and all(n > 0 for *_, n in got["went"]["said"]) and {h for _, h, _ in got["went"]["said"]} == {"#1", "#2", "#2.2", "#3", "#3.1"}, str(got["went"]))

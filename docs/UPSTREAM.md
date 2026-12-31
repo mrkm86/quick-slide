@@ -74,8 +74,11 @@ git -C "$work/upstream" merge-base --is-ancestor 89040a88d66e035e8a0ed553efddfbb
 
 ```bash
 OLD=89a5e1aef2304059f08a1c9e02296b5e4b0fc73d
-git diff "$OLD" HEAD:open-slide -- src > "$work/ours.patch"
+git diff --binary "$OLD" HEAD:open-slide -- src > "$work/ours.patch"
+git rev-parse HEAD:open-slide/src/app/favicon.ico > "$work/favicon.sha"
 ```
+
+`--binary` が無いと、控えから `favicon.ico` を当て直せない。
 
 ### 3. 取り込む
 
@@ -83,7 +86,14 @@ git diff "$OLD" HEAD:open-slide -- src > "$work/ours.patch"
 git fetch --no-tags "$work/upstream" core-split
 git subtree merge --prefix=open-slide --squash "$split" \
   -m "open-slide の core を更新する: ${ref}（コミット ${upstream_commit}）"
-git show -s --format=%B HEAD^2          # git-subtree-split が $split であること
+```
+
+**衝突したら（`Automatic merge failed` と出る）、先に手順 4 でコミットまで済ませる。** 衝突したままの `HEAD` は取り込みの前の
+コミットで、下の確かめは別のコミットを見てしまう。取り込みのコミットができたら、次を流す。
+
+```bash
+merge=$(git rev-parse HEAD)             # 取り込みのマージ。手順 5・6 で使う
+git show -s --format=%B "$merge^2"      # git-subtree-split が $split であること
 git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ```
 
@@ -98,9 +108,10 @@ git -C "$work/upstream" show "$ref:LICENSE" | diff - open-slide/LICENSE
 ### 4. ぶつかったとき
 
 このリポで `open-slide/` の中を直していて、上流も同じ所を変えていると、ふつうのマージの衝突になる。
-ファイルを直して `git add` し、`git commit` する。こちらの直しの意図を残し、上流の新しい形に合わせる
+ファイルを直して `git add` し、`git commit --no-edit` する（手順 3 の `-m` の題がそのまま使われる）。こちらの直しの意図を残し、上流の新しい形に合わせる
 （直している所とその理由は [`adr/0066-quick-slide-open-slide-brand.md`](adr/0066-quick-slide-open-slide-brand.md)）。
-`dist/` の衝突は直さない。どちらかを選んで進め、次の作り直しで置き換える。やめるときは `git merge --abort`。
+`dist/` は上流の切り出しに含まれないので、衝突しない（次の作り直しで置き換える）。やめるときは `git merge --abort`。
+コミットしたら、手順 3 の残り（`merge=…` から）を流す。
 
 ### 5. 切り出した物との差を確かめる（dist を作り直す前に）
 
@@ -114,18 +125,39 @@ git diff --name-status "$split^{tree}" HEAD:open-slide -- . \
 ほかの行が出たら、取り込みで混ざった変更なので原因を調べる。上流が新しく足した画面の文に `open-slide` の名前や
 更新の入口があれば、同じ方針で直して ADR に足す。切り出した木の値は、`tests/test_open_slide_dist.py` の
 `UPSTREAM_TREE` にも書いてあるので、合わせて直す。
+
+**次の取り込みのために、この回で次の値を直す**（直さないと、次は古い版と比べる）。新しい値は、前の切り出しが `$split`、
+切り出した木が `git rev-parse "$split^{tree}"`（`git rev-parse "$merge^2^{tree}"` と同じ）。
+
+| 直す所 | 何を |
+|---|---|
+| このファイルの冒頭の「いま入っているのは」 | 版・コミット・切り出した結果 |
+| このファイルの手順 2 | `merge-base --is-ancestor` の後ろの SHA と、「2.6.0 なら」の版と SHA |
+| このファイルの手順 2 | `OLD=` の値と「下は 2.6.0 の値」の版 |
+| このファイルの手順 5 | 「切り出した木は」の版と値（`diff-tree` のコマンドの中も） |
+| `tests/test_open_slide_dist.py` | `UPSTREAM_TREE` の値と、上のコメントの版 |
+| `THIRD-PARTY-NOTICES.md` | 版・タグ・コミット（手順 3） |
+| 版が変わったとき | `core/slidecore/open_slide_workspace.py` の `CORE_VERSION`（手順 3）。版の表記は試験や文書にも残るので `git grep` で探す |
+
 `HEAD:open-slide` はコミットした中身なので、この時点の `dist/` は前の版のもの（作り直してもコミットするまで変わらない）。
 
-2.6.0 の切り出した木は `89a5e1aef2304059f08a1c9e02296b5e4b0fc73d`。取り込んだ直後は
-`git rev-parse HEAD:open-slide` がこの値になる。この木は squash コミットの木なので、どの clone にもあり、
-上流を取り直さずに `git diff-tree -r --name-status 89a5e1aef2304059f08a1c9e02296b5e4b0fc73d HEAD:open-slide` で確かめられる
+2.6.0 の切り出した木は `89a5e1aef2304059f08a1c9e02296b5e4b0fc73d`。取り込みのマージの 2 番目の親（squash コミット）の木は、
+切り出しの木と同じになる。次の 2 行が同じ値であることを見る。
+
+```bash
+git rev-parse "$merge^2^{tree}"
+git rev-parse "$split^{tree}"
+```
+
+`HEAD:open-slide` はこの値にならない（このリポの直しと `dist/` を含む）。squash コミットの木はどの clone にもあるので、
+上流を取り直さずに `git diff-tree -r --name-status 89a5e1aef2304059f08a1c9e02296b5e4b0fc73d HEAD:open-slide` で違いを確かめられる
 （出るのは、足したファイルの `A` と、直したファイルの `M`、作り直した `dist/`）。
 
 上流の履歴が入っていないことは、取り込みのマージの 2 番目の親（squash コミット）で見る。
 squash コミットだけが並ぶ（取り込みの回数と同じ数）。
 
 ```bash
-git log --oneline HEAD^2
+git log --oneline "$merge^2"
 ```
 
 ### 5-2. 直しが残っているかを確かめ、外れたものを当て直す
@@ -136,16 +168,44 @@ git log --oneline HEAD^2
 git diff "$split^{tree}" HEAD:open-slide -- src > "$work/ours-after.patch"
 for p in ours ours-after; do grep -E '^[-+]' "$work/$p.patch" | grep -vE '^(\+\+\+|---)' > "$work/$p.lines"; done
 diff "$work/ours.lines" "$work/ours-after.lines" && echo "直しは同じ"
+git rev-parse HEAD:open-slide/src/app/favicon.ico | diff "$work/favicon.sha" - && echo "favicon.ico は同じ"
 ```
+
+`favicon.ico` はバイナリで、行の比較には中身の違いが出ない。最後の行の SHA で比べる。
 
 差が出たら、上流が同じ所を変えたのか、直しが外れたのかを 1 つずつ見る。一覧から消えたファイルは、直しが丸ごと外れている。
-外れたファイルは、控えから当て直す（衝突したら、手順 4 と同じ考えで直す）。
+外れたファイルは、控えから 1 ファイルずつ当て直し、そのたびにコミットする（衝突したら、手順 4 と同じ考えで直す）。
+**そのファイルに未コミットの変更が無い状態で始める。** やめるときの戻し方は、そのファイルの未コミットの変更をすべて消す。
 
 ```bash
-git apply --3way --directory=open-slide --include="open-slide/src/app/app.tsx" "$work/ours.patch"   # ファイル名は外れたものに
+f=open-slide/src/app/app.tsx            # 外れたファイル（この行だけ書き換える）
+if [ -z "$(git status --porcelain -- "$f")" ]; then
+  git apply --3way --directory=open-slide --include="$f" "$work/ours.patch"
+else
+  echo "未コミットの変更があるので当てない: $f"
+fi
 ```
 
-当て直したあとは `git diff HEAD -- open-slide` で、まだコミットしていない中身も見る。
+「当てない」と出たら、下のコミットと戻すコマンドは流さない（手元の変更がコミットされるか、消える）。
+先にその変更をコミットしてから、もう一度始める。
+
+衝突すると `git apply` は失敗（終了コード 1）し、ファイルに印が付く。`ours` が今の中身（上流の形）、`theirs` が控えの直し。
+直して `git add` する。当て直した中身は `git diff HEAD -- "$f"` で見て、次のファイルに移る前にコミットする。
+
+```bash
+git add "$f"
+git commit -m "open-slide の直しを当て直す" -- "$f"
+```
+
+これはマージではないので、`git merge --abort` は使えない。当て直しをやめるときは（コミットする前に）、そのファイルを戻す。
+先にコミットしたファイルは残る。
+
+```bash
+git checkout HEAD -- "$f"
+```
+
+ファイルの一部だけが外れた所に当てると、外れた所が衝突になる。上流がその所を変えていなければ、`theirs`（控え）の側を選ぶ。
+変えていれば、手順 4 と同じく、上流の新しい形に直しを入れる（`theirs` は前の版が土台なので、そのまま選ぶと上流の変更が消える）。
 
 **試験で気づける範囲**（`tests/test_open_slide_dist.py` の `FastTests`。14 ファイルを 1 つずつ上流の中身に戻して確かめた）:
 
@@ -158,7 +218,7 @@ git apply --3way --directory=open-slide --include="open-slide/src/app/app.tsx" "
 ### 6. 第三者の表示を見直す
 
 ```bash
-git diff --name-status --diff-filter=A HEAD^1 HEAD -- open-slide/src
+git diff --name-status --diff-filter=A "$merge^1" "$merge" -- open-slide/src
 git grep -niE "adapted (from|by)|copied from|based on|ported from|marks from|copyright" -- open-slide/src open-slide/skills open-slide/e2e
 ```
 
@@ -174,11 +234,17 @@ git grep -niE "adapted (from|by)|copied from|based on|ported from|marks from|cop
 python3 tools/open_slide_dist.py update   # 作り直して、dist と控え（tools/open_slide_dist.json）を書き換える
 git add -A open-slide tools/open_slide_dist.json
 python3 tools/open_slide_dist.py check
-QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist
+QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash tests/run.sh -k open_slide_dist -k open_slide_brand_e2e
 ```
 
 `git add -A` は E2E の前にする。`dist` はファイル名が入れ替わり、試験は追跡している一覧（インデックス）と比べる。
-上流の `pnpm-lock.yaml` で `tsdown`・`rolldown`・`typescript` の版が変わっていたら、先に
+`-k open_slide_dist` だけでは、画面の名前とアイコンを本物のブラウザで見る試験（`test_open_slide_brand_e2e`）が選ばれない。
+
+上流が画面の作りを変えると、`test_open_slide_brand_e2e` の画面の操作（開く欄やタブ）が古くなって落ちる。直しが外れたのか
+上流が変えたのかを確かめて、上流の変更なら試験の操作を合わせる。
+
+上流の根の `pnpm-lock.yaml`（切り出しに含まれない。`git -C "$work/upstream" show "$ref:pnpm-lock.yaml"` で見る）で
+`tsdown`・`rolldown`・`typescript` の版が変わっていたら、先に
 `tools/open_slide_dist.py` の `TOOLS` を合わせる（直した道具と通知も一緒にコミットする）。
 
 ### 8. コミットして、全体を確かめる
@@ -191,7 +257,24 @@ git commit -m "open-slide の dist を ${ref} で作り直す"
 git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パスの長さ（200 文字以内）
 ```
 
-`AGENTS.md` の「テスト」と `python3 core/audit/audit.py` も通す。push の前の `public_check` が上流の行に当たったら、
+`AGENTS.md` の「テスト」と `python3 core/audit/audit.py` も通す。全体の通しは、環境変数で有効にする分も付けて流す。
+
+```bash
+QUICK_SLIDE_OPEN_SLIDE_E2E=1 QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh
+QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash core/tests/run.sh
+QUICK_SLIDE_OPEN_SLIDE_E2E=1 bash skills/image-slide/tests/run.sh
+python3 core/audit/audit.py
+```
+
+`QUICK_SLIDE_FRESH_E2E` の書き出しの通し（`test_open_slide_export_e2e`）は、公開の npm の版を入れて見るので、
+取り込んだ `open-slide/` の中身は確かめない。
+
+下の「dist の作り直しと通しまで流した記録」の環境では、空の `HOME` で直接起こした Google Chrome がページを読み込めなかった。
+`--use-mock-keychain` を足すと読めた（headless shell は影響なし。キーチェーンが原因かは直接見ていない）。試験は `tests/live/browser.py` が Google Chrome を
+直接起こすので、使い捨ての `HOME` の user site に、Chrome を起こすときだけこのフラグを足す `usercustomize.py` を置いて流した
+（追跡ファイルは変えていない）。
+
+push の前の `public_check` が上流の行に当たったら、
 例外を足す前に人に確かめる。
 
 ## 実際に通した記録（2026-12-30）
@@ -223,3 +306,55 @@ git ls-files open-slide | awk '{print length($0)}' | sort -rn | head -1   # パ�
 - `src/locale/en.ts` の直しの 1 か所だけを外すと、`test_only_the_listed_upstream_files_are_changed` は落ちなかった
   （記録の 2 件と、名前の試験が落ちた）
 - 流していないもの: 当て直しで衝突が出る場合、`dist/` の作り直しと E2E
+
+## dist の作り直しと通しまで流した記録（2026-12-31）
+
+使い捨ての複製（`git clone --no-local`）で流した。取り込みはこのリポに入れていない。
+
+- 取り込んだ版: 2.6.0 より新しいタグが無かったので、上流の `origin/main`（`9259ebe624c7b0e8fa4b4468e4043ad661456925`・
+  切り出し `5adbbc78b380018c05eb6e2f86b802f272cf5075`・切り出した木 `c7cf456c226fa295e2c2ca1706e7fbdc6ca02825`）。
+  版の表記は 2.6.0 のままで、`CORE_VERSION` は変えていない。`gh` は役の名義を指定する呼び方に置き換えた
+- 手順 1〜6: 衝突は無かった。手順 5 の一覧は 14 ファイル（どれも `M`）で、直しの行は取り込みの前後で同じだった。
+  上流の根の `LICENSE` に差は無い。`src/` に増えたファイルは 12 個で、由来の表示の新しい当たりは無い（原典との比較はしていない）
+- 手順 7・8: `dist` の `update` と `check` は成功した（道具の版は変えていない）。追跡しているパスの最長は 64 文字。
+  `public_check.py tree` は当たりなし（名前の一覧を指定した状態）
+- 全体の通し（取り込みの前と後を、同じ環境で）。使い捨ての `HOME`・置き場・キャッシュ・`TMPDIR` を使い、
+  Google Chrome には `usercustomize.py` で `--use-mock-keychain` を足した（手順 8）。通常の通しの途中の確かめには、
+  実 `HOME` で流したものもある。下の表は、使い捨ての `HOME` で流した数
+
+  | | 取り込みの前 | 取り込みの後 |
+  |---|---|---|
+  | `tests/run.sh`（2 つの E2E つき） | 168 件・skip 4（Windows 向け）・失敗なし | 168 件・skip 4・**1 件失敗** |
+  | `core/tests/run.sh` | 234 件成功 | 234 件成功 |
+  | image-slide の試験 | 96 件成功 | 96 件成功 |
+  | `core/audit/audit.py` | 食い違い 0 件 | 食い違い 0 件 |
+
+- **落ちた 1 件**は `test_open_slide_brand_e2e` の `test_brand_and_visible_text_in_five_languages`。画面の右の欄の
+  「配置」のタブ（`[role=tab]:has(svg.lucide-move)`）を開く操作が、上流の画面の作り替えでタブごと無くなり、失敗する。
+  複製の中でこの 1 項目を外すと、3 件とも通った（表と同じ、使い捨ての `HOME` の環境で確かめた）。**試験は直していない**（本番の取り込みで合わせる）。
+  上流が新しく足した画面（挿入の道具・右クリックのメニューなど）に、この試験の操作は追いついていない
+- 当て直しと衝突（上流の写しで、直している `index.html` の行を変えて切り出し直した）
+  - `git subtree merge` は衝突した。直して `git add`・`git commit --no-edit` で取り込みが終わり、手順 3 の残り・5・6 が流れた
+  - 上流の側を選んで直しを外し、`git apply --3way` で当てると衝突した。`git merge --abort` は使えず、
+    `git checkout HEAD -- <ファイル>` で戻せた。もう一度当てて直せた
+  - 2 ファイルの直しを外し、1 つ目を当ててコミットし、2 つ目が衝突した所でやめた。1 つ目は残り、2 つ目は当てる前に戻った。
+    未コミットの変更があるファイルには当てず、変更は残った
+- 一部だけの欠落（`command-menu.tsx` の「新機能」の直しだけを上流の中身に戻し、`dist` を作り直した）: `FastTests` は
+  10 件とも通り、手順 5 の一覧も変わらず、5-2 の行の差にだけ欠けた行が出た。控えを当てると外れた所が衝突し、
+  控えの側を選ぶと取り込みの直後と同じになった（このファイルは、今回の取り込みで上流が変えていない）
+- 見つけた抜けと直し（直した後の手順は、新しい複製で流し直した。手順 8 の全体の通しは、同じコマンドを流した）
+  - 控えに `--binary` が無く、`favicon.ico` を当て直せなかった。行の比較にも中身の違いが出ないので、SHA の比較を足した
+  - 衝突したまま手順 3 の残りを流すと、取り込みと別のコミットを見る。分けて、取り込みのコミットを `merge` に控える形にした
+  - 手順 5・6 の `HEAD^1`・`HEAD^2` は、当て直しをコミットすると外れる。`$merge` を使う形にした
+  - 次の取り込みで使う値（`OLD` など）を直す指示が足りなかった。表にした
+  - `dist/` は切り出しに含まれず、衝突しない。記述を直した
+  - `-k open_slide_dist` はブランドの試験を選ばない。`-k open_slide_brand_e2e` と、全体の通しの命令を足した
+  - 当て直しの衝突の見方・やめ方と、`git commit --no-edit` を足した。やめ方は未コミットの変更も消すので、
+    変更が無い状態で始め、1 ファイルごとにコミットする形にした
+  - 手順 5 の「`HEAD:open-slide` が切り出しの木の値になる」は誤り。squash コミットの木と切り出しの木を比べる形にした
+  - この記録の環境では、空の `HOME` で直接起こした Google Chrome がページを読み込めず、画面を開く試験が時間切れになった。
+    `--use-mock-keychain` を足すと読めた（手順 8。試験側にこのフラグを足すのは、今回の範囲の外で持ち越し）
+- 空の `HOME` での最初の流しでは、`core` の `test_open_slide_check.t_real_open_slide` も 1 回だけ時間切れ（画面につながらない）
+  になった。原因は特定できていない（表の前後 2 回は成功した）
+- 流していないもの: Windows、版の表記が変わる取り込み（`CORE_VERSION` と次の値の表を実際に直すこと）、
+  更新した版の画面を人の目で見る確認、増えた部品と原典の比較

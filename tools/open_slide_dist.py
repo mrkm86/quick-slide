@@ -64,17 +64,14 @@ def check(package: Path = PACKAGE, record: Path = RECORD) -> list[str]:
 
 def run(cmd: list[str], cwd: Path, timeout: float) -> None:
     """子を自分の組で起こして待つ。落ちたら・時間が切れたら、出力を付けて失敗にする。"""
-    proc = OS.popen_group(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        out, _ = proc.communicate(timeout=timeout)
+        r = OS.run_group(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"時間切れ（{timeout:.0f} 秒）: {' '.join(cmd)}")
-    finally:
-        if proc.poll() is None:
-            OS.kill_group(proc)
-        OS.end_group(proc)
-    if proc.returncode:
-        raise SystemExit(f"失敗（{proc.returncode}）: {' '.join(cmd)}\n{out.decode('utf-8', 'replace')[-3000:]}")
+    except OS.StopFailed as e:
+        raise SystemExit(str(e))
+    if r.returncode:
+        raise SystemExit(f"失敗（{r.returncode}）: {' '.join(cmd)}\n{r.stdout.decode('utf-8', 'replace')[-3000:]}")
 
 
 def pinned(manifest: dict) -> dict:
@@ -106,6 +103,14 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=("check", "verify", "update"))
     cmd = p.parse_args(argv).cmd
+    restore = OS.exit_on_stop()      # 止められても、ビルドの子の組を止めて、一時フォルダを消して終わる
+    try:
+        return _main(cmd)
+    finally:
+        restore()
+
+
+def _main(cmd: str) -> int:
     if cmd == "check":
         problems = check()
     else:

@@ -429,6 +429,8 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
 
     `kill_group` は子が先に終わると戻るので、SIGTERM を無視する孫が組に残る。こちらは組そのものを見る。
     空と分かったあとは、シグナルを送らない（番号が使い回されうる）。Windows は `kill_group`（Job ごと止める）。
+    組に残りがある間、その番号は新しいプロセスの PID にならない。だから、子を回収した後に同じ番号のプロセスが居れば、
+    自分の組はもう空で、いまの組は別物。合図を送る前に毎回確かめる（残る限界は docs/adr/0068）。
     """
     if WINDOWS:
         kill_group(proc, grace=grace)
@@ -437,7 +439,17 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
 
     def alive() -> bool:
         proc.poll()                       # 終わった子を回収する（ゾンビは組に数えられる）
-        return group_alive(proc.pid)      # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
+        if not group_alive(proc.pid):     # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
+            return False
+        if proc.returncode is None:       # 回収していない間は、番号は自分の子のもの
+            return True
+        try:
+            os.kill(proc.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        return False                      # 回収した番号を、別のプロセスが使っている
 
     for force in (False, True):
         if not alive():
@@ -533,6 +545,22 @@ def hold_signals() -> Iterator[None]:
             raise error
 
 
+def stop_reported(proc: subprocess.Popen, *, done: bool, grace: float = 5.0) -> tuple[bool, str]:
+    """合図を保留して `stop_own` し、止まったと扱えなければ stderr に書く。(止まったと扱えるか, 失敗の理由) を返す。
+
+    子を起こした側の後始末はこれを通す。子が正常に終わっていても呼ぶ（組に孫が残りうる）。done は子が正常に終わったか。
+    「確認できない」は、done なら止まったと扱う。理由は `FAILED` のときだけ入る。呼び側は、進行中の例外が無ければ
+    自分の形の例外にする（`with` を抜けた後に送り出せば、進行中の例外があるときはそれが残る）。
+    """
+    with hold_signals():
+        state, why = stop_own(proc, grace=grace)
+        ok = state == STOPPED or (state == UNVERIFIED and done)
+        if not ok:
+            with contextlib.suppress(OSError, ValueError):     # 書けなくても、進行中の例外を上書きしない
+                print(f"NG: {why}", file=sys.stderr, flush=True)
+    return ok, why if state == FAILED else ""
+
+
 def run_group(cmd: list[str], *, timeout: float | None = None, grace: float = 5.0, **kwargs: Any) -> subprocess.CompletedProcess:
     """`subprocess.run` と同じ。ただし子を自分の組で起こし、時間切れ・例外（中断・停止）では SIGKILL の前に組へ
     SIGTERM を送って `grace` 秒待つ（子の node が、起こした Chrome を閉じる暇を作る・docs/adr/0068）。
@@ -556,17 +584,14 @@ def run_group(cmd: list[str], *, timeout: float | None = None, grace: float = 5.
         out, err = proc.communicate(timeout=timeout)
         done = True
     finally:
-        with hold_signals():
-            state, why = stop_own(proc, grace=grace)
+        with hold_signals():        # 口を閉じ終わるまで保留する
             # 正常に終わった子の「確認できない」は成功（Job を作れない Windows で、毎回失敗にしない）
-            ok = state == STOPPED or (state == UNVERIFIED and done)
+            ok, failed = stop_reported(proc, done=done, grace=grace)
             if ok:
                 with proc:          # 口を閉じて回収する。止まっていないかもしれないときは、読み取り中の口で固まりうる
                     pass
-            else:
-                print(f"NG: {why}", file=sys.stderr, flush=True)
-    if state == FAILED:
-        raise StopFailed(why)
+    if failed:
+        raise StopFailed(failed)
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
