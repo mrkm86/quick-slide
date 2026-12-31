@@ -38,6 +38,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
@@ -444,12 +445,25 @@ def _verify_image(path: pathlib.Path) -> None:
     raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
 
 
-_ATTEMPT_PREFIX = ".try-"       # 試行ごとの候補を置くフォルダの名前の頭
+# 試行ごとの候補を置くフォルダの名前は「.try-」＋16 進 32 桁。利用者のフォルダと取り違えないように、この形だけを試行フォルダと見る
+_ATTEMPT_PREFIX = ".try-"
+_ATTEMPT_NAME = re.compile(re.escape(_ATTEMPT_PREFIX) + r"[0-9a-f]{32}")
 
 
 def is_attempt_dir(name: str) -> bool:
     """attempt_path が作ったフォルダの名前か。資料を写す・走査する側は、これで残った候補を除く。"""
-    return name.startswith(_ATTEMPT_PREFIX)
+    return _ATTEMPT_NAME.fullmatch(name) is not None
+
+
+def _new_attempt_dir(parent: pathlib.Path) -> pathlib.Path:
+    """新しい試行フォルダ。権限は指定しない（umask のまま）。同じ名前があれば、別の名前で作り直す。"""
+    while True:
+        folder = parent / f"{_ATTEMPT_PREFIX}{uuid.uuid4().hex}"
+        try:
+            folder.mkdir(exist_ok=False)
+            return folder
+        except FileExistsError:
+            continue
 
 
 @contextlib.contextmanager
@@ -460,7 +474,7 @@ def attempt_path(dest: pathlib.Path):
     """
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        folder = pathlib.Path(tempfile.mkdtemp(prefix=_ATTEMPT_PREFIX, dir=dest.parent))
+        folder = _new_attempt_dir(dest.parent)
     except OSError as e:
         raise CodexError("gen", describe(e, "候補の置き場を作れない", dest.parent))
     keep = False

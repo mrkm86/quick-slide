@@ -265,17 +265,23 @@ class OpenSlideExportTests(unittest.TestCase):
             (area / "gen-a.png").write_bytes(b"picture")
             self.assertTrue(candidate.is_file())
             kept.append(((area / "gen-a.png").relative_to(self.ws), candidate.relative_to(self.ws)))
+        # 利用者の置いた、名前が似ているだけのフォルダと、試行フォルダと同じ名前の通常ファイルは写す
+        mine = [Path("assets") / ".try-moodboard" / "photo.png", Path("assets") / f".try-{'0' * 32}"]
+        for path in mine:
+            (self.ws / path).parent.mkdir(exist_ok=True)
+            (self.ws / path).write_bytes(b"mine")
         seen, real = [], X.start_server
 
         def look(run, copy, node, env):
             seen.extend((copy / picture).is_file() for picture, _ in kept)
             seen.extend(not (copy / candidate.parent).exists() for _, candidate in kept)
+            seen.extend((copy / path).is_file() for path in mine)
             return real(run, copy, node, env)
 
         with mock.patch.object(X, "start_server", look):
             rc, err = self.export("--format", "pdf")
         self.assertEqual(rc, 0, err)
-        self.assertEqual(seen, [True] * 4, "絵が写っていないか、候補が写った")
+        self.assertEqual(seen, [True] * 6, "絵か利用者のファイルが写っていないか、候補が写った")
         self.assertTrue(all((self.ws / candidate).is_file() for _, candidate in kept))    # 元は消さない
 
     def test_all_formats_replace_existing_output(self) -> None:

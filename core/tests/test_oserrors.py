@@ -357,6 +357,33 @@ def t_candidates_are_not_material():
     check((P._material(d, None), P._files(d / "taste")) == before, "残した候補を素材に数えた")
 
 
+def t_user_try_folders_are_material():
+    """利用者の .try- で始まるフォルダや、試行フォルダと同じ名前の通常ファイルは、素材に数える。除くのはアプリが作る形のフォルダだけ"""
+    from slidecore import partial as P
+
+    d = tmp()
+    hex32 = "0123456789abcdef" * 2
+    names = [".try-moodboard", ".try-" + hex32[:-1], ".try-" + hex32 + "0", ".try-" + hex32[:-1] + "g",
+             ".try-" + hex32.upper(), "x.try-" + hex32]
+    pictures = [d / name / "photo.png" for name in names] + [d / "plain" / f".try-{hex32}"]
+    for path in pictures:
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"before")
+    for path in pictures:
+        before = P._material(d, None), P._files(d)
+        path.write_bytes(b"after, longer")
+        if path.suffix == ".png":                              # 素材の印は、拡張子が素材のものだけを数える
+            check(P._material(d, None) != before[0], f"素材の印が変わらない: {path.relative_to(d)}")
+        check(P._files(d) != before[1], f"ファイルの印が変わらない: {path.relative_to(d)}")
+
+    made = set()
+    for _ in range(50):
+        with X.attempt_path(d / "a.png") as candidate:
+            check(candidate.parent.is_dir() and X.is_attempt_dir(candidate.parent.name), candidate.parent.name)
+            made.add(candidate.parent.name)
+    check(len(made) == 50 and not any(map(X.is_attempt_dir, names)), "試行フォルダの名前の判定が違う")
+
+
 def t_check_catch_all():
     """open-slide-check の包括の捕捉は、通信と時間切れをファイルの失敗にしない。終了コードは 0 のまま"""
     table = (
