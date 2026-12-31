@@ -28,7 +28,6 @@ from slidecore import browser as B
 from slidecore import open_slide_workspace as WS
 from slidecore import oscompat as OS
 from slidecore import places as PL
-from slidecore.codex_run import is_attempt_dir
 from slidecore.open_slide_workspace import Stop
 from slidecore.oserrors import describe
 
@@ -250,8 +249,7 @@ def copy_tree(run: Run, root: Path, src: Path, dst: Path) -> None:
 
     def ignore(folder: str, names: list[str]) -> set[str]:
         run.left()
-        # 描き手の残した候補（絵の置き場を資料の中にしたとき）は、書き出しに混ぜない
-        skip = {n for n in names if n in ("node_modules", ".git") or (is_attempt_dir(n) and (Path(folder) / n).is_dir())}
+        skip = {n for n in names if n in ("node_modules", ".git")}
         here = Path(folder).resolve()
         for name in set(names) - skip:
             entry = Path(folder) / name

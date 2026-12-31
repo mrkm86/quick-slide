@@ -38,13 +38,11 @@ import sys
 import tempfile
 import threading
 import time
-import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
-from . import image_validation as IV
 from . import oscompat as OS
-from .oserrors import describe
+from .oserrors import describe, is_network_or_timeout
 
 REFRESH_DAYS = 7          # 期限が読めないトークンだけの予備。codex はそのとき最後の更新から8日で更新しに行く（manager.rs の TOKEN_REFRESH_INTERVAL）
 MIN_LEFT_HOURS = 3        # 期限までこれより短ければ、先に更新する（ワーカーの中で期限が来ると、並列で同じ refresh token を奪い合う）
@@ -68,13 +66,11 @@ WRAPPER_REFS = ("The attached image(s) are reference images. Pass them to the im
 
 
 class CodexError(Exception):
-    """kind: auth（止める・rc=4）/ rate（枠切れ）/ gen（描けなかった）/ timeout / band（帯が空いていない）/ stopped（止めた）。
+    """kind: auth（止める・rc=4）/ rate（枠切れ）/ gen（描けなかった）/ timeout / band（帯が空いていない）/ stopped（止めた）。"""
 
-    keep は、描いた候補を消さずに残して止める失敗（画素数の上限・メモリ・Pillow が無く、描き直しても検査できない）。"""
-
-    def __init__(self, kind: str, detail: str = "", retry_after: int | None = None, keep: bool = False):
+    def __init__(self, kind: str, detail: str = "", retry_after: int | None = None):
         super().__init__(f"{kind}: {detail}" if detail else kind)
-        self.kind, self.detail, self.retry_after, self.keep = kind, detail, retry_after, keep
+        self.kind, self.detail, self.retry_after = kind, detail, retry_after
 
 
 # --- 認証 ---------------------------------------------------------------------------
@@ -321,11 +317,10 @@ def failure_lines(jsonl: str, stderr: str) -> str:
 
 
 def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], dest: pathlib.Path,
-             log_dir: pathlib.Path, *, timeout: int, should_stop=lambda: False, shape: str = "landscape 16:9",
-             name: str | None = None) -> dict:
+             log_dir: pathlib.Path, *, timeout: int, should_stop=lambda: False, shape: str = "landscape 16:9") -> dict:
     """1枚描いて dest に置く。{seconds, worker_refreshed, extra_images}。失敗は CodexError。
 
-    shape は絵の形（既定は 16:9 の横長。html-slide の画像の枠は縦長・正方形もある）。name はログの名前にするページ名（省けば dest の名前）。
+    shape は絵の形（既定は 16:9 の横長。html-slide の画像の枠は縦長・正方形もある）。
 
     指示はファイルに書いてから stdin につなぐ（パイプに書き込む途中で詰まると、停止も時間切れも効かなくなるため）。
     隔離ホームと作業フォルダは、作った直後から後始末の対象にする。ログは書き終えたあとに秘密を伏せる。
@@ -333,7 +328,7 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
     home = work = None
     started = time.monotonic()
     secrets = secrets_of(snapshot)
-    page = name or dest.name.split(".")[0]
+    page = dest.name.split(".")[0]          # slide-01.try.png → slide-01（候補の印はログの名前に持ち込まない）
     out_log, err_log = log_dir / (page + ".jsonl"), log_dir / (page + ".stderr.txt")
     try:
         home = _private_home(snapshot)
@@ -410,82 +405,20 @@ def _publish_logs(home: pathlib.Path, out_log: pathlib.Path, err_log: pathlib.Pa
         pass   # ログが書けなくても、隔離ホームの後始末（秘密の削除）は続ける
 
 
-def _discard(path: pathlib.Path) -> pathlib.Path | None:
-    """壊れた候補を消す。消せなければ別の名前に退ける。戻り値は残った物の場所（消せたら None）。"""
-    try:
-        path.unlink(missing_ok=True)
-        return None
-    except OSError:
-        aside = path.with_name(path.name + ".broken")
-        try:
-            OS.replace(path, aside)
-            return aside
-        except OSError:
-            return path
-
-
 def _verify_image(path: pathlib.Path) -> None:
-    """返った絵を検査する。通らなければ CodexError。
-
-    壊れた絵と、読み出しの失敗（通信・時間切れ・権限・I/O）や ValueError で検査できなかった絵は、捨てて描き直す。
-    画素数の上限・メモリ・Pillow なしは、描き直しても同じなので、絵を残して止める。
-    """
-    state, e = IV.inspect(path)
-    if state == IV.OK:
-        return
-    if state == IV.UNCHECKED and not isinstance(e, (OSError, ValueError)):
-        raise CodexError("gen", f"返った絵を検査できない（{IV.why_unchecked(e)}）（残した絵: {path}）", keep=True)
-    if state == IV.BROKEN:
-        why = "返った絵が壊れている（画像として読めない）" if isinstance(e, OSError) else f"返った絵が壊れている: {e}"
-    elif isinstance(e, OSError):                  # 絵が壊れているとは言わない
-        why = describe(e, "返った絵を読めない", path)
-    else:
-        why = f"返った絵を検査できない（{IV.why_unchecked(e)}）"
-    left = _discard(path)
-    raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
-
-
-# 試行ごとの候補を置くフォルダの名前は「.try-」＋16 進 32 桁。利用者のフォルダと取り違えないように、この形だけを試行フォルダと見る
-_ATTEMPT_PREFIX = ".try-"
-_ATTEMPT_NAME = re.compile(re.escape(_ATTEMPT_PREFIX) + r"[0-9a-f]{32}")
-
-
-def is_attempt_dir(name: str) -> bool:
-    """attempt_path が作ったフォルダの名前か。資料を写す・走査する側は、これで残った候補を除く。"""
-    return _ATTEMPT_NAME.fullmatch(name) is not None
-
-
-def _new_attempt_dir(parent: pathlib.Path) -> pathlib.Path:
-    """新しい試行フォルダ。権限は指定しない（umask のまま）。同じ名前があれば、別の名前で作り直す。"""
-    while True:
-        folder = parent / f"{_ATTEMPT_PREFIX}{uuid.uuid4().hex}"
-        try:
-            folder.mkdir(exist_ok=False)
-            return folder
-        except FileExistsError:
-            continue
-
-
-@contextlib.contextmanager
-def attempt_path(dest: pathlib.Path):
-    """この試行だけの候補の置き場。新しいフォルダの中の、dest と同じ名前のパスを返す（前の絵が残っていることが無い）。
-
-    dest と同じファイルシステムに作り、終わったら消す。検査できなかった候補（keep）だけは残す。
-    """
+    from PIL import Image
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        folder = _new_attempt_dir(dest.parent)
-    except OSError as e:
-        raise CodexError("gen", describe(e, "候補の置き場を作れない", dest.parent))
-    keep = False
-    try:
-        yield folder / dest.name
-    except CodexError as e:
-        keep = e.keep
-        raise
-    finally:
-        if not keep:
-            shutil.rmtree(folder, ignore_errors=True)      # 消せなくても、元の失敗を言い換えない
+        with Image.open(path) as im:
+            im.verify()
+    except Exception as e:
+        path.unlink(missing_ok=True)
+        if not isinstance(e, OSError):
+            why = f"返った絵が壊れている: {e}"
+        elif e.errno is None and not is_network_or_timeout(e):
+            why = "返った絵が壊れている（画像として読めない）"
+        else:                        # 読み出しの失敗（通信・時間切れ・権限・I/O）。絵が壊れているとは言わない
+            why = describe(e, "返った絵を読めない", path)
+        raise CodexError("gen", why)
 
 
 # --- 並列 ------------------------------------------------------------------------------
@@ -535,7 +468,7 @@ class Runner:
                     with self.lock:
                         self.pause_until = max(self.pause_until, time.monotonic() + wait)
                     self.log(f"  枠切れ。{wait} 秒待って続ける")
-                if e.kind not in self.RETRY_KINDS or e.keep or attempt == self.attempts:
+                if e.kind not in self.RETRY_KINDS or attempt == self.attempts:
                     return item, None, e
                 self.log(f"  {item['no']}枚目: {e.kind}（{attempt}回目）。描き直す")
         return item, None, last

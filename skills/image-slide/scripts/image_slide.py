@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import shutil
 import json
 import pathlib
@@ -64,13 +63,13 @@ def out_root(cfg: dict) -> pathlib.Path:
     return PL.out_root("image-slide", cfg)
 
 
-def _image_arg(p, what, *, quiet: bool = False) -> pathlib.Path:
+def _image_arg(p, what) -> pathlib.Path:
     q = pathlib.Path(p).expanduser().resolve()
     if not q.is_file():
         raise S.ScriptError(f"{what} が無い: {q}")
     if q.suffix.lower() not in S.IMAGE_EXTS:
         raise S.ScriptError(f"{what} は {' / '.join(S.IMAGE_EXTS)} のどれか: {q.name}")
-    problem = IV.user_problem(q, quiet=quiet)
+    problem = IV.user_problem(q)
     if problem:
         raise S.ScriptError(problem)
     return q
@@ -83,9 +82,8 @@ def plan(a, cfg: dict, page_numbers: bool | None = None) -> dict:
     if page_numbers is not None:
         deck["page_numbers"] = page_numbers
     theme = S.load_theme(a.theme or deck["theme"], deck["dir"], cfg)
-    # ロゴは下で read_logo が読み、読めなければ必ず止まるので、「検査できなかった」は言わない
-    logo = _image_arg(a.logo, "ロゴ（--logo）", quiet=True) if a.logo else None
-    logo_white = _image_arg(a.logo_white, "白いロゴ（--logo-white）", quiet=True) if getattr(a, "logo_white", None) else None
+    logo = _image_arg(a.logo, "ロゴ（--logo）") if a.logo else None
+    logo_white = _image_arg(a.logo_white, "白いロゴ（--logo-white）") if getattr(a, "logo_white", None) else None
     if logo_white and not logo:
         raise S.ScriptError("--logo-white は --logo と一緒に渡す")
     if logo_white:
@@ -376,53 +374,53 @@ def cmd_deck(a) -> int:
                       if pl["logo"] and any(pg["bleed"] for pg in todo) else None)
 
         def work(pg, attempt, last):
-            """1回ぶん。候補はこの試行だけのフォルダに描き、受け入れたときだけ絵と鍵（.json）を一緒に入れ替える。
+            """1回ぶん。候補は別名（.try.png）に描き、受け入れたときだけ絵と鍵（.json）を一緒に入れ替える。
             途中で落ちても、前の絵と前の鍵の組は崩れない（描き直しに失敗した絵を、次の実行で使い回さない）。"""
             text = pg["text"]
             if last is not None and last.kind == "band":
                 text += "\n\n" + C.band_notice(last.detail)
             if last is not None and last.kind == "chrome":
                 text += "\n\n" + chrome_notice(last.detail)
-            meta_tmp = pg["meta"].with_suffix(".json.tmp")
+            cand = pg["raw"].with_name(pg["raw"].stem + ".try.png")
             try:
-                with X.attempt_path(pg["raw"]) as cand:
-                    got = X.generate(cli, auth["snapshot"], text, pg["refs"], cand, out / "logs",
-                                     timeout=timeout, should_stop=runner.stop.is_set, name=pg["raw"].stem)
-                    band = None
-                    if pg["needs_band"]:
-                        im, _ = C.normalize(cand, theme["background"])
-                        band = C.band_check(im)
-                        if not band["ok"] and attempt < attempts:
-                            raise X.CodexError("band", band)
-                    chrome = None
-                    if pg["bleed"]:   # 全面に描かせたページ: フッタ・ページ番号を載せる所だけ見る（ADR 0019）
-                        im, _ = C.normalize(cand, theme["background"])
-                        chrome = C.chrome_check(im, bottom_row(im, pg, deck, pl, theme, check_font, check_logo)["boxes"], theme)
-                        if not chrome["ok"] and attempt < attempts:
-                            raise X.CodexError("chrome", chrome)
-                    meta = {"key": pg["key"], "attempts": attempt, "seconds": got["seconds"],
-                            "band_ok": None if band is None else band["ok"],
-                            "chrome_ok": None if chrome is None else chrome["ok"],
-                            "worker_refreshed": got["worker_refreshed"], "extra_images": got["extra_images"],
-                            **({"revision": pg["revision"]} if pg.get("revision") else {})}
-                    # 入れ替えの順: 新しい鍵を一時ファイルに書き切る → 古い鍵を消す → 絵を入れ替える → 鍵を入れ替える。
-                    # どこで落ちても「新しい絵＋古い鍵」の組は残らない（鍵が無ければ次の実行で描き直すだけ）
-                    meta_tmp.write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
-                    pg["meta"].unlink(missing_ok=True)
-                    cand.replace(pg["raw"])
-                    meta_tmp.replace(pg["meta"])
-                    return meta
+                got = X.generate(cli, auth["snapshot"], text, pg["refs"], cand, out / "logs",
+                                 timeout=timeout, should_stop=runner.stop.is_set)
+                band = None
+                if pg["needs_band"]:
+                    im, _ = C.normalize(cand, theme["background"])
+                    band = C.band_check(im)
+                    if not band["ok"] and attempt < attempts:
+                        raise X.CodexError("band", band)
+                chrome = None
+                if pg["bleed"]:   # 全面に描かせたページ: フッタ・ページ番号を載せる所だけ見る（ADR 0019）
+                    im, _ = C.normalize(cand, theme["background"])
+                    chrome = C.chrome_check(im, bottom_row(im, pg, deck, pl, theme, check_font, check_logo)["boxes"], theme)
+                    if not chrome["ok"] and attempt < attempts:
+                        raise X.CodexError("chrome", chrome)
+                meta = {"key": pg["key"], "attempts": attempt, "seconds": got["seconds"],
+                        "band_ok": None if band is None else band["ok"],
+                        "chrome_ok": None if chrome is None else chrome["ok"],
+                        "worker_refreshed": got["worker_refreshed"], "extra_images": got["extra_images"],
+                        **({"revision": pg["revision"]} if pg.get("revision") else {})}
+                # 入れ替えの順: 新しい鍵を一時ファイルに書き切る → 古い鍵を消す → 絵を入れ替える → 鍵を入れ替える。
+                # どこで落ちても「新しい絵＋古い鍵」の組は残らない（鍵が無ければ次の実行で描き直すだけ）
+                meta_tmp = pg["meta"].with_suffix(".json.tmp")
+                meta_tmp.write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
+                pg["meta"].unlink(missing_ok=True)
+                cand.replace(pg["raw"])
+                meta_tmp.replace(pg["meta"])
+                return meta
             except OSError as e:
                 raise X.CodexError("gen", describe(e, "絵か鍵を書けなかった"))
             finally:
-                with contextlib.suppress(OSError):              # 後始末の失敗で、元の失敗を言い換えない
-                    meta_tmp.unlink(missing_ok=True)
+                cand.unlink(missing_ok=True)
+                pg["meta"].with_suffix(".json.tmp").unlink(missing_ok=True)
 
         log(f"並列 {runner.max_parallel} で描く（1枚の上限 {timeout} 秒・試行 {attempts} 回まで）")
         results = runner.run(todo, work)
         for pg, res, err in results:
             pg["gen"] = {**res, "status": "generated"} if err is None else {"status": "failed", "error": err.kind,
-                                                                           "detail": str(err.detail) if err.keep else str(err.detail)[:300]}
+                                                                           "detail": str(err.detail)[:300]}
         refreshed = sum(1 for _, res, _ in results if res and res.get("worker_refreshed"))
         auth_report["worker_refreshed"] = refreshed
         if refreshed:

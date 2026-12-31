@@ -1094,7 +1094,7 @@ def t_failed_redo_keeps_old_pair():
     check(rc == 1, f"描き直しの失敗が rc=1 にならない: {rc} {se}")
     check((rawdir(root, out) / "slide-02.png").read_bytes() == raw2, "失敗した描き直しの絵が raw に入った（次の実行で使い回される）")
     check((rawdir(root, out) / "slide-02.json").read_text(encoding="utf-8") == meta2, "鍵が書き換わった")
-    check(not list(rawdir(root, out).glob(".try-*")), "候補の絵が残った")
+    check(not list(rawdir(root, out).glob("*.try.png")), "候補の絵が残った")
 
 
 def t_private_home_cleanup():
@@ -1703,10 +1703,8 @@ def t_alt_keeps_line_breaks_apart():
 # --- 利用者の絵の検査（壊れた絵を、入口で止める） ------------------------------
 
 def _user_pictures(root: pathlib.Path) -> dict:
-    """正常な JPEG・PNG と、途中で切れた JPEG（末尾 2 バイト欠け・半分・終わりの印だけが欠けて load() も通るもの）。"""
+    """正常な JPEG・PNG と、途中で切れた JPEG（末尾 2 バイト欠け・半分）。"""
     from PIL import Image
-    import io
-    import random
     # 毎回同じ中身の絵にする
     good = Image.linear_gradient("L").resize((800, 450)).convert("RGB")
     good.save(root / "good.jpg", quality=85)
@@ -1714,10 +1712,7 @@ def _user_pictures(root: pathlib.Path) -> dict:
     data = (root / "good.jpg").read_bytes()
     (root / "tail.jpg").write_bytes(data[:-2])
     (root / "half.jpg").write_bytes(data[:len(data) // 2])
-    noise = io.BytesIO()
-    Image.frombytes("RGB", (800, 450), random.Random(42).randbytes(800 * 450 * 3)).save(noise, "JPEG", quality=85)
-    (root / "eoi.jpg").write_bytes(noise.getvalue()[:-2])
-    return {k: str(root / v) for k, v in (("jpg", "good.jpg"), ("png", "good.png"), ("tail", "tail.jpg"), ("half", "half.jpg"), ("eoi", "eoi.jpg"))}
+    return {k: str(root / v) for k, v in (("jpg", "good.jpg"), ("png", "good.png"), ("tail", "tail.jpg"), ("half", "half.jpg"))}
 
 
 # 画像の読み込みを差し替えて入口を流す
@@ -1732,12 +1727,11 @@ sys.meta_path.insert(0, _NoPillow())
 TINY_LIMIT = "from PIL import Image\nImage.MAX_IMAGE_PIXELS = 100\n"
 
 
-def run_injected(args, root: pathlib.Path, prelude: str, extra_env=None):
-    """prelude を先に実行してから入口を流す。(rc, stdout, stderr)。extra_env が無ければ、codex は無い場所を指す。"""
+def run_injected(args, root: pathlib.Path, prelude: str):
+    """prelude を先に実行してから入口を流す。(rc, stdout, stderr)。codex は無い場所を指す。"""
     code = prelude + f"\nimport runpy, sys\nsys.argv = {[str(ENTRY), *args]!r}\nrunpy.run_path({str(ENTRY)!r}, run_name='__main__')\n"
     env = {**os.environ, "IMAGE_SLIDE_CODEX": str(root / "no-codex"), "CODEX_HOME": str(fake_home(root)),
-           "IMAGE_SLIDE_CONFIG": str(root / "no-config.yaml"), "IMAGE_SLIDE_CACHE": str(root / "cache"), "QUICK_SLIDE_HOME": str(root / "home"),
-           **(extra_env or {})}
+           "IMAGE_SLIDE_CONFIG": str(root / "no-config.yaml"), "IMAGE_SLIDE_CACHE": str(root / "cache"), "QUICK_SLIDE_HOME": str(root / "home")}
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
@@ -1768,7 +1762,7 @@ def t_broken_user_pictures():
         "deck --ref": lambda f: ["deck", "--script", p, "--ref", f, "--out", str(root / "out")],
         "revise --attach": lambda f: ["revise", "--script", p, "--page", "1", "--remake", "--attach", f, "--out", str(root / "out")],
     }
-    for bad in ("tail", "half", "eoi"):
+    for bad in ("tail", "half"):
         for name, args in entries.items():
             rc, _, err, calls = run(args(pic[bad]), root, extra_env=missing)
             check(rc == 2 and err.strip() == f"NG: 画像が壊れている: {bad}.jpg" and not calls, f"{name} {bad}: rc={rc} {err}")
@@ -1779,8 +1773,8 @@ def t_broken_user_pictures():
             check(rc == want and "画像が壊れている" not in err and "検査できなかった" not in err, f"{name} {good}: rc={rc} {err}")
 
     n = 0
-    for f in (pic["tail"], pic["half"], pic["eoi"], pic["jpg"], pic["png"]):
-        broken = pathlib.Path(f).stem in ("tail", "half", "eoi")
+    for f in (pic["tail"], pic["half"], pic["jpg"], pic["png"]):
+        broken = pathlib.Path(f).stem in ("tail", "half")
         cases = {**{k: ["--script", p, *v] for k, v in (("--logo", ["--logo", f]), ("--logo-white", ["--logo", pic["jpg"], "--logo-white", f]))},
                  **_convert_scripts(root, f)}
         for kind, args in cases.items():
@@ -1794,81 +1788,23 @@ def t_broken_user_pictures():
 
 
 def t_unchecked_user_pictures():
-    """Pillow が無い・上限を超える・JPEG でも PNG でもない絵は、壊れと言わずに 1 行出して通す（ロゴは今までどおり止める）。"""
-    from PIL import Image
+    """Pillow が無い・上限を超える絵は、壊れと言わずに 1 行出して通す（check のロゴは、描くために読むので止まる）。"""
     root = tmpdir()
     pic = _user_pictures(root)
     p = str(write_script(root, {"slides": [{"type": "statement", "headline": "主張"}]}))
     f = pic["jpg"]
-    for why, prelude in (("Pillow が無い", NO_PILLOW), ("大きすぎて読み切れない", TINY_LIMIT)):
-        warned = f"警告: 画像を検査できなかった（{why}）: good.jpg"
-        rc, _, err = run_injected(["check", "--script", p, "--ref", f, "--ref", f], root, prelude)
+    warned = "警告: 画像を検査できなかった: good.jpg"
+    for why, prelude in (("no-pillow", NO_PILLOW), ("limit", TINY_LIMIT)):
+        rc, _, err = run_injected(["check", "--script", p, "--ref", f], root, prelude)
         check(rc == 0 and err.strip() == warned, f"{why} check --ref: rc={rc} {err}")
         rc, _, err = run_injected(["check", "--script", p, "--logo", f], root, prelude)
-        check(rc == 2 and err.strip() == f"NG: ロゴの画像が読めない（{why}）: good.jpg", f"{why} check --logo: rc={rc} {err}")
+        check(rc != 0 and "画像が壊れている" not in err, f"{why} check --logo: rc={rc} {err}")
         for args in (["deck", "--script", p, "--ref", f], ["revise", "--script", p, "--page", "1", "--remake", "--attach", f]):
             rc, _, err = run_injected([*args, "--out", str(root / "out")], root, prelude)
-            check(rc == 4 and err.count(warned) == 1 and "画像が壊れている" not in err and "Traceback" not in err, f"{why} {args[0]}: rc={rc} {err}")
-        to = root / f"converted-{len(why)}"
-        rc, so, err = run_injected(["convert", str(to), "--script", p, "--logo", f, "--logo-white", f], root, prelude)
-        check(rc == 0 and so.strip() == str(to.resolve() / "deck.json") and err.count(warned) == 1, f"{why} convert: rc={rc} {so} {err}")
-
-    (root / "text.png").write_bytes(b"not a picture")
-    Image.open(f).save(root / "whole.webp")
-    (root / "cut.webp").write_bytes((root / "whole.webp").read_bytes()[:200])
-    (root / "extra.jpg").write_bytes(pathlib.Path(f).read_bytes() + b"x" * 5000)
-    for name in ("text.png", "cut.webp"):
-        rc, _, err, _ = run(["check", "--script", p, "--ref", str(root / name)], root)
-        check(rc == 0 and err.strip() == f"警告: 画像を検査できなかった（中身が JPEG・PNG の形ではない）: {name}", f"{name}: rc={rc} {err}")
-    rc, _, err, _ = run(["check", "--script", p, "--ref", str(root / "extra.jpg")], root)
-    check(rc == 0 and not err.strip(), f"末尾に余分のある JPEG を止めた: {rc} {err}")
-
-
-def t_broken_candidate():
-    """deck: 描き手が切れた絵を返したら採用せず描き直す。描けなければ前の絵と鍵のまま。消せない・検査できないも同じ。"""
-    from fake_drawer import STUCK
-    root = tmpdir()
-    p = str(write_script(root, {"slides": [{"type": "statement", "headline": "主張"}]}))
-    out = root / "out"
-    raw, meta = rawdir(root, out) / "slide-01.png", rawdir(root, out) / "slide-01.json"
-    stuck = STUCK.format(core=str(HERE.parents[2] / "core"))
-    n = 0
-
-    def deck(plan, ok, inject="", redo=False):
-        nonlocal n
-        n += 1
-        log = root / f"plan-{n}"
-        args = ["deck", "--script", p, "--style", "standard", "--out", str(out), "--format", "png", *(["--redo", "1"] if redo else [])]
-        rc, so, se = run_injected(args, root, inject, {"IMAGE_SLIDE_CODEX": runnable(HERE.parents[2] / "core" / "tests" / "fake_drawer.py"),
-                                                       "PLAN": plan, "PLAN_LOG": str(log)})
-        check(rc == ok and "Traceback" not in se, f"{plan}: rc={rc}（{ok} のはず） {so} {se}")
-        return se, len(list(log.iterdir())) if log.exists() else 0
-
-    pair = lambda: (raw.read_bytes(), meta.read_bytes())  # noqa: E731
-    tries = lambda: list(rawdir(root, out).glob(".try-*"))  # noqa: E731
-    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("nothing", "")):
-        _, calls = deck(plan, 1, inject)
-        check(calls == 2 and not raw.exists(), f"初回 {plan}: {calls}")
-    deck("cut,good", 0)
-    first = pair()
-    for p_ in rawdir(root, out).glob(".try-*"):                          # 前の回で消せずに残した分を片づけてから数える
-        shutil.rmtree(p_)
-    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("cut,fail", stuck), ("nothing", "")):
-        _, calls = deck(plan, 1, inject, redo=True)
-        check(calls == 2 and pair() == first, f"描き直し {plan}: {calls}")
-    said, calls = deck("good", 1, TINY_LIMIT, redo=True)
-    check(calls == 1 and pair() == first and "検査できない" in said and any(list(d.iterdir()) for d in tries()), f"{calls} {said}")
-    logs = sorted(x.name for x in (out / "logs").iterdir())
-    check(logs == ["slide-01.jsonl", "slide-01.stderr.txt"], str(logs))
-    from fake_drawer import FLAKY, READ_ERRORS
-    for error in READ_ERRORS:                                            # 1 回だけ読み出せない: 採用せず描き直す
-        for d in tries():
-            shutil.rmtree(d)
-        _, calls = deck("good", 0, FLAKY.format(error=error), redo=True)
-        check(calls == 2 and not tries(), f"{error}: {calls}")
-    for inject in ("", stuck):
-        _, calls = deck("cut,good", 0, inject, redo=True)
-        check(calls == 2 and raw.read_bytes()[-2:] == b"\xff\xd9", f"描き直した絵が入っていない: {calls}")
+            check(rc == 4 and warned in err and "画像が壊れている" not in err and "Traceback" not in err, f"{why} {args[0]}: rc={rc} {err}")
+        to = root / f"converted-{why}"
+        rc, so, err = run_injected(["convert", str(to), "--script", p, "--logo", f], root, prelude)
+        check(rc == 0 and so.strip() == str(to.resolve() / "deck.json") and warned in err, f"{why} convert: rc={rc} {so} {err}")
 
 
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}

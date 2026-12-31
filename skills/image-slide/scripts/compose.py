@@ -12,7 +12,6 @@ import pathlib
 
 import _core  # noqa: F401  芯を import の道に足す
 import layout as L
-from slidecore import image_validation as IV
 from slidecore import oscompat as OS
 from slidecore.oserrors import describe
 
@@ -111,17 +110,13 @@ def read_logo(src: pathlib.Path, mid: float = L.LOGO_MID_Y):
     """(透明な余白を切ったロゴの RGBA 画像, 右下に置くときの寸法)
     {"x", "y", "w", "h", "scale", "warning", "trim"（切った範囲・切らなければ None）}。読めなければ ValueError。
     mid は下の行の中心（layout.row_mid。フッタか番号があるページは上がる）。"""
+    from PIL import Image
     try:
-        from PIL import Image
         with Image.open(src) as im:
             im.load()
             rgba = im.convert("RGBA")
     except OSError as e:
         raise ValueError(describe(e, "ロゴの画像が読めない", src, unknown="画像として読めない")) from e
-    except Exception as e:                        # Pillow が無い・上限を超える: traceback を出さず 1 行にする
-        if IV.classify(e) != IV.UNCHECKED:
-            raise
-        raise ValueError(f"ロゴの画像が読めない（{IV.why_unchecked(e)}）: {src.name}") from e
     box = rgba.getchannel("A").getbbox()
     if box is None:
         raise ValueError(f"ロゴの画像が全部透明: {src.name}")

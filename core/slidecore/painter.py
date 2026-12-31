@@ -73,7 +73,7 @@ def command(exe: str, text: str, refs: list[Path], to: Path, *, shape: str, time
             raise X.CodexError("gen", stuck)
         err.seek(0)
         said = err.read().decode("utf-8", "replace").strip().splitlines()
-    if p.returncode or not to.is_file() or to.is_symlink():
+    if p.returncode or not to.is_file():
         raise X.CodexError("gen", (said or ["絵のファイルができていない"])[-1][:200])
     X._verify_image(to)
     return {"seconds": round(time.monotonic() - started, 1)}

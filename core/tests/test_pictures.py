@@ -3,14 +3,12 @@ import base64
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-from common import CLI, check, cli, deck, inspect, png, rules, tmp
-from fake_drawer import FLAKY, READ_ERRORS, STUCK
+from common import check, cli, deck, inspect, png, rules, tmp
 
 from slidecore import cache as K
 
@@ -139,7 +137,7 @@ def t_failures():
     root, out = deck({"a": one}), tmp()
     said = st("build", root, "--out", out, "--format", "png", mode="opaque", ok=1)
     check((out / "slides" / "slide-01.png").is_file() and "empty-slot" in said and "透過" in said, said)
-    check(not list(K.area_path(K.root("slide", {}), root).glob(".try-*")), "使わない候補が残っている")
+    check(not list(K.area_path(K.root("slide", {}), root).glob("*.try.png")), "使わない候補が残っている")
     said = st("build", root, "--out", out, "--format", "png", mode="auth", ok=4)
     check((out / "slides" / "slide-01.png").is_file(), "失効したのに前の出力を消した")
     st("build", root, "--out", out, "--format", "png", "--no-fill", ok=1)
@@ -214,99 +212,3 @@ def t_broken_attach():
     check("画像が壊れている: cut.jpg" in said and "Traceback" not in said and not st.calls and not (path.parent / "history").exists(), said)
     st("revise", root, "--page", "a", "--slot", "person", "--note", "x", "--attach", png(tmp() / "ok.png"))
     check(len(st.calls) == 1, "正常な参考画像で描かなかった")
-
-
-ONE = '<section><img data-gen="小さな舟" data-slot="x" alt="" style="left:900px;top:300px;width:400px"><h2>題は左にある</h2></section>'
-
-
-def _draw(st, drawer: str, plan: str, *args, ok: int, inject: str = ""):
-    """偽の描き手に plan の通りに振る舞わせて、入口を流す。(出力, 呼んだ回数)。inject は入口の前に実行する。"""
-    log = tmp() / "plan"
-    fake = runnable(HERE / "fake_drawer.py")
-    env = {**os.environ, "PLAN": plan, "PLAN_LOG": str(log), "FAKE_CODEX_LOG": str(st.log), "CODEX_HOME": str(st.home),
-           **({"SLIDE_PAINTER": fake} if drawer == "painter" else {"HTML_SLIDE_CODEX": fake})}
-    entry = str(CLI)
-    argv = [entry, *map(str, args)]
-    code = inject + f"\nimport runpy, sys\nsys.argv = {argv!r}\nrunpy.run_path({entry!r}, run_name='__main__')\n"
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env, timeout=500)
-    said = (r.stdout + r.stderr).decode("utf-8", "replace")
-    check(r.returncode == ok and "Traceback" not in said, f"{drawer} {plan} {args[0]}: rc={r.returncode}（{ok} のはず）\n{said}")
-    return said, len(list(log.iterdir())) if log.exists() else 0
-
-
-def _area(root: Path) -> Path:
-    return K.area_path(K.root("slide", {}), root)
-
-
-def _final(root: Path) -> list:
-    return [(p.name, p.read_bytes()) for p in sorted(_area(root).glob("gen-*.png"))]
-
-
-def t_broken_candidate():
-    """描き手が切れた絵を返したら採用せず描き直す。描き直せなければ前の絵のまま。試行のフォルダは残らない"""
-    for drawer in ("painter", "codex"):
-        st, root = Studio(), deck({"a": ONE})
-        said, calls = _draw(st, drawer, "cut", "fill", root, ok=1)                  # 初回: 前の絵が無い
-        check(calls == 2 and not _final(root) and "壊れている" in said, f"{drawer}: {calls} {said}")
-        _, calls = _draw(st, drawer, "cut,nothing", "fill", root, ok=1)
-        check(calls == 2 and not _final(root), f"{drawer}: {calls}")
-        _, calls = _draw(st, drawer, "cut,fail", "fill", root, ok=1)
-        check(calls == 2 and not _final(root), f"{drawer}: {calls}")
-        _, calls = _draw(st, drawer, "cut,good", "fill", root, ok=0)
-        first = _final(root)
-        check(calls == 2 and len(first) == 1 and not list(_area(root).glob(".try-*")), f"{drawer}: {calls} {first}")
-        _, calls = _draw(st, drawer, "nothing", "fill", root, ok=0)                 # 使い回す（鍵に候補の場所は入らない）
-        check(calls == 0 and _final(root) == first, f"{drawer}: 描き直した {calls}")
-        for plan in ("cut,nothing", "cut,fail", "nothing", "fail"):
-            _, calls = _draw(st, drawer, plan, "revise", root, "--page", "a", "--note", "x", "--remake", ok=1)
-            check(calls == 2 and _final(root) == first and not list(_area(root).glob(".try-*")), f"{drawer} {plan}: {calls}")
-        if drawer == "codex":
-            logs = sorted(p.name for p in (_area(root) / "logs").iterdir())
-            check(logs == sorted(first[0][0].replace(".png", ext) for ext in (".jsonl", ".stderr.txt")), str(logs))
-    st, root = Studio(), deck({"a": ONE})
-    _, calls = _draw(st, "painter", "good_fail,nothing", "fill", root, ok=1)     # 失敗した回の絵を、次の回が拾わない
-    check(calls == 2 and not _final(root), f"{calls} {_final(root)}")
-
-
-def t_stuck_candidate():
-    """検査で壊れと分かった候補を消せず退けられなくても、その回の描き直しでも次の命令でも、壊れた絵は採用しない"""
-    stuck = STUCK.format(core=str(HERE.parent))
-    for drawer in ("painter", "codex"):
-        st, root = Studio(), deck({"a": ONE})
-        said, calls = _draw(st, drawer, "cut", "fill", root, ok=1, inject=stuck)
-        check(calls == 2 and not _final(root) and "消せなかったので残った" in said and list(_area(root).glob(".try-*/*")), f"{drawer}: {calls} {said}")
-        _, calls = _draw(st, drawer, "nothing", "fill", root, ok=1)               # 別の命令: 残った候補を拾わない
-        check(calls == 2 and not _final(root), f"{drawer}: {calls} {_final(root)}")
-        _, calls = _draw(st, drawer, "cut,good", "fill", root, ok=0, inject=stuck)
-        first = _final(root)
-        check(calls == 2 and len(first) == 1, f"{drawer}: {calls}")
-        for plan in ("cut,nothing", "cut,fail"):
-            _, calls = _draw(st, drawer, plan, "revise", root, "--page", "a", "--note", "x", "--remake", ok=1, inject=stuck)
-            check(calls == 2 and _final(root) == first, f"{drawer} {plan}: {calls}")
-        _draw(st, drawer, "nothing", "revise", root, "--page", "a", "--note", "x", "--remake", ok=1)
-        check(_final(root) == first, f"{drawer}: 前の絵が替わった")
-
-
-def t_unchecked_candidate():
-    """検査できない絵（画素数の上限）は、残して描き直さず、前の絵を替えない。次の命令でも採用しない"""
-    limit = "from PIL import Image\nImage.MAX_IMAGE_PIXELS = 100\n"
-    for drawer in ("painter", "codex"):
-        st, root = Studio(), deck({"a": ONE})
-        said, calls = _draw(st, drawer, "good", "fill", root, ok=1, inject=limit)
-        left = list(_area(root).glob(".try-*/*"))
-        check(calls == 1 and not _final(root) and len(left) == 1 and "検査できない" in said and f"{left[0]}）" in said, f"{drawer}: {calls} {left} {said}")
-        _draw(st, drawer, "nothing", "fill", root, ok=1)
-        check(not _final(root), f"{drawer}: 残した候補を拾った")
-        _draw(st, drawer, "good", "fill", root, ok=0)
-        first = _final(root)
-        _, calls = _draw(st, drawer, "good", "revise", root, "--page", "a", "--note", "x", "--remake", ok=1, inject=limit)
-        check(calls == 1 and _final(root) == first, f"{drawer}: {calls}")
-
-
-def t_unreadable_candidate():
-    """1 回だけ読み出しに失敗した（I/O・ValueError）ときは、その候補を採用せず描き直す"""
-    for drawer in ("painter", "codex"):
-        for error in READ_ERRORS:
-            st, root = Studio(), deck({"a": ONE})
-            _, calls = _draw(st, drawer, "good", "fill", root, ok=0, inject=FLAKY.format(error=error))
-            check(calls == 2 and len(_final(root)) == 1 and not list(_area(root).glob(".try-*")), f"{drawer} {error}: {calls}")
