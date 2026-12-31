@@ -27,7 +27,8 @@ from .oserrors import describe, reason
 
 DRIVER = Path(__file__).resolve().parents[1] / "web" / "open-slide-check.mjs"
 # 字の下限 22px は、open-slide の同梱スキル（slide-authoring）の字の尺度の、注記の下限。コントラストは 4.5:1（大きい字は 3:1）
-LIMITS = {"min_text": 22, "contrast": 4.5, "contrast_large": 3, "large": 36, "large_bold": 28}
+# safe は、端に接する・ほぼ接する字だけを拾う幅。下端の定型の足（端から 20px ほど）は拾わない（docs/adr/0065）
+LIMITS = {"min_text": 22, "contrast": 4.5, "contrast_large": 3, "large": 36, "large_bold": 28, "safe": 12}
 OPEN_TIMEOUT = 20      # 画面を開いて、描けたと分かるまで（秒）
 PAGE_TIMEOUT = 90      # 1 ページを撮って測り終わるまで（秒）
 SPARE_TIMEOUT = 60     # Chrome の起動・起こし直しの余裕（秒）。PAGE_TIMEOUT と足した間、何も出なければ打ち切る

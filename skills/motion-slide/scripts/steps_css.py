@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -110,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="段ごとの状態の JSON から、open-slide のページの CSS を作る")
     ap.add_argument("file", help="JSON のファイル（- は標準入力）")
     args = ap.parse_args(argv)
+    name = "標準入力" if args.file == "-" else args.file
     try:
         if args.file == "-":
             text = sys.stdin.read()
@@ -117,11 +119,29 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.file, encoding="utf-8-sig") as f:
                 text = f.read()
         css = generate(json.loads(text, object_pairs_hook=_no_duplicates))
-    except (OSError, ValueError) as e:       # StepsCssError・JSON と文字コードの誤りも ValueError
-        print(f"NG: {args.file}: {e}", file=sys.stderr)
-        return 2
-    sys.stdout.write(css)
-    return 0
+    except StepsCssError as e:       # 下の 3 つは ValueError の仲間なので、ValueError より先に分ける
+        why = str(e)
+    except json.JSONDecodeError as e:
+        why = f"JSON として読めません（{e.lineno} 行目の {e.colno} 文字目。途中で切れていないか確かめてください）"
+    except UnicodeDecodeError:
+        why = "UTF-8 の文字ではありません。UTF-8 で保存し直してください"
+    except ValueError:
+        why = "JSON の値を読めません。入力を確かめてください"
+    except OSError as e:
+        if isinstance(e, FileNotFoundError):
+            why = "ファイルがありません（パスを確かめてください）"
+        # Windows はフォルダを開くと PermissionError になるので、権限より先に見る
+        elif isinstance(e, IsADirectoryError) or (args.file != "-" and os.path.isdir(args.file)):
+            why = "フォルダです。JSON のファイルを渡してください"
+        elif isinstance(e, PermissionError):
+            why = "読めません（権限）"
+        else:
+            why = f"読めません（{' '.join(str(e).splitlines())}）"
+    else:
+        sys.stdout.write(css)
+        return 0
+    print(f"NG: {name}: {why}", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
