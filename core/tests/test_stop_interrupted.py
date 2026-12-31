@@ -1221,48 +1221,58 @@ def t_setup_open_slide_term_install():
     setup_sigterm("install", "B")
 
 
-# --- quick_slide_setup.py --setup（--open-slide なし）の SIGTERM -------------------------------
+# --- quick_slide_setup.py --setup（--open-slide なし）の SIGTERM と、入れた物の置き方 ------------
+
+def setup_module():
+    sys.path.insert(0, str(SETUP.parent))
+    import quick_slide_setup as S
+    S.open_slide_module()          # 芯を import の道に足す
+    return S
+
 
 def plain_setup_child(stage: str, home: str, fake_script: str) -> None:
     """本物の setup() の手順の繰り返しを流す。入れる手順と入れるコマンドだけを偽物にする（ネットワークも pip も使わない）。"""
-    sys.path.insert(0, str(SETUP.parent))
-    import quick_slide_setup as S
+    S = setup_module()
     engine = Path(home) / "engines" / "html-slide"
-    cmd = [sys.executable, fake_script]
-    step = ({"id": "puppeteer-core", "what": "偽の npm", "cmd": cmd} if stage == "npm" else
-            {"id": "chrome", "what": "偽の取得", "cmd": None, "path": str(engine / "chrome")})
+    step = ({"id": "puppeteer-core", "what": "偽の npm", "cmd": [sys.executable, fake_script, str(engine / "node")]}
+            if stage == "npm" else {"id": "chrome", "what": "偽の取得", "cmd": None, "path": str(engine / "chrome")})
     S.doctor = lambda _home: (None, {})
     S.print_report = lambda *_: None
     S.plan_steps = lambda *_: ([step], [])
-    S.browsers_command = lambda *_: cmd
+    S.browsers_command = lambda st, *_: [sys.executable, fake_script, st["path"]]
     S.setup(Path(home), yes=True)
 
 
-KEPT = {"npm": ("node/package.json", "node/node_modules/kept/index.js", "node/node_modules/@puppeteer/kept/index.js"),
-        "chrome": ("chrome/chrome-headless-shell/old/chrome-headless-shell",)}
-PARTIAL = {"npm": ("node/package-lock.json", "node/node_modules/half/index.js", "node/node_modules/@puppeteer/half/index.js"),
-           "chrome": ("chrome/chrome-headless-shell/.install-tmp-x/a.zip", "chrome/chrome-headless-shell/new/part")}
+def put(base: Path, *names: str) -> None:
+    for name in names:
+        (base / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / name).write_text(name, encoding="utf-8")
 
 
-def plain_setup_sigterm(stage: str, mode: str, existing: bool) -> None:
-    """入れている最中に親にだけ SIGTERM を送る。子・孫と今回できた物が残らず、前からの物は残る。"""
+def tree(base: Path) -> list[str]:
+    """base の下のファイル（base がリンクなら、その先）。"""
+    base = base.resolve()
+    return sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file())
+
+
+def plain_setup_sigterm(stage: str, mode: str, prepare, expect) -> None:
+    """入れている最中に親にだけ SIGTERM を送る。
+
+    prepare(engine) は始める前の形を作る。偽の子の作りかけは、入れる先（一時のフォルダか、直接の道なら最終の場所）に置く。
+    expect(engine, 入れる先が一時のフォルダだったか, 出力) で、残った物を確かめる。
+    """
     need_posix()
+    name = "node" if stage == "npm" else "chrome"
     with box() as r:
         engine = r.root / "h" / "engines" / "html-slide"
-
-        def write(names) -> None:
-            for name in names:
-                (engine / name).parent.mkdir(parents=True, exist_ok=True)
-                (engine / name).write_text("x", encoding="utf-8")
-
-        def files() -> list[str]:
-            return sorted(p.relative_to(engine).as_posix() for p in engine.rglob("*") if p.is_file())
-
-        if existing:
-            write(KEPT[stage])
+        engine.parent.mkdir(parents=True)
+        prepare(engine)
         drive(r, "plain_setup_child", stage, r.root / "h", fake(r.root / "f"), mode=mode)
         r.until("偽の子が起きる", lambda: (r.root / "f" / "ready").exists(), 60)
-        write(PARTIAL[stage])                               # 子が作りかけた物の代わり
+        staged = list(engine.resolve().parent.rglob("installing-*/" + name))
+        if not staged:                       # 実体の親がリンクの先にある形
+            staged = list(r.root.rglob("installing-*/" + name))
+        put(staged[0] if staged else engine / name, "half/part")
         check(any(p["pid"] == pid_of(r, "child") for p in r.alive()), "合図を送る前に、子が居ない")
         r.proc.send_signal(signal.SIGTERM)
         rc = r.proc.wait(timeout=90)
@@ -1270,22 +1280,145 @@ def plain_setup_sigterm(stage: str, mode: str, existing: bool) -> None:
         row = count(r, "auth")
         check(rc == 128 + signal.SIGTERM, f"終了コード {rc}\n{r.said()[-600:]}")
         check(not (row["child"] or row["grand"] or row["other"]), f"{stage} {mode} の後に残った: {row}")
-        check(files() == (sorted(KEPT[stage]) if existing else []), f"{stage}: {files()}")
-        if not existing:
-            check(not (engine / ("node" if stage == "npm" else "chrome")).exists(), "今回作ったフォルダが残った")
-
-
-def t_setup_term_npm():
-    """導入（--setup）: npm の最中の SIGTERM で、子・孫・作りかけが残らず、前からの中身は残る"""
-    plain_setup_sigterm("npm", "A", True)
-
-
-def t_setup_term_chrome():
-    """導入（--setup）: Chrome の取得の最中の SIGTERM で、子が終わって孫が残る形でも、作りかけだけが消える"""
-    plain_setup_sigterm("chrome", "B", True)
+        check(not list(r.root.rglob("installing-*")), "一時のフォルダが残った")
+        expect(engine, bool(staged), r.said())
 
 
 def t_setup_term_first_time():
-    """導入（--setup）: 初めての導入で止めると、今回作ったフォルダごと残らない"""
-    plain_setup_sigterm("npm", "A", False)
-    plain_setup_sigterm("chrome", "A", False)
+    """導入（--setup）: 初めての導入を npm・Chrome の最中に止めると、子・孫・最終の場所・一時のフォルダが残らない"""
+    for stage, mode in (("npm", "A"), ("chrome", "B")):
+        def expect(engine, staged, said):
+            check(staged, "一時のフォルダに入れていない")
+            check(tree(engine) == [], str(tree(engine)))
+            check(not (engine / "node").exists() and not (engine / "chrome").exists(), "最終の場所ができた")
+
+        plain_setup_sigterm(stage, mode, lambda engine: None, expect)
+
+
+def t_setup_term_chrome_keeps_existing():
+    """導入（--setup）: 中身のある Chrome のフォルダで止めても、前からの版は残り、作りかけは入らない"""
+    old = "chrome/chrome-headless-shell/old/chrome-headless-shell"
+
+    def expect(engine, staged, said):
+        check(staged and tree(engine) == [old], f"{staged} {tree(engine)}")
+
+    plain_setup_sigterm("chrome", "A", lambda engine: put(engine, old), expect)
+
+
+def t_setup_term_npm_with_content_deletes_nothing():
+    """導入（--setup）: 中身のある puppeteer-core のフォルダでは直接入れ、止めても何も消さず、残り得ると言う"""
+    def expect(engine, staged, said):
+        check(not staged, "直接の道でない")
+        check(tree(engine) == ["node/half/part", "node/package.json"], str(tree(engine)))
+        check("作りかけが残ることがあります" in said, said[-600:])
+
+    plain_setup_sigterm("npm", "A", lambda engine: put(engine, "node/package.json"), expect)
+
+
+def t_setup_term_through_links():
+    """導入（--setup）: 最終の場所やその親がリンクでも、止めたときにリンクの先の物は消えない"""
+    for stage, name in (("npm", "node"), ("chrome", "chrome")):
+        def base_link(engine, name=name):
+            put(engine.parent / "elsewhere", "mine/keep")
+            engine.mkdir()
+            (engine / name).symlink_to(engine.parent / "elsewhere", target_is_directory=True)
+
+        def base_expect(engine, staged, said, name=name):
+            left = tree(engine.parent / "elsewhere")
+            check("mine/keep" in left and (engine / name).is_symlink(), f"{left}")
+            check(left == (["half/part", "mine/keep"] if name == "node" else ["mine/keep"]), str(left))
+
+        def parent_link(engine):
+            put(engine.parent / "elsewhere", "mine/keep")
+            engine.symlink_to(engine.parent / "elsewhere", target_is_directory=True)
+
+        def parent_expect(engine, staged, said):
+            check(engine.is_symlink() and tree(engine) == ["mine/keep"], str(tree(engine)))
+
+        plain_setup_sigterm(stage, "A", base_link, base_expect)
+        plain_setup_sigterm(stage, "A", parent_link, parent_expect)
+
+
+def t_setup_term_keeps_files_made_meanwhile():
+    """導入（--setup）: 入れている間に最終の場所へ別のファイルができても、止めたときに消さない"""
+    need_posix()
+    for stage, name in (("npm", "node"), ("chrome", "chrome")):
+        with box() as r:
+            engine = r.root / "h" / "engines" / "html-slide"
+            drive(r, "plain_setup_child", stage, r.root / "h", fake(r.root / "f"))
+            r.until("偽の子が起きる", lambda: (r.root / "f" / "ready").exists(), 60)
+            put(engine, f"{name}/others")
+            r.proc.send_signal(signal.SIGTERM)
+            r.proc.wait(timeout=90)
+            check(tree(engine) == [f"{name}/others"], str(tree(engine)))
+
+
+def writes(*names: str, also: Path | None = None, code: int = 0):
+    """入れる先に names を作るコマンド。also は、入れている間にほかが作るファイル。"""
+    script = ("import pathlib, sys\n"
+              "for p in [pathlib.Path(sys.argv[1], n) for n in sys.argv[3:]] + [pathlib.Path(sys.argv[2])] * bool(sys.argv[2]):\n"
+              "    p.parent.mkdir(parents=True, exist_ok=True); p.write_text('new')\n"
+              f"sys.exit({code})")
+    return lambda to: [sys.executable, "-c", script, str(to), str(also or ""), *names]
+
+
+VERSION = "chrome-headless-shell/v2/bin"
+
+
+def t_setup_places_what_it_installed():
+    """導入の置き方: 無い・空の場所には丸ごと置く。終了コード 0 の子は成功になる（失敗の子は何も置かない）"""
+    S = setup_module()
+    for step, name in (("puppeteer-core", "node"), ("chrome", "chrome")):
+        for empty in (False, True):
+            final = tmp() / "engines" / name
+            if empty:
+                final.mkdir(parents=True)
+            check(S.run_install(step, writes(VERSION), final) is True, f"{step} empty={empty}")
+            check(tree(final) == [VERSION] and [p.name for p in final.parent.iterdir()] == [name], f"{step} {tree(final.parent)}")
+        final = tmp() / "engines" / name
+        check(S.run_install(step, writes("half", code=1), final) is False, "失敗が成功になった")
+        check(list(final.parent.iterdir()) == [], str(tree(final.parent)))
+
+
+def t_setup_keeps_others_when_placing():
+    """導入の置き方: 入れている間に最終の場所へできた物は残る。Chrome は版だけを足し、同じ名前は上書きしない"""
+    S = setup_module()
+    final = tmp() / "node"
+    check(S.run_install("puppeteer-core", writes("pkg", also=final / "others"), final) is False, "混ぜた")
+    check(tree(final) == ["others"] and [p.name for p in final.parent.iterdir()] == ["node"], str(tree(final.parent)))
+
+    final = tmp() / "chrome"
+    check(S.run_install("chrome", writes(VERSION, ".metadata", also=final / "others"), final) is True, "版を足せない")
+    check(tree(final) == [VERSION, "others"], str(tree(final)))
+
+    final = tmp() / "chrome"
+    put(final, "chrome-headless-shell/v1/bin", ".metadata")
+    check(S.run_install("chrome", writes(VERSION, ".metadata"), final) is True, "版を足せない")
+    check(tree(final) == [".metadata", "chrome-headless-shell/v1/bin", VERSION], str(tree(final)))
+    check((final / ".metadata").read_text(encoding="utf-8") == ".metadata", ".metadata を上書きした")
+
+    final = tmp() / "chrome"
+    put(final, "chrome-headless-shell/v2/mine")
+    check(S.run_install("chrome", writes(VERSION), final) is False, "同じ名前を上書きした")
+    check(tree(final) == ["chrome-headless-shell/v2/mine"] and [p.name for p in final.parent.iterdir()] == ["chrome"],
+          str(tree(final.parent)))
+
+
+def t_setup_rerun_after_direct_stop():
+    """導入の置き方: 直接入れる道は、中身があっても、もう一度流せば入る"""
+    S = setup_module()
+    final = tmp() / "node"
+    put(final, "package.json", "half/part")
+    check(S.run_install("puppeteer-core", writes("puppeteer-core/package.json"), final) is True, "入らない")
+    check(tree(final) == ["half/part", "package.json", "puppeteer-core/package.json"], str(tree(final)))
+
+
+def t_setup_keeps_staging_when_stop_is_unconfirmed():
+    """導入の置き方: 子を止められたと確かめられないときは、一時のフォルダを消さず、最終の場所にも置かない"""
+    S = setup_module()
+    from slidecore import oscompat as OS
+    OS.stop_reported = lambda proc, **_: (False, "止められない")          # この試験は自分のプロセスで走る
+    final = tmp() / "chrome"
+    check(S.run_install("chrome", writes(VERSION), final) is False, "成功にした")
+    left = [p.name for p in final.parent.iterdir()]
+    check(len(left) == 1 and left[0].startswith("installing-"), str(left))
