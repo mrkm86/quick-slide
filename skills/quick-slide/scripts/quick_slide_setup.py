@@ -7,8 +7,7 @@
     python3 quick_slide_setup.py --setup --open-slide   # open-slide の作業場所だけを作る（聞かない。始める前に 1 行言う）
 
 見るもの: Python と 4 つのパッケージ（python-pptx・lxml・Pillow・PyYAML）・Node・puppeteer-core・Chrome（headless shell）・
-`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・道具の置き場。Quick Slide の置き場の puppeteer-core は、
-Node で読み込めるかまで確かめる（欠けていれば入れ直す）。
+`codex` CLI と ChatGPT のログイン（絵を描くときだけ）・道具の置き場。
 
 入れるもの（`--setup`。どれも Quick Slide の置き場か利用者の場所。全体に入れるもの・ログインはしない。コマンドを言う）:
 
@@ -19,10 +18,6 @@ Node で読み込めるかまで確かめる（欠けていれば入れ直す）
 | Chrome（headless shell） | `<置き場>/engines/html-slide/chrome/` | `@puppeteer/browsers install chrome-headless-shell@stable --path …` |
 
 Node・`codex` CLI は入れない（入れ方を言う）。`codex login` もしない（コマンドを言う）。
-
-puppeteer-core と Chrome は、置き場の隣の一時フォルダ（`installing-*`）に入れてから移す。止めたときに消すのは、その一時フォルダだけ。
-中身のある置き場は上書きも削除もしない。Chrome は版のフォルダだけを足す。puppeteer-core は、入れ終えてから前の置き場を
-丸ごと隣の `node.before-*` へ移して、新しい置き場を置く。置き場がリンクで中身があるときは、何も変えずに失敗する。
 
 `node`・`npm`・`codex` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す
 （芯の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID` などの印がある）は、入っているものが
@@ -36,20 +31,17 @@ puppeteer-core と Chrome は、置き場の隣の一時フォルダ（`installi
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import platform
 import runpy
-import secrets
 import shlex
 import shutil
 import subprocess
 import sys
 import sysconfig
-import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 EXIT_OK = 0
 EXIT_INPUT = 2
@@ -222,30 +214,7 @@ def browser_report(home: Path) -> dict[str, Any] | None:
         return None
 
 
-LOAD_TIMEOUT = 60.0
-UNLOADABLE = 41                 # 下の子が「読み込めない」と言う終了コード（ほかの失敗と分ける）
-# 描く側（core/web の .mjs）と同じ形で読み込む
-LOAD_JS = ("try { require(require('path').join(process.env.HTML_SLIDE_NODE_MODULES, 'puppeteer-core')) } "
-           f"catch (e) {{ process.exit({UNLOADABLE}) }}")
-
-
-def unloadable(node: str, node_modules: str) -> bool:
-    """puppeteer-core を Node で読み込めないと分かったときだけ True（時間切れ・起こせないときは False）。"""
-    open_slide_module()                 # 芯を import の道に足す
-    from slidecore import oscompat
-    restore = oscompat.exit_on_stop()   # 止められても、起こした子を残さない
-    try:
-        r = oscompat.run_group([node, "-e", LOAD_JS], timeout=LOAD_TIMEOUT, capture_output=True,
-                               env=dict(os.environ, HTML_SLIDE_NODE_MODULES=node_modules))
-    except (OSError, subprocess.TimeoutExpired, oscompat.StopFailed):
-        return False
-    finally:
-        restore()
-    return r.returncode == UNLOADABLE
-
-
-def check_browser(rep: Report, home: Path, node: str | None = None) -> dict[str, Any] | None:
-    """node は、版まで確かめた Node（無ければ None。そのときは読み込みを確かめない）。"""
+def check_browser(rep: Report, home: Path) -> dict[str, Any] | None:
     found = browser_report(home)
     if found is None:
         rep.add("puppeteer-core", "puppeteer-core", "ng", "探せませんでした（core/slidecore/browser.py が動きません）",
@@ -254,12 +223,8 @@ def check_browser(rep: Report, home: Path, node: str | None = None) -> dict[str,
         return None
     where = {"env": "環境変数", "config": "エンジンの設定", "quick-slide": "Quick Slide の置き場", "legacy": "前からの置き場"}
     nm = found["node_modules"]
-    lacking = "入っていません"
-    if nm["ok"] and nm["source"] == "quick-slide" and node and unloadable(node, nm["path"]):
-        nm["ok"] = False                # 入れる手順（plan_steps）もこれを見る
-        lacking = "中身が欠けていて読み込めません"
     rep.add("puppeteer-core", "puppeteer-core", "ok" if nm["ok"] else "ng",
-            f"{nm['path']}（{where.get(nm['source'], nm['source'])}）" if nm["ok"] else f"{lacking}（入れる先: {nm['path']}）",
+            f"{nm['path']}（{where.get(nm['source'], nm['source'])}）" if nm["ok"] else f"入っていません（入れる先: {nm['path']}）",
             fix=None if nm["ok"] else f"{SETUP_CMD}", needed_for=("pages",), source=nm["source"])
     ch = found["chrome"]
     rep.add("chrome", "Chrome（headless shell）", "ok" if ch["ok"] else "ng",
@@ -460,7 +425,7 @@ def doctor(home: Path) -> tuple[Report, dict[str, Any]]:
     facts: dict[str, Any] = {}
     facts["missing_packages"] = check_python(rep)
     facts.update(check_node(rep))
-    facts["browser"] = check_browser(rep, home, facts["node"] if rep.get("node")["level"] == "ok" else None)
+    facts["browser"] = check_browser(rep, home)
     check_codex(rep)
     facts["home"] = check_home(rep, home)
     if os.name == "nt":
@@ -565,179 +530,6 @@ def ask(question: str) -> bool:
         return False
 
 
-def quietly(line: str) -> None:
-    with contextlib.suppress(OSError, ValueError):     # 書けなくても、後始末と元の例外を止めない
-        say(line)
-
-
-def is_link(path: Path) -> bool:
-    return path.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(path)
-
-
-def has_content(path: Path) -> bool:
-    """最終の場所に、丸ごと置き換えてはいけない物がある（中身のあるフォルダ・リンク・junction・ファイル）。"""
-    if not os.path.lexists(path):
-        return False
-    return is_link(path) or not path.is_dir() or any(path.iterdir())
-
-
-def run_child(cmd: list[str], state: dict[str, bool]) -> int | None:
-    """入れるコマンドを 1 つ流して終了コードを返す。起こせない・時間切れは None。
-
-    state["stopped"] は「起こした子は残っていない」。起こしてから確かめられるまでは False。
-    """
-    from slidecore import oscompat
-    say(f"  $ {' '.join(cmd)}")
-    proc, done = None, False
-    try:
-        try:
-            with oscompat.hold_signals():         # 起こしてから控えるまでに止められると、子が残る
-                proc = oscompat.popen_group(cmd, stdin=subprocess.DEVNULL, env=INSTALL_ENV)
-                state["stopped"] = False
-            proc.wait(timeout=1800)
-            done = True
-        finally:
-            if proc is not None:
-                state["stopped"], _ = oscompat.stop_reported(proc, done=done)
-    except (OSError, subprocess.SubprocessError) as exc:
-        say(f"  動きませんでした（{exc.__class__.__name__}）")
-        return None
-    return proc.returncode
-
-
-def move_whole(made: Path, final: Path) -> bool:
-    """final が無いか本物の空フォルダのときだけ、made を丸ごと置く。中身があれば何も変えずに False。"""
-    from slidecore import oscompat
-    if has_content(final):
-        return False
-    try:
-        if final.is_dir():
-            final.rmdir()                       # 空でなければ失敗する
-        oscompat.rename_new(made, final)
-    except oscompat.RenameUnsupported:
-        raise
-    except OSError:
-        if has_content(final):                  # 確かめた後に、中身ができた
-            return False
-        raise
-    return True
-
-
-def move_chrome_versions(made: Path, final: Path) -> bool:
-    """中身のある Chrome のフォルダには、今回の版のフォルダだけを足す。同じ名前があれば、上書きも削除もしない。"""
-    from slidecore import oscompat
-    source = made / "chrome-headless-shell"
-    versions = [p for p in source.iterdir() if p.is_dir() and not p.name.startswith(".")] if source.is_dir() else []
-    if not versions:
-        say("  入れた Chrome の版のフォルダが見つかりませんでした。")
-        return False
-    target = final / "chrome-headless-shell"
-    target.mkdir(parents=True, exist_ok=True)
-    for version in versions:
-        try:
-            oscompat.rename_new(version, target / version.name)
-        except FileExistsError:
-            say(f"  同じ名前のフォルダがあるので置きませんでした: {target / version.name}"
-                "（中身を確かめて、要らなければ消してから、もう一度 --setup）")
-            return False
-    return True
-
-
-def swap_folder(made: Path, final: Path) -> bool:
-    """中身のある置き場 final を隣の未使用の名前へ丸ごと移し、made を final に置く。置けなければ元に戻す。
-
-    前からある物は消さず、混ぜない。呼ぶ側が合図を保留する（2 回の付け替えの間で切らない）。
-    """
-    from slidecore import oscompat
-    if is_link(final) or not final.is_dir():
-        quietly(f"  {final} がフォルダでなくなったので、何も変えませんでした。場所を確かめて、もう一度 --setup を流してください。")
-        return False
-    aside = final.with_name(f"{final.name}.before-{secrets.token_hex(4)}")
-    try:
-        oscompat.rename_new(final, aside)
-    except oscompat.RenameUnsupported:
-        raise
-    except OSError as exc:
-        quietly(f"  前の置き場を移せなかったので、何も変えませんでした（{exc.__class__.__name__}）: {final}"
-                "（使っているプログラムを閉じて、もう一度 --setup）")
-        return False
-    try:
-        oscompat.rename_new(made, final)
-    except OSError as exc:
-        try:
-            oscompat.rename_new(aside, final)
-        except OSError:
-            quietly(f"  新しい物を置けず、元にも戻せませんでした（{exc.__class__.__name__}）。前の置き場はここにあります: {aside}")
-        else:
-            quietly(f"  新しい物を置けなかったので、前の置き場に戻しました（{exc.__class__.__name__}）: {final}")
-        return False
-    quietly(f"  前の置き場は消さずに移しました（要らなければ消してください）: {aside}")
-    return True
-
-
-def remove_own(folder: Path, identity: tuple[int, int]) -> None:
-    """この実行が作った一時のフォルダを消す。作ったときと同じ本物のフォルダのときだけ。"""
-    with contextlib.suppress(OSError):
-        now = os.lstat(folder)
-        if (now.st_dev, now.st_ino) == identity and not is_link(folder):
-            shutil.rmtree(folder, ignore_errors=True)
-    if os.path.lexists(folder):
-        quietly(f"  一時のフォルダが残りました: {folder}")
-
-
-def run_install(step_id: str, command: Callable[[Path], list[str]], final: Path) -> bool:
-    """puppeteer-core か Chrome を入れる。入れられたら True。
-
-    final と同じ親に専用の一時フォルダを作って入れ、できた物を final へ移す。止められたり失敗したりしたときに消すのは、
-    その一時のフォルダだけで、final には触れない。中身のある puppeteer-core の置き場は、入れ終えてから丸ごと入れ替える。
-    """
-    from slidecore import oscompat
-    state = {"stopped": True}
-    occupied = False
-    if step_id == "puppeteer-core":
-        if os.path.lexists(final) and not is_link(final) and not final.is_dir():
-            final.mkdir()                           # フォルダでなければ、ここで失敗する（ファイルは移さない）
-        occupied = has_content(final)
-        if is_link(final):
-            if final.is_dir() and any(final.iterdir()):
-                say(f"  {final} はリンクで、先に中身があるので、何も変えませんでした。リンクと先の中身を確かめて、"
-                    "リンクを外すか先を空にしてから、もう一度 --setup を流してください。")
-                return False
-            final, occupied = final.resolve(), False          # 先が空（か無い）なら、実体の側に置く
-    parent = final.resolve().parent                 # 実体の隣に作る（移すときにボリュームをまたがない）
-    parent.mkdir(parents=True, exist_ok=True)
-    staging, identity = None, (0, 0)
-    try:
-        with oscompat.hold_signals():               # 作ってから控えるまでに止められると、残る
-            staging = Path(tempfile.mkdtemp(prefix="installing-", dir=parent))
-            made_at = os.lstat(staging)
-            identity = (made_at.st_dev, made_at.st_ino)
-        made = staging / final.name                 # 移すのは中だけ（mkdtemp の権限と名前を持ち込まない）
-        made.mkdir()
-        if run_child(command(made), state) != 0 or not state["stopped"]:
-            return False
-        with oscompat.hold_signals():               # 移すのは途中で切らない
-            try:
-                if move_whole(made, final):
-                    return True
-                if step_id == "chrome":
-                    return move_chrome_versions(made, final)
-                if occupied:
-                    return swap_folder(made, final)
-            except oscompat.RenameUnsupported:
-                say("  この場所では、置き換えずに確定できません。環境変数 QUICK_SLIDE_HOME で別の場所を指してください。")
-                return False
-        say(f"  入れている間に {final} に中身ができたので、置きませんでした。もう一度 --setup を流してください。")
-        return False
-    finally:
-        if staging is not None:
-            with oscompat.hold_signals():
-                if state["stopped"]:
-                    remove_own(staging, identity)
-                else:                               # 子が残っているかもしれない
-                    quietly(f"  子を止められたか分からないので、一時のフォルダを残しました: {staging}")
-
-
 def setup(home: Path, *, yes: bool) -> int:
     rep, facts = doctor(home)
     print_report(rep, home)
@@ -761,29 +553,26 @@ def setup(home: Path, *, yes: bool) -> int:
         emit({"status": "setup", "ok": False, "installed": [], "planned": [s["id"] for s in steps], "manual": manual,
               "home": str(home), "ready": rep.ready(), "message": "入れていません（確かめてから --setup --yes）"})
         return EXIT_FAILED
-    open_slide_module()
-    from slidecore import oscompat
-    restore = oscompat.exit_on_stop()   # 止められても、起こした npm などの組を止めて終わる
-    try:
-        for st in steps:
-            if st["id"] == "chrome":
-                if browsers_command(st, facts.get("npm"), facts.get("node")) is None:
-                    say("  Chrome を入れるコマンド（@puppeteer/browsers）が見つかりません。puppeteer-core を先に入れてください。")
-                    done.append({"id": st["id"], "ok": False})
-                    continue
-            say(f"→ {st['what']}")
-            if st["id"] == "chrome":
-                ok = run_install("chrome", lambda to: browsers_command(dict(st, path=str(to)), facts.get("npm"), facts.get("node")),
-                                 Path(st["path"]))
-            elif st["id"] == "puppeteer-core":
-                final = home / "engines" / "html-slide" / "node"
-                ok = run_install("puppeteer-core", lambda to: [str(to) if a == str(final) else a for a in st["cmd"]], final)
-            else:
-                ok = run_child(st["cmd"], {"stopped": True}) == 0
-            done.append({"id": st["id"], "ok": ok})
-            say("  できました" if ok else "  入れられませんでした（上の出力を見てください）")
-    finally:
-        restore()
+    for st in steps:
+        cmd = st.get("cmd")
+        if st["id"] == "chrome":
+            cmd = browsers_command(st, facts.get("npm"), facts.get("node"))
+            if cmd is None:
+                say("  Chrome を入れるコマンド（@puppeteer/browsers）が見つかりません。puppeteer-core を先に入れてください。")
+                done.append({"id": st["id"], "ok": False})
+                continue
+        say(f"→ {st['what']}")
+        say(f"  $ {' '.join(cmd)}")
+        if st["id"] in ("puppeteer-core", "chrome"):
+            Path(st.get("path") or (home / "engines" / "html-slide" / "node")).mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=1800, env=INSTALL_ENV)
+            ok = r.returncode == 0
+        except (OSError, subprocess.SubprocessError) as exc:
+            say(f"  動きませんでした（{exc.__class__.__name__}）")
+            ok = False
+        done.append({"id": st["id"], "ok": ok})
+        say("  できました" if ok else "  入れられませんでした（上の出力を見てください）")
     say()
     rep2, _ = doctor(home)
     print_report(rep2, home)

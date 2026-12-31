@@ -10,15 +10,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import signal
 import site
 import subprocess
 import sys
 import textwrap
-import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from helpers import FAKES, REPO, runnable, temp_dir, windows_base_env
 
@@ -223,10 +220,6 @@ class SetupTests(SetupBase):
             prefix = pathlib.Path(args[args.index("--prefix") + 1])
             nm = prefix / "node_modules"
             (nm / "puppeteer-core").mkdir(parents=True, exist_ok=True)
-            if os.environ.get("FAKE_NPM_FAIL"):
-                sys.exit(1)
-            (nm / "puppeteer-core" / "package.json").write_text("{{}}")
-            (nm / "puppeteer-core" / "index.js").write_text("module.exports = 1")
             (nm / ".bin").mkdir(exist_ok=True)
             link = nm / ".bin" / "browsers"
             link.write_bytes(pathlib.Path({str(browsers)!r}).read_bytes())
@@ -249,142 +242,15 @@ class SetupTests(SetupBase):
         self.assertFalse((self.tmp / "npm-log").exists(), "聞かずに入れない")
         self.assertFalse(self.qs.exists())
 
-    def half_installed(self) -> tuple[Path, dict[str, str]]:
-        """途中で終わった導入の形（puppeteer-core の空のフォルダ）と、利用者の別のパッケージ・普通のファイル。"""
-        node = self.qs / "engines" / "html-slide" / "node"
-        files = {"node_modules/other/index.js": "mine", "mine.txt": "note", "package.json": "{}"}
-        for name, text in files.items():
-            (node / name).parent.mkdir(parents=True, exist_ok=True)
-            (node / name).write_text(text, encoding="utf-8")
-        (node / "node_modules" / "puppeteer-core").mkdir()
-        return node, files
-
-    def contents(self, folder: Path) -> dict[str, str]:
-        return {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()}
-
-    def test_half_installed_puppeteer_is_detected_and_reinstalled_keeping_the_old_folder(self) -> None:
-        self.fake_npm()
-        node, files = self.half_installed()
-        log = str(self.tmp / "npm-log")
-        _, _, out = self.run_tool("--doctor", FAKE_NPM_LOG=log)
-        self.assertEqual(self.checks(out)["puppeteer-core"]["level"], "ng")
-        rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=log)
-        self.assertEqual((rc, self.checks(out)["puppeteer-core"]["level"]), (0, "ok"), text)
-        aside, = node.parent.glob("node.before-*")
-        self.assertEqual(self.contents(aside), files)
-        self.assertTrue((aside / "node_modules" / "puppeteer-core").is_dir())
-        self.assertIn(str(aside), text)
-        self.assertEqual(list(node.parent.glob("installing-*")), [])
-
-    def test_failed_npm_leaves_the_old_folder_as_it_was(self) -> None:
-        self.fake_npm()
-        node, files = self.half_installed()
-        rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(self.tmp / "npm-log"), FAKE_NPM_FAIL="1")
-        self.assertEqual(rc, 4, text)
-        self.assertEqual(self.contents(node), files)
-        self.assertEqual([p.name for p in node.parent.iterdir() if p.name.startswith(("node.", "installing-"))], [])
-
-    def installed_core(self, index: str | None) -> Path:
-        """package.json はある puppeteer-core。index は本体（None なら本体が無い）。"""
-        node = self.qs / "engines" / "html-slide" / "node"
-        core = node / "node_modules" / "puppeteer-core"
-        core.mkdir(parents=True)
-        (core / "package.json").write_text("{}", encoding="utf-8")
-        if index is not None:
-            (core / "index.js").write_text(index, encoding="utf-8")
-        return node
-
-    def loads(self, node: Path) -> bool:
-        core = node / "node_modules" / "puppeteer-core"
-        return subprocess.run([shutil.which("node"), "-e", "require(process.argv[1])", str(core)], capture_output=True,
-                              timeout=60).returncode == 0
-
-    def test_unloadable_puppeteer_is_reinstalled(self) -> None:
-        for what, index in (("本体が無い", None), ("依存が無い", "require('qs-test-missing-dependency')")):
-            with self.subTest(what):
-                self.fake_npm()
-                node = self.installed_core(index)
-                log = str(self.tmp / "npm-log")
-                _, _, out = self.run_tool("--doctor", FAKE_NPM_LOG=log)
-                c = self.checks(out)["puppeteer-core"]
-                self.assertEqual(c["level"], "ng")
-                self.assertIn("読み込めません", c["detail"])
-                rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=log)
-                self.assertEqual((rc, self.checks(out)["puppeteer-core"]["level"]), (0, "ok"), text)
-                self.assertTrue(self.loads(node))
-                aside, = node.parent.glob("node.before-*")
-                self.assertTrue((aside / "node_modules" / "puppeteer-core" / "package.json").is_file())
-                shutil.rmtree(self.qs)
-
-    def test_loadable_puppeteer_is_left_alone(self) -> None:
-        self.installed_core("module.exports = 1")
-        _, _, out = self.run_tool("--doctor")
-        self.assertEqual(self.checks(out)["puppeteer-core"]["level"], "ok")
-        _, _, out = self.run_tool("--setup")             # 聞くだけ（入れる段に puppeteer-core が無い）
-        self.assertEqual(out["planned"], ["chrome"])
-
-    def test_without_node_or_with_a_given_folder_the_check_is_as_before(self) -> None:
-        node = self.installed_core(None)
-        _, _, out = self.run_tool("--doctor", HTML_SLIDE_NODE_MODULES=str(node / "node_modules"))
-        self.assertEqual(self.checks(out)["puppeteer-core"]["level"], "ok")
-        self.tool_dirs = [d for d in self.tool_dirs if not shutil.which("node", path=d)]
-        _, _, out = self.run_tool("--doctor")
-        self.assertEqual(self.checks(out)["node"]["level"], "ng")
-        self.assertEqual(self.checks(out)["puppeteer-core"]["level"], "ok")
-
-    HANG = "require('fs').writeFileSync(process.env.QS_TEST_PID, String(process.pid)); setInterval(() => {}, 1000)"
-
-    def assert_gone(self, pid_file: Path) -> None:
-        sys.path.insert(0, str(REPO / "core"))
-        from slidecore import oscompat
-        pid = int(pid_file.read_text(encoding="utf-8"))
-        end = time.monotonic() + 10
-        while oscompat.pid_alive(pid) and time.monotonic() < end:
-            time.sleep(0.05)
-        self.assertFalse(oscompat.pid_alive(pid), "読み込みの子が残った")
-
-    @unittest.skipIf(os.name == "nt", "Windows は未確認")
-    def test_a_load_that_never_returns_is_stopped_at_the_timeout(self) -> None:
-        node = self.installed_core(self.HANG)
-        sys.path.insert(0, str(SETUP.parent))
-        import quick_slide_setup as S
-        pid_file = self.tmp / "pid"
-        with mock.patch.object(S, "LOAD_TIMEOUT", 3.0), mock.patch.dict(os.environ, {"QS_TEST_PID": str(pid_file)}):
-            self.assertFalse(S.unloadable(shutil.which("node"), str(node / "node_modules")))
-        self.assert_gone(pid_file)
-
-    @unittest.skipIf(os.name == "nt", "Windows は未確認")
-    def test_stopping_the_doctor_leaves_no_child(self) -> None:
-        self.installed_core(self.HANG)
-        pid_file = self.tmp / "pid"
-        p = subprocess.Popen([sys.executable, str(SETUP), "--doctor"], env=self.env(QS_TEST_PID=str(pid_file)),
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            end = time.monotonic() + 60
-            while not (pid_file.exists() and pid_file.read_text(encoding="utf-8")) and time.monotonic() < end:
-                time.sleep(0.05)
-            p.send_signal(signal.SIGTERM)
-            self.assertEqual(p.wait(timeout=30), 128 + signal.SIGTERM)
-        finally:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
-        self.assert_gone(pid_file)
-
     def test_setup_yes_installs_into_the_quick_slide_home_only(self) -> None:
         self.fake_npm()
         log = self.tmp / "npm-log"
         rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(log))
         calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         engine = self.qs / "engines" / "html-slide"
-        self.assertEqual(calls[0][:3], ["npm", "install", "--prefix"])
+        self.assertEqual(calls[0][:4], ["npm", "install", "--prefix", str(engine / "node")])
         self.assertEqual(calls[1][:3], ["browsers", "install", "chrome-headless-shell@stable"])
-        # 入れる先は置き場の隣の一時フォルダ。入れたあとで置き場へ移し、一時フォルダは残さない
-        for said, name in ((calls[0][3], "node"), (calls[1][-1], "chrome")):
-            staged = Path(said)
-            self.assertEqual((staged.name, staged.parent.parent), (name, engine.resolve()), said)
-            self.assertTrue(staged.parent.name.startswith("installing-"), said)
-        self.assertEqual(sorted(p.name for p in engine.iterdir()), ["chrome", "node"])
+        self.assertEqual(calls[1][-1], str(engine / "chrome"))
         self.assertEqual([d["id"] for d in out["installed"]], ["puppeteer-core", "chrome"])
         self.assertTrue(all(d["ok"] for d in out["installed"]), out["installed"])
         c = self.checks(out)
