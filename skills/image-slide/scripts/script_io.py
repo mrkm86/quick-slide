@@ -118,7 +118,10 @@ def load_theme(spec, script_dir: pathlib.Path, cfg: dict) -> dict:
         path = THEMES / f"{name}.yaml"
     if not path.is_file():
         have = ", ".join(sorted(x.stem for x in THEMES.glob("*.yaml")))
-        raise ScriptError(f"テーマが無い: {name}（あるのは {have}）")
+        where = f"探したファイル: {path.resolve()}・台本のフォルダ: {script_dir.resolve()}"
+        if path.parent == THEMES:
+            where += f"・組み込みの探索先: {THEMES}"
+        raise ScriptError(f"テーマが無い: {name}（{where}。相対パスは台本のあるフォルダから解決する。組み込みにあるのは {have}）")
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ScriptError(f"{path}: テーマが辞書ではない")
@@ -208,9 +211,9 @@ def headline_of(spec) -> str:
     for k in ("headline", "title", "quote"):
         v = spec.get(k)
         if isinstance(v, str) and v.strip():
-            return plain(v)
+            return one_line(v)
     if spec.get("value"):
-        return plain(str(spec["value"]) + str(spec.get("unit") or ""))
+        return one_line(str(spec["value"]) + str(spec.get("unit") or ""))
     return spec.get("type", "")
 
 
@@ -223,6 +226,21 @@ def image_only(spec) -> bool:
 def plain(s: str) -> str:
     """強調の印 ** と改行を外した文字。"""
     return s.replace("**", "").replace("\n", "")
+
+
+def one_line(s: str) -> str:
+    """見出し・代替テキスト用に 1 行にする（強調の印 ** は外す）。改行は、隣のどちらかが英数字か、前後に空白があれば
+    空白 1 つにし、それ以外（日本語どうしなど）は詰める。"""
+    s = s.replace("**", "").replace("\r\n", "\n").replace("\r", "\n")
+
+    def join(m: re.Match) -> str:
+        left, right = s[:m.start()][-1:], s[m.end():][:1]
+        if not (left and right):
+            return ""
+        spaced = m.group().strip("\n") != ""
+        return " " if spaced or any(c.isascii() and c.isalnum() for c in (left, right)) else ""
+
+    return re.sub(r"[ \t]*(?:\n[ \t]*)+", join, s)
 
 
 # --- 画像の枠 ----------------------------------------------------------------------------
