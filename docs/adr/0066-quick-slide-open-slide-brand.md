@@ -34,6 +34,8 @@ open-slide の画面を、Quick Slide の画面として配る。名前・ロゴ
 | `src/app/components/command/command-menu.tsx` | 更新と「新機能」のコマンドを外す |
 | `src/app/app.tsx` | 「新機能」の画面を外す |
 | `src/vite/api-plugin.ts` | 更新の口（`/__update-check`・`/__update-package`・`/__release-notes`）を登録しない |
+| `src/app/lib/sdk.ts` | `meta` に任意の `kind`（デッキの種類）を足す |
+| `src/app/routes/home.tsx` | 一覧のカードに、`meta.kind` があるときだけ札を出す（中身から推測しない） |
 
 `dist/` はこの `src/` から作り直す（`src/vite` は配布ファイルに入らないので、更新の口は `dist/` を作り直して効く）。
 
