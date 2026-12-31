@@ -218,12 +218,12 @@ def held_open(box: Box, how: str = "", ready: str = "") -> tuple[int, str]:
     pid_file = box.root / "leak.pid"
     try:
         rc, said = box.run(box.video(), how, ready)
-        os.kill(int(pid_file.read_text()), 0)          # まだ居る = 孫の終わりを待たずに終わった
+        os.kill(int(pid_file.read_text(encoding="utf-8")), 0)          # まだ居る = 孫の終わりを待たずに終わった
         return rc, said
     finally:
         if pid_file.is_file():
             with contextlib.suppress(ProcessLookupError):
-                os.kill(int(pid_file.read_text()), signal.SIGKILL)      # この試験が起こした孫
+                os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)      # この試験が起こした孫
 
 
 def t_video_reason_survives_a_held_pipe():
