@@ -152,7 +152,7 @@ def plan_one_page(deck, theme, logo, refs, layouts, style, a, warnings) -> dict:
     notes = "\n\n".join(f"【{p['no']}枚目】" + S.talk_text(p["spec"]) for p in deck["slides"] if S.talk_text(p["spec"]))
     page = {"no": 1, "type": "infographic" if style["name"] == "infographic" else style["name"], "spec": deck["slides"][0]["spec"],
             "chrome": True, "text": built["text"], "refs": ref_paths, "key": P.page_key(built["key_text"], ref_paths),
-            "number": "", "needs_band": needs_band, "bleed": False, "notes": notes, "alt": deck["title"], "images": built["images"],
+            "number": "", "needs_band": needs_band, "bleed": False, "notes": notes, "alt": S.one_line(deck["title"]), "images": built["images"],
             "layout": lay, "content": built["content"], "pages": [p["no"] for p in deck["slides"]]}
     warnings.append(f"スタイル {style['name']} は台本の {len(deck['slides'])} 枚を1枚に凝縮する")
     return {"deck": deck, "theme": theme, "logo": logo, "refs": refs, "pages": [page], "warnings": warnings, "style": style}
@@ -625,7 +625,7 @@ def cmd_convert(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="image_slide.py convert", description="前の形の台本を、資料のフォルダ（deck.json）に読み替える")
     ap.add_argument("dir")
     ap.add_argument("--script", required=True)
-    ap.add_argument("--theme", help="前の形のテーマの名前か YAML（台本の theme より優先）。資料の brand.yaml に写す")
+    ap.add_argument("--theme", help="前の形のテーマの名前か YAML（台本の theme より優先）。資料の brand.yaml に写す。相対パスは台本のあるフォルダから解決")
     ap.add_argument("--layout", action="append")
     ap.add_argument("--style", help="前の口の --style と同じ（visual・standard・YAML）。省けば visual")
     ap.add_argument("--image-look", choices=list(ST.IMAGE_LOOKS), help="前の口の --image-look と同じ")
@@ -666,7 +666,7 @@ def main(argv=None) -> int:
 
     def common(p):
         p.add_argument("--script", required=True, help="台本（JSON。書き方は references/script-format.md）")
-        p.add_argument("--theme", help="default / forest / warm / テーマの YAML（台本の theme より優先）")
+        p.add_argument("--theme", help="default / forest / warm / テーマの YAML（台本の theme より優先）。相対パスは台本のあるフォルダから解決")
         p.add_argument("--logo", help="ロゴの画像（PNG・JPEG）。329×44 の枠に縮めて、PowerPoint の部品として置く")
         p.add_argument("--logo-white", help="組織の公式の白いロゴ（任意・ロゴと同じ縦横比）。ロゴが下に沈むときに使う。無ければロゴの後ろに地を敷く（ロゴ自体は加工しない）")
         p.add_argument("--logo-position", choices=list(L.LOGO_POSITIONS), default="bottom-right",
