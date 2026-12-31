@@ -58,7 +58,8 @@ export default async (env) => {
 
 
 def log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
+    with contextlib.suppress(OSError, ValueError):     # 書けなくても、後始末と元の例外を止めない
+        print(msg, file=sys.stderr, flush=True)
 
 
 class Terminated(BaseException):
@@ -170,7 +171,9 @@ class Run:
     def finish(self, name: str, p: subprocess.Popen) -> None:
         """終わった子の組を、残った孫まで止めて外す。あとまで持つと、使い回された番号にシグナルを送りうる。"""
         with deferred():
-            if not OS.stop_group(p, grace=STOP_GRACE):
+            state, why = OS.stop_own(p, grace=STOP_GRACE)       # 終わった子の「確認できない」は成功
+            if state == OS.FAILED:
+                log(f"NG: {why}")
                 raise Stop(f"{name} の子プロセスを止められなかった（PID {p.pid}）", 1)
             self.procs.remove((name, p))
 
@@ -190,9 +193,10 @@ class Run:
     def stop(self) -> bool:
         ok = True
         for name, p in reversed(self.procs):
-            if not OS.stop_group(p, grace=STOP_GRACE):
-                log(f"NG: {name} の子プロセスを止められなかった（PID {p.pid}）")
-                ok = False
+            state, why = OS.stop_own(p, grace=STOP_GRACE)
+            if state != OS.STOPPED:
+                log(f"NG: {name}: {why}")
+                ok = ok and state != OS.FAILED
         self.procs = []
         return ok
 

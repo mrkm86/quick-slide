@@ -140,13 +140,21 @@ def freshness(raw: bytes, now: datetime | None = None) -> dict:
 
 
 def _run_auth_cmd(cmd: list, timeout: int, what: str) -> subprocess.CompletedProcess:
-    """認証の確認で走らせる codex。起動できない・時間切れも CodexError（rc=4）にする。"""
+    """認証の確認で走らせる codex。起動できない・時間切れ・止められないも CodexError（rc=4）にする。
+
+    時間切れ・中断では孫ごと止める。codex は別の組なので、SIGTERM・SIGHUP は例外にして後始末を通す。
+    """
+    restore = OS.exit_on_stop()
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, env=_env(), timeout=timeout, stdin=subprocess.DEVNULL, encoding="utf-8")
+        return OS.run_group(cmd, capture_output=True, text=True, env=_env(), timeout=timeout, stdin=subprocess.DEVNULL, encoding="utf-8")
+    except OS.StopFailed as e:
+        raise CodexError("auth", f"{what}の後始末に失敗した（{e}）")
     except subprocess.TimeoutExpired:
         raise CodexError("auth", f"{what}が {timeout} 秒で終わらなかった")
     except OSError as e:
         raise CodexError("auth", describe(e, f"{what}で codex を起動できなかった", cmd[0], command=True))
+    finally:
+        restore()
 
 
 def _read_auth(path: pathlib.Path) -> bytes:
@@ -341,6 +349,7 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
                 p = OS.popen_group(cmd, stdin=inp, stdout=out, stderr=err, env=_env(home), cwd=work)
             except OSError as e:
                 raise CodexError("gen", describe(e, "codex を起動できなかった", command=True))
+            done = False
             try:
                 while p.poll() is None:
                     if should_stop():
@@ -349,10 +358,9 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
                         timed_out = True
                         break
                     time.sleep(0.5)
+                done = not timed_out
             finally:
-                if p.poll() is None:
-                    OS.kill_group(p)
-                OS.end_group(p)
+                _, stuck = OS.stop_reported(p, done=done)
         stdout, stderr = (redact(x.read_text(errors="replace", encoding="utf-8"), secrets) for x in (priv_out, priv_err))
         failures = failure_lines(stdout, stderr)
         # 失効は絵の有無より先に見る（絵が1枚返っていても、失効が出たら残りを止める）
@@ -360,6 +368,8 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
             raise CodexError("auth", "Codex の認証が失効している。`codex login` で入り直す")
         if timed_out:   # 期限を過ぎたら、絵が残っていても採らない（描きかけ・描き直しの途中かもしれない）
             raise CodexError("timeout", f"{timeout} 秒で終わらなかった")
+        if stuck:
+            raise CodexError("gen", stuck)
         pngs = sorted((x for x in (home / "generated_images").rglob("*") if x.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
                        and x.is_file() and not x.is_symlink()), key=lambda x: x.stat().st_mtime)
         if not pngs:
