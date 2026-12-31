@@ -929,7 +929,8 @@ def t_replace_changes_only_the_picture():
         new = f"./assets/qs-{run_id(out)}-p02.png"
         only_swapped(before, index.read_bytes(), old, new)
         after = snapshot(index.parent / "assets")
-        check(set(after) == set(assets) | {new[9:]} and all(after[k] == v for k, v in assets.items()), f"{name}: 前の絵が変わった")
+        check(set(after) == set(assets) - {old[9:]} | {new[9:]} and all(after[k] == v for k, v in assets.items() if k != old[9:]),
+              f"{name}: 前の絵が残ったか、ほかの絵が変わった")
         check(after[new[9:]] != assets[old[9:]] and painted(root) == [2], f"{name}: 描き直していない {painted(root)}")
         check("4 ページ目" in out and "台本の 2 枚目" in out and "alt とノートは変えていない" in out and "再読み込み" in out, out)
         check(not any(w in out + err for w in ("追記済み", "デッキに足", "末尾に入る", "足した:", "警告: 今の画像")), out + err)
@@ -938,6 +939,7 @@ def t_replace_changes_only_the_picture():
 def t_replace_note():
     root, ws, index = made()
     first = sources(index.read_bytes())[1]
+    first_picture = (index.parent / first).read_bytes()
     raw = run_dir(root, runs(root)[0]) / "assets" / "gen" / "p02-image.png"
     seen = raw.read_bytes()
     for i, (shade, note) in enumerate((("90", "人を右に寄せて"), ("160", "もっと明るく")), 1):
@@ -951,20 +953,20 @@ def t_replace_note():
         check(len(asked(root)) == i and got["refs"] == [str(base)] and base.read_bytes() == seen, f"土台が渡っていない: {got['refs']}")
         check(note in got["text"] and "添付の参照画像1は、いまのこのページの絵" in got["text"], got["text"][-400:])
         seen = (run_dir(root, run_id(out)) / "assets" / "gen" / "p02-image.png").read_bytes()
-    check(seen != raw.read_bytes() and (index.parent / first).is_file(), "前の絵が消えた")
+    check(seen != raw.read_bytes() and not (index.parent / first).exists(), "前の絵が残った")
     before, old = index.read_bytes(), sources(index.read_bytes())[1]
     rc, out, err = replace(ws, root, 2, "--note", "まるで違う感じに", "--remake")
     got = asked(root)[-1]
     check(rc == 0 and got["refs"] == [] and "まるで違う感じに" in got["text"] and "土台" not in got["text"], f"{err} {got['refs']}")
     only_swapped(before, index.read_bytes(), old, f"./assets/qs-{run_id(out)}-p02.png")
     # 今の絵が、仕上げた絵と違えば（手で差し替えた絵）、土台が無いので描かない
-    (index.parent / sources(index.read_bytes())[1]).write_bytes((index.parent / first).read_bytes() + b"x")
+    (index.parent / sources(index.read_bytes())[1]).write_bytes(first_picture + b"x")
     before, count, made_runs = index.read_bytes(), len(asked(root)), runs(root)
     rc, _, err = replace(ws, root, 2, "--note", "明るく")
     check(rc == 2 and "--remake --note" in err and len(asked(root)) == count and index.read_bytes() == before and runs(root) == made_runs, err)
     # この口の名前でない画像も、同じ。note 無しなら、台本から新しく描いて差し替えられる
     renamed = index.parent / "assets" / "mine.png"
-    renamed.write_bytes((index.parent / first).read_bytes())
+    renamed.write_bytes(first_picture)
     index.write_bytes(before.replace(sources(before)[1].encode(), b"./assets/mine.png"))
     rc, _, err = replace(ws, root, 2, "--note", "明るく")
     check(rc == 2 and "--remake --note" in err, err)
@@ -1121,6 +1123,7 @@ def t_replace_resume():
     rc, out, err = replace(ws, root, 2)
     os.environ.pop("FAIL_PAGES")
     check(rc == 1 and "index.tsx は変えていない" in err and "末尾" not in err and index.read_bytes() == before, err)
+    check((index.parent / sources(before)[1]).is_file(), "描けなかったのに、前の絵を消した")
     rc, _, err = call("--resume", run_id(out))
     check(rc == 0 and index.read_bytes() != before, err)
     # 置き換えに失敗した（絵だけが残る）
@@ -1137,6 +1140,7 @@ def t_replace_resume():
     O.OS.replace = real
     new = index.parent / "assets" / f"qs-{run_id(out)}-p02.png"
     check(rc == 1 and index.read_bytes() == before and new.is_file() and not list(index.parent.glob(".qs-*")), err)
+    check((index.parent / sources(before)[1]).is_file(), "置き換えに失敗したのに、前の絵を消した")
     (root / "painted").unlink()
     rc, _, err = call("--resume", run_id(out))
     check(rc == 0 and painted(root) == [], err)
@@ -1152,10 +1156,11 @@ def t_replace_resume():
         real(d, record)
 
     O.save_record = stop
+    old = index.parent / sources(index.read_bytes())[1]
     rc, out, err = replace(ws, root, 2)
     O.save_record = real
     after, rid = index.read_bytes(), run_id(out)
-    check(rc == 1 and f"qs-{rid}-p02.png".encode() in after, err)
+    check(rc == 1 and f"qs-{rid}-p02.png".encode() in after and old.is_file(), err)
     (root / "painted").unlink()
     rc, out, err = call("--resume", rid)
     check(rc == 0 and index.read_bytes() == after and painted(root) == [], err)
@@ -1171,6 +1176,182 @@ def t_replace_resume():
     index.write_bytes(other)
     rc, _, err = call("--resume", run_id(out))
     check(rc == 1 and "1 つに決まらない" in err and index.read_bytes() == other, f"{rc} {err}")
+
+
+def t_replace_removes_the_old_picture():
+    """差し替え: 前の絵は、どこからも参照されていないときだけ消す。"""
+    def run(prepare=None) -> tuple:
+        root, ws, index = made()
+        old = index.parent / sources(index.read_bytes())[1]
+        if prepare:
+            prepare(ws, index, old)
+        rc, out, err = replace(ws, root, 2)
+        check(rc == 0, err)
+        return old, out, err
+
+    def put_text(path: pathlib.Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    old, out, _ = run()
+    check(not old.exists() and "前の絵は消した。控え: " in out and "final" in out, out)
+    # 名前が出てこない所（node_modules・.git・直下の dist）は数えない
+    old, out, _ = run(lambda ws, index, old: [put_text(ws / d / "a.js", old.name + " import.meta.glob")
+                                              for d in ("node_modules", ".git", "dist")])
+    check(not old.exists(), out)
+    for name, prepare in (
+            ("別デッキ", lambda ws, i, old: put_text(ws / "slides" / "other" / "index.tsx", f"import x from '../demo/assets/{old.name}';")),
+            ("同じデッキの別のファイル", lambda ws, i, old: put_text(i.parent / "parts.tsx", f"import x from './assets/{old.name}';")),
+            ("文書", lambda ws, i, old: put_text(ws / "memo.md", old.name)),
+            ("直下でない dist", lambda ws, i, old: put_text(ws / "slides" / "dist" / "index.tsx", old.name)),
+            ("glob", lambda ws, i, old: put_text(i.parent / "parts.ts", "const all = import.meta.glob('./assets/*.png');")),
+            ("組み立てる import", lambda ws, i, old: put_text(i.parent / "parts.ts", "const x = (n) => import(`./assets/${n}.png`);"))):
+        old, out, _ = run(prepare)
+        check(old.is_file() and "前の絵は assets/ に残る" in out, f"{name}: {out}")
+    if os.name != "nt":                      # Windows はリンクを作るのに権限が要る
+        def linked(target):
+            def prepare(ws, index, old):
+                (ws / ".claude" / "skills").mkdir(parents=True)
+                to = target(ws)
+                to.mkdir(parents=True, exist_ok=True)
+                (ws / ".claude" / "skills" / "a").symlink_to(to, target_is_directory=True)
+            return prepare
+        old, out, _ = run(linked(lambda ws: ws / ".agents" / "skills" / "a"))     # open-slide が作る形
+        check(not old.exists(), out)
+        old, out, _ = run(linked(lambda ws: ws.parent / "outside"))
+        check(old.is_file(), "作業場所の外へのリンクがあるのに消した")
+    # 読めない参照元がある
+    real = pathlib.Path.read_bytes
+
+    def unreadable(path):
+        if path.name == "locked.md":
+            raise PermissionError("読めない")
+        return real(path)
+
+    pathlib.Path.read_bytes = unreadable
+    try:
+        old, out, err = run(lambda ws, i, old: put_text(ws / "locked.md", "x"))
+    finally:
+        pathlib.Path.read_bytes = real
+    check(old.is_file() and "警告: 前の絵は残す" in err, out + err)
+    # 利用者の名前の絵
+    def rename(ws, index, old):
+        (old.parent / "mine.png").write_bytes(old.read_bytes())
+        index.write_bytes(index.read_bytes().replace(old.name.encode(), b"mine.png"))
+
+    old, out, _ = run(rename)
+    check((old.parent / "mine.png").is_file() and old.is_file(), out)
+
+
+def t_remove_old_keeps_what_it_cannot_prove():
+    """前の絵の掃除: 中身が違う・リンク・新しい絵と同じ名前は残し、消すのに失敗したら警告だけ。"""
+    root, ws_dir, index = made()
+    ws = O.Workspace(str(ws_dir), "demo")
+    source = sources(index.read_bytes())[1]
+    name = source[9:]
+    path = ws.assets / name
+    data = path.read_bytes()
+    rep = {"source": source, "sha256": O.sha(data)}
+    index.write_bytes(index.read_bytes().replace(name.encode(), b"gone.png"))
+    path.write_bytes(data + b"x")
+    check(not O.remove_old(ws, rep, "new.png") and path.is_file(), "中身が変わった絵を消した")
+    final = O.PL.open_slide_run(O.MADE.fullmatch(name).group(1)) / "final" / "p02.png"
+    path.write_bytes(data)
+    saved = final.read_bytes()
+    final.write_bytes(saved + b"x")
+    check(not O.remove_old(ws, rep, "new.png") and path.is_file(), "仕上げた絵と違うのに消した")
+    final.unlink()
+    check(not O.remove_old(ws, rep, "new.png") and path.is_file(), "控えが無いのに消した")
+    final.write_bytes(saved)
+    check(not O.remove_old(ws, rep, name) and path.is_file(), "新しい絵と同じ名前を消した")
+    if os.name != "nt":
+        real_file = ws.assets / "real.png"
+        path.rename(real_file)
+        path.symlink_to(real_file.name)
+        with contextlib.redirect_stderr(io.StringIO()):
+            check(not O.remove_old(ws, rep, "new.png") and path.is_symlink() and real_file.is_file(), "リンクを消した")
+        path.unlink()
+        real_file.rename(path)
+    real = O.OS.unlink
+
+    def refuse(p):
+        raise PermissionError("消せない")
+
+    O.OS.unlink, err = refuse, io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            check(not O.remove_old(ws, rep, "new.png") and path.is_file(), "消したことになった")
+    finally:
+        O.OS.unlink = real
+    check("警告: 前の絵は残す" in err.getvalue(), err.getvalue())
+    check(O.remove_old(ws, rep, "new.png") == final and not path.exists() and final.read_bytes() == data, "条件がそろっても消えない・控えが違う")
+    # 消すのに失敗しても、差し替えは成功のまま
+    root, ws_dir, index = made()
+    old = index.parent / sources(index.read_bytes())[1]
+    O.OS.unlink = lambda p: refuse(p) if pathlib.Path(p).name == old.name else real(p)
+    try:
+        rc, out, err = replace(ws_dir, root, 2)
+    finally:
+        O.OS.unlink = real
+    check(rc == 0 and old.is_file() and "警告: 前の絵は残す" in err and "前の絵は assets/ に残る" in out, out + err)
+
+
+def t_old_picture_references():
+    """前の絵の参照の探し方: 文字コード・エスケープ・組み立て・別名のリンクは残す。書き切った別の絵と説明の文章は数えない。"""
+    name = "qs-0123456789ab-p02.png"
+
+    def case(files: dict, links=()) -> bool:
+        root = tmpdir() / "ws"
+        old = root / "slides" / "demo" / "assets" / name
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"picture")
+        for rel, content in files.items():
+            to = root / rel
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        for link, target in links:
+            (root / link).parent.mkdir(parents=True, exist_ok=True)
+            (root / link).symlink_to(root / target, target_is_directory=(root / target).is_dir())
+        return O.mentioned(root, old)
+
+    check(not case({}), "何も無いのに参照がある")
+    stem, rest = name[:8], name[8:]
+    for label, source in (
+            ("足し算", "const u = new URL('./assets/' + filename, import.meta.url);"),
+            ("名前の途中で切った連結", f"const u = './assets/{stem}' + rest;"),
+            ("拡張子の途中で切った連結", f"const u = './assets/{name[:-2]}' + 'ng';"),
+            ("ディレクトリまで", 'const d = "./assets/";'),
+            ("テンプレート", "const u = `./assets/${n}`;"),
+            ("assets より前の ${", "const u = `${base}/assets/x.png`;"),
+            ("説明のあとの ${", "const u = `assets/, ${n}`;"),
+            ("日本語の名前の途中", "const u = './assets/図' + n;"),
+            ("x のエスケープ", f"import a from './assets/\\x71{name[1:]}';"),
+            ("u のエスケープ", f"import a from './assets/\\u0071{name[1:]}';"),
+            ("波括弧のエスケープ", f"import a from './assets/\\u{{71}}{name[1:]}';"),
+            ("エスケープした assets", "const u = './\\x61ssets/' + n;")):
+        check(case({"slides/demo/parts.ts": source}), f"{label}: 消すことになる（{stem}{rest}）")
+    for codec in ("utf-16-le", "utf-16-be", "utf-16"):
+        check(case({"memo.txt": f"{name} を使う".encode(codec)}), f"{codec}: 見落とした")
+    for label, source in (
+            ("書き切った別の絵", "import a from './assets/other.png';\nconst u = './assets/b.svg?url';"),
+            ("説明の文章", '<Card lead="Drop files. Everything lands in slides/<id>/assets/, ready to import." />'),
+            ("空白が続く文章", "const t = 'assets/ に置く';"),
+            ("範囲の外のエスケープ", "const t = '\\u{FFFFFFFF} \\u{D800} \\uD800';")):
+        check(not case({"slides/demo/parts.tsx": source}), f"{label}: 残すことになる")
+    if os.name == "nt":
+        return                                  # Windows はリンクを作るのに権限が要る
+    asset = f"slides/demo/assets/{name}"
+    check(case({}, [("alias.png", asset)]), "別名のリンクを見落とした")
+    check(case({}, [("a.png", asset), ("z/b.png", "a.png")]), "リンクのリンクを見落とした")
+    ref = f"import a from './{name}';"
+    # 別のリンクの下を指すディレクトリのリンク。実体が作業場所の中なら読み、外なら残す
+    check(case({"real/sub/ref.ts": ref}, [("a", "real"), ("b", "a/sub")]), "リンクの下の実体の参照を見落とした")
+    check(not case({"real/sub/other.ts": "const x = 1;"}, [("a", "real"), ("b", "a/sub")]), "中を指すリンクだけで残した")
+    outside = tmpdir()
+    (outside / "sub").mkdir()
+    (outside / "sub" / "ref.ts").write_text(ref, encoding="utf-8")
+    check(case({"real/keep.txt": ""}, [("real/out", outside), ("b", "real/out/sub")]), "外へ抜けるリンクを見落とした")
+    check(case({"node_modules/p/ref.ts": ref}, [("a", "node_modules/p"), ("b", "a")]), "node_modules を指すリンクを見落とした")
 
 
 def t_replace_waits_and_rereads():
@@ -1305,7 +1486,8 @@ def t_default_workspace():
     check(rc == 0, err)
     only_swapped(before, index.read_bytes(), old, "./assets/qs-000000000002-p02.png")
     after = snapshot(index.parent / "assets")
-    check(all(after[k] == v for k, v in assets.items()) and len(after) == len(assets) + 1, "ほかの絵が変わった")
+    check(set(after) == set(assets) - {old[9:]} | {"qs-000000000002-p02.png"} and all(after[k] == v for k, v in assets.items() if k != old[9:]),
+          "前の絵が残ったか、ほかの絵が変わった")
 
 
 def t_existing_entries():
