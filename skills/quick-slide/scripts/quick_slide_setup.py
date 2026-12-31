@@ -31,6 +31,7 @@ Node・`codex` CLI は入れない（入れ方を言う）。`codex login` も�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
@@ -530,6 +531,58 @@ def ask(question: str) -> bool:
         return False
 
 
+def entries(base: Path, depth: int = 3) -> set[Path] | None:
+    """base の下の項目（depth 段まで。リンクの先は見ない）。base が無ければ None。"""
+    if not base.is_dir():
+        return None
+    found: set[Path] = set()
+    for item in base.iterdir():
+        found.add(item)
+        if depth > 1 and item.is_dir() and not item.is_symlink():
+            found |= entries(item, depth - 1) or set()
+    return found
+
+
+def remove_new(base: Path, before: set[Path] | None) -> None:
+    """止められた手順の作りかけを消す。始める前からあった物は残す。"""
+    after = entries(base)
+    if after is None:
+        return
+    new = [base] if before is None else sorted(after - before)
+    for item in new:
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                item.unlink()
+
+
+def run_install(cmd: list[str], folder: Path | None, before: set[Path] | None) -> int:
+    """入れるコマンドを 1 つ流す。止められたら、起こした子の組を止め、folder に今回できた物を消す。
+
+    before は、folder を作る前の `entries(folder)`。
+    """
+    open_slide_module()                 # 芯を import の道に足す
+    from slidecore import oscompat
+    stopped, interrupted = True, False
+    try:
+        proc = oscompat.popen_group(cmd, stdin=subprocess.DEVNULL, env=INSTALL_ENV)
+        done = False
+        try:
+            proc.wait(timeout=1800)
+            done = True
+        finally:
+            stopped, _ = oscompat.stop_reported(proc, done=done)
+        return proc.returncode if stopped else 1
+    except (KeyboardInterrupt, SystemExit):
+        interrupted = True
+        raise
+    finally:
+        if interrupted and stopped and folder:      # 子が残っているかもしれないときは、消さない
+            with oscompat.hold_signals():
+                remove_new(folder, before)
+
+
 def setup(home: Path, *, yes: bool) -> int:
     rep, facts = doctor(home)
     print_report(rep, home)
@@ -553,26 +606,34 @@ def setup(home: Path, *, yes: bool) -> int:
         emit({"status": "setup", "ok": False, "installed": [], "planned": [s["id"] for s in steps], "manual": manual,
               "home": str(home), "ready": rep.ready(), "message": "入れていません（確かめてから --setup --yes）"})
         return EXIT_FAILED
-    for st in steps:
-        cmd = st.get("cmd")
-        if st["id"] == "chrome":
-            cmd = browsers_command(st, facts.get("npm"), facts.get("node"))
-            if cmd is None:
-                say("  Chrome を入れるコマンド（@puppeteer/browsers）が見つかりません。puppeteer-core を先に入れてください。")
-                done.append({"id": st["id"], "ok": False})
-                continue
-        say(f"→ {st['what']}")
-        say(f"  $ {' '.join(cmd)}")
-        if st["id"] in ("puppeteer-core", "chrome"):
-            Path(st.get("path") or (home / "engines" / "html-slide" / "node")).mkdir(parents=True, exist_ok=True)
-        try:
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=1800, env=INSTALL_ENV)
-            ok = r.returncode == 0
-        except (OSError, subprocess.SubprocessError) as exc:
-            say(f"  動きませんでした（{exc.__class__.__name__}）")
-            ok = False
-        done.append({"id": st["id"], "ok": ok})
-        say("  できました" if ok else "  入れられませんでした（上の出力を見てください）")
+    open_slide_module()
+    from slidecore import oscompat
+    restore = oscompat.exit_on_stop()   # 止められても、起こした npm などの組を止めて終わる
+    try:
+        for st in steps:
+            cmd = st.get("cmd")
+            if st["id"] == "chrome":
+                cmd = browsers_command(st, facts.get("npm"), facts.get("node"))
+                if cmd is None:
+                    say("  Chrome を入れるコマンド（@puppeteer/browsers）が見つかりません。puppeteer-core を先に入れてください。")
+                    done.append({"id": st["id"], "ok": False})
+                    continue
+            say(f"→ {st['what']}")
+            say(f"  $ {' '.join(cmd)}")
+            folder = before = None
+            if st["id"] in ("puppeteer-core", "chrome"):
+                folder = Path(st.get("path") or (home / "engines" / "html-slide" / "node"))
+                before = entries(folder)
+                folder.mkdir(parents=True, exist_ok=True)     # 作れない失敗は、入口（close_uncaught）が何がどこでと言う
+            try:
+                ok = run_install(cmd, folder, before) == 0
+            except (OSError, subprocess.SubprocessError) as exc:
+                say(f"  動きませんでした（{exc.__class__.__name__}）")
+                ok = False
+            done.append({"id": st["id"], "ok": ok})
+            say("  できました" if ok else "  入れられませんでした（上の出力を見てください）")
+    finally:
+        restore()
     say()
     rep2, _ = doctor(home)
     print_report(rep2, home)

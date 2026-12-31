@@ -1219,3 +1219,73 @@ def t_setup_open_slide_term_init():
 def t_setup_open_slide_term_install():
     """open-slide だけの導入: npm の最中の SIGTERM で、子が終わって孫が残る形でも、何も残らない"""
     setup_sigterm("install", "B")
+
+
+# --- quick_slide_setup.py --setup（--open-slide なし）の SIGTERM -------------------------------
+
+def plain_setup_child(stage: str, home: str, fake_script: str) -> None:
+    """本物の setup() の手順の繰り返しを流す。入れる手順と入れるコマンドだけを偽物にする（ネットワークも pip も使わない）。"""
+    sys.path.insert(0, str(SETUP.parent))
+    import quick_slide_setup as S
+    engine = Path(home) / "engines" / "html-slide"
+    cmd = [sys.executable, fake_script]
+    step = ({"id": "puppeteer-core", "what": "偽の npm", "cmd": cmd} if stage == "npm" else
+            {"id": "chrome", "what": "偽の取得", "cmd": None, "path": str(engine / "chrome")})
+    S.doctor = lambda _home: (None, {})
+    S.print_report = lambda *_: None
+    S.plan_steps = lambda *_: ([step], [])
+    S.browsers_command = lambda *_: cmd
+    S.setup(Path(home), yes=True)
+
+
+KEPT = {"npm": ("node/package.json", "node/node_modules/kept/index.js", "node/node_modules/@puppeteer/kept/index.js"),
+        "chrome": ("chrome/chrome-headless-shell/old/chrome-headless-shell",)}
+PARTIAL = {"npm": ("node/package-lock.json", "node/node_modules/half/index.js", "node/node_modules/@puppeteer/half/index.js"),
+           "chrome": ("chrome/chrome-headless-shell/.install-tmp-x/a.zip", "chrome/chrome-headless-shell/new/part")}
+
+
+def plain_setup_sigterm(stage: str, mode: str, existing: bool) -> None:
+    """入れている最中に親にだけ SIGTERM を送る。子・孫と今回できた物が残らず、前からの物は残る。"""
+    need_posix()
+    with box() as r:
+        engine = r.root / "h" / "engines" / "html-slide"
+
+        def write(names) -> None:
+            for name in names:
+                (engine / name).parent.mkdir(parents=True, exist_ok=True)
+                (engine / name).write_text("x", encoding="utf-8")
+
+        def files() -> list[str]:
+            return sorted(p.relative_to(engine).as_posix() for p in engine.rglob("*") if p.is_file())
+
+        if existing:
+            write(KEPT[stage])
+        drive(r, "plain_setup_child", stage, r.root / "h", fake(r.root / "f"), mode=mode)
+        r.until("偽の子が起きる", lambda: (r.root / "f" / "ready").exists(), 60)
+        write(PARTIAL[stage])                               # 子が作りかけた物の代わり
+        check(any(p["pid"] == pid_of(r, "child") for p in r.alive()), "合図を送る前に、子が居ない")
+        r.proc.send_signal(signal.SIGTERM)
+        rc = r.proc.wait(timeout=90)
+        time.sleep(1)
+        row = count(r, "auth")
+        check(rc == 128 + signal.SIGTERM, f"終了コード {rc}\n{r.said()[-600:]}")
+        check(not (row["child"] or row["grand"] or row["other"]), f"{stage} {mode} の後に残った: {row}")
+        check(files() == (sorted(KEPT[stage]) if existing else []), f"{stage}: {files()}")
+        if not existing:
+            check(not (engine / ("node" if stage == "npm" else "chrome")).exists(), "今回作ったフォルダが残った")
+
+
+def t_setup_term_npm():
+    """導入（--setup）: npm の最中の SIGTERM で、子・孫・作りかけが残らず、前からの中身は残る"""
+    plain_setup_sigterm("npm", "A", True)
+
+
+def t_setup_term_chrome():
+    """導入（--setup）: Chrome の取得の最中の SIGTERM で、子が終わって孫が残る形でも、作りかけだけが消える"""
+    plain_setup_sigterm("chrome", "B", True)
+
+
+def t_setup_term_first_time():
+    """導入（--setup）: 初めての導入で止めると、今回作ったフォルダごと残らない"""
+    plain_setup_sigterm("npm", "A", False)
+    plain_setup_sigterm("chrome", "A", False)
