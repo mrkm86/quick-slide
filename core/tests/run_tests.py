@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RUN = "import sys; sys.dont_write_bytecode = True; sys.path[:0] = [{d!r}]; import {m}; {m}.{f}()"
+RUN = ("import sys; sys.dont_write_bytecode = True; sys.path[:0] = [{d!r}]; import isolated; "
+       "sys.exit(isolated.run_case(lambda: __import__({m!r}).{f}))")
 
 
 def cases():
@@ -30,18 +31,22 @@ def main() -> int:
     sys.dont_write_bytecode = True
     import isolated
     isolated.require(run="bash core/tests/run.sh")
+    isolated.check_tree(HERE.parents[1])
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8")
     want = sys.argv[1:]
     todo = [c for c in cases() if not want or any(w in f"{c[0]}.{c[1]}" for w in want)]
-    bad = 0
+    bad = skipped = 0
     with ThreadPoolExecutor(min(8, os.cpu_count() or 4)) as ex:
         for (mod, fn, name), rc, out, sec in ex.map(one, todo):
-            print(f"  {'✅' if rc == 0 else '❌'} {name}（{mod}.{fn}・{sec:.1f}秒）", flush=True)
-            if rc:
+            print(f"  {'✅' if rc == 0 else '⏭️' if rc == isolated.SKIPPED else '❌'} {name}（{mod}.{fn}・{sec:.1f}秒）", flush=True)
+            if rc == isolated.SKIPPED:
+                skipped += 1
+                print("\n".join("     " + ln for ln in out.splitlines() if ln.startswith("skip:")))
+            elif rc:
                 bad += 1
                 print("\n".join("     " + ln for ln in out.splitlines()[-40:]))
-    print(f"\npass: {len(todo) - bad} / fail: {bad}")
+    print(f"\npass: {len(todo) - bad - skipped} / skip: {skipped} / fail: {bad}")
     return 1 if bad or not todo else 0
 
 

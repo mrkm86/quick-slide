@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from common import CLI, EXAMPLE, ROOT, WEB, check, cli, deck, inspect, png, rules, run_probe, tmp
+import isolated
 
 
 def t_no_copies():
@@ -20,7 +21,7 @@ def t_no_copies():
 
 
 def t_core_missing():
-    """芯の無い所に入口だけを写したら、何が足りないかを言って rc=4。スキルのフォルダだけがリンクで置かれていても動く"""
+    """芯の無い所に入口だけを写したら、何が足りないかを言って rc=4"""
     import shutil
     import sys
     here = tmp()
@@ -29,10 +30,16 @@ def t_core_missing():
     shutil.copy(CLI, lone)
     r = subprocess.run([sys.executable, str(lone), "where"], capture_output=True)
     check(r.returncode == 4 and "共通の芯が無い" in r.stderr.decode("utf-8"), str(r))
+
+
+def t_core_linked():
+    """スキルのフォルダだけがリンクで置かれていても動く"""
+    import sys
+    here = tmp()
     try:
         (here / "link").symlink_to(CLI.parents[1], target_is_directory=True)
     except OSError:
-        return                              # Windows でリンクを作る権限が無い
+        isolated.skip("リンクを作る権限が無い")   # Windows
     r = subprocess.run([sys.executable, str(here / "link" / "scripts" / "html_slide.py"), "where"], capture_output=True)
     check(r.returncode == 0 and "authoring.md" in r.stdout.decode("utf-8"), str(r))
 

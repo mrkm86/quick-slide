@@ -25,19 +25,28 @@ export IMAGE_SLIDE_CACHE="$SCRATCH/image-slide-cache"
 export SLIDE_CACHE="$SCRATCH/slide-cache"
 export SLIDE_CONFIG="" HTML_SLIDE_CONFIG="" IMAGE_SLIDE_CONFIG=""
 
+python3 "$DIR/../../../core/tests/isolated.py" || exit   # 置き場の確かめを読まない試験ファイルがあれば、始める前に止める
+
 pass=0
+skip=0
 fail=0
 
 run() {   # run "テスト名" 関数名 [試験のファイル]
   local name="$1"; shift
-  if out=$(python3 "$DIR/${2:-test_logic.py}" "$1" 2>&1); then
-    echo "  ✅ $name"
-    pass=$((pass + 1))
-  else
-    echo "  ❌ $name"
-    echo "$out" | sed 's/^/     /'
-    fail=$((fail + 1))
-  fi
+  out=$(python3 "$DIR/${2:-test_logic.py}" "$1" 2>&1)
+  case $? in
+    0)
+      echo "  ✅ $name"
+      pass=$((pass + 1)) ;;
+    77)   # 試験の側の skip（core/tests/isolated.py の SKIPPED）
+      echo "  ⏭️ $name"
+      echo "$out" | grep '^skip:' | sed 's/^/     /'
+      skip=$((skip + 1)) ;;
+    *)
+      echo "  ❌ $name"
+      echo "$out" | sed 's/^/     /'
+      fail=$((fail + 1)) ;;
+  esac
 }
 
 echo "=== image-slide tests ==="
@@ -72,7 +81,8 @@ run "同じ中身は描き直さない（codex も認証も呼ばない）・変
 run "--keep: 置いてある絵は鍵が変わっても描き直さない・鍵は前のまま・--redo が勝つ（ADR 0017）" deck_keep
 run "描いた絵はキャッシュの区画・出力フォルダに raw/・base/ を残さない・前の形の raw/ は移して使い回す（ADR 0015）" cache_area
 run "キャッシュの上限: 古い区画から消す・今の区画・少し前の区画・印の無いフォルダは消さない・0 は消さない" cache_trim
-run "置き場: 根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）・設定と出力は engines/<スキル>/・キャッシュは ~/Library/Caches/quick-slide/・環境変数と設定が優先" places
+run "置き場: 根っこは QUICK_SLIDE_HOME（既定 ~/.quick-slide）・設定と出力は engines/<スキル>/・環境変数と設定が優先" places
+run "macOS のキャッシュの既定は ~/Library/Caches/quick-slide/<スキル>（macOS のとき）" places_mac_cache
 run "認証の失効で残りを止めて rc=4・PPTX を書かない" auth_dead_stops
 run "並列で走っている最中の失効でも、ほかのワーカーを止めて隔離ホームを消す" auth_stops_running_workers
 run "ログインしていない・auth.json が無いと rc=4" not_logged_in
@@ -122,7 +132,8 @@ run "codex は image-slide の設定と IMAGE_SLIDE_CODEX を使う・失効は 
 run "index.tsx の置き換えに失敗: 元のまま・同じ絵で再開し、描き直しも上書きもしない" write_failure_resumes_with_the_same_picture test_open_slide.py
 run "書いた後で止まっても、続きで二重に足さない" stop_after_write_does_not_add_twice test_open_slide.py
 run "直前の保存から 1.5 秒待つ・読んでから書くまでの保存を消さない・書き換わり続けたらやめる" waits_and_rereads test_open_slide.py
-run "書けない作業場所（形・ID・外を指す・シンボリックリンク）は、描く前に断る" refuses_before_drawing test_open_slide.py
+run "書けない作業場所（形・ID・外を指す）は、描く前に断る" refuses_before_drawing test_open_slide.py
+run "シンボリックリンクの index.tsx・外を指す assets は、描く前に断る" refuses_symlinks test_open_slide.py
 run "続きは、入力が変わっていれば断る・実行 ID の形" resume_rejects_changed_input test_open_slide.py
 run "確かめた後に同じ名前の画像が現れたら、上書きしない（同じ中身なら使う）" asset_created_by_someone_else test_open_slide.py
 run "新しいデッキを作る直前に作られたら、そのデッキへの追記にする" new_deck_created_by_someone_else test_open_slide.py
@@ -143,11 +154,12 @@ run "差し替え: --note は今の絵の原画を土台に・2 回続けられ�
 run "差し替え: 台本のページを別に指定でき、描く前に言って食い違いを警告する" replace_other_script_page test_open_slide.py
 run "差し替え: ロゴを置ける角が無ければ、そう言う" replace_logo_without_a_plain_corner test_open_slide.py
 run "差し替え: 引数の誤り・対応外の形・無いページは、描く前に rc=2" replace_refuses_before_drawing test_open_slide.py
+run "差し替え: 画像がシンボリックリンクなら、描く前に断る" replace_refuses_a_linked_picture test_open_slide.py
 run "差し替え: 並べ替えても同じ部品を直す・対象が変わったら書かない" replace_follows_the_component test_open_slide.py
 run "差し替え: hand・描けない・置き換えの失敗・書いた直後の停止から、続きを流す" replace_resume test_open_slide.py
 run "差し替え: 直前の保存を待ち、読んでから書くまでの保存を消さない" replace_waits_and_rereads test_open_slide.py
 run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
 run "作業場所を作って開き、足して、止める（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e_workspace test_open_slide.py
 
-echo "=== pass $pass / fail $fail ==="
+echo "=== pass $pass / skip $skip / fail $fail ==="
 [ "$fail" -eq 0 ]

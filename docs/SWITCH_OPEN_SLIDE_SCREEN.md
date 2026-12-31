@@ -41,6 +41,8 @@ npm install --no-audit --no-fund --save-exact "./open-slide-core-${VERSION}.tgz"
 
 ## 戻す
 
+版を控え忘れた場合でも、切り替える前なら作業場所で `npm ls @open-slide/core` を実行し、今入っている版を確認できます。
+
 画面を止めてから、作業場所のフォルダで、控えた公開の版を指定して入れ直します。
 
 ```sh

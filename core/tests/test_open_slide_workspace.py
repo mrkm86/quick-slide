@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import ROOT, check, snapshot_all, tmp
+import isolated
 from slidecore import open_slide_workspace as W
 from slidecore import oscompat as OS
 from slidecore import places as PL
@@ -132,8 +133,7 @@ Path("package-lock.json").write_text(json.dumps(
 
 def posix_only() -> bool:
     if os.name == "nt":
-        print("skip: Windows の起動と停止は未確認")
-        return False
+        isolated.skip("Windows の起動と停止は未確認")
     return True
 
 
@@ -343,8 +343,7 @@ def t_other_server_on_ipv6():
         server = other_server(socket.AF_INET6)
         taken = server.__enter__()
     except OSError:
-        print("skip: ::1 が使えない")
-        return
+        isolated.skip("::1 が使えない")
     try:
         with box() as b:
             rc, out, err = b.up(taken)

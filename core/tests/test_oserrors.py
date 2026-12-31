@@ -15,6 +15,7 @@ import urllib.error
 from pathlib import Path
 
 from common import EXAMPLE, ROOT, check, tmp
+import isolated
 from slidecore import codex_run as X
 from slidecore import open_slide_check as C
 from slidecore import open_slide_workspace as W
@@ -308,7 +309,7 @@ def t_every_entry_closes_uncaught():
 def t_entries_say_node_could_not_start():
     """html・image・motion・quick-slide の入口で node を起こせないと、日本語 1 行・rc=1・一時フォルダは残らない"""
     if os.name == "nt" or os.geteuid() == 0:
-        return                                  # 実行の権限の外し方が違う・管理者は権限を無視する
+        isolated.skip("実行の権限を外せない（Windows・管理者）")   # 外し方が違う・管理者は権限を無視する
     for script, command in (("html-slide/scripts/html_slide.py", "check"), ("image-slide/scripts/image_slide.py", "check"),
                             ("motion-slide/scripts/motion_slide.py", "check"), ("quick-slide/scripts/slide.py", "check"),
                             ("quick-slide/scripts/slide.py", "video")):
@@ -326,7 +327,7 @@ def t_entries_say_node_could_not_start():
 def t_entries_say_ffmpeg_could_not_start():
     """動画の音を重ねる ffmpeg を起こせないときも同じ（motion と quick-slide の入口）"""
     if os.name == "nt" or os.geteuid() == 0:
-        return
+        isolated.skip("実行の権限を外せない（Windows・管理者）")
     for script in ("motion-slide/scripts/motion_slide.py", "quick-slide/scripts/slide.py"):
         d = tmp()
         env = _tools(d)

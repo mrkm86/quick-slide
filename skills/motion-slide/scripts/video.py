@@ -16,11 +16,14 @@ import base64
 import contextlib
 import html
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from slidecore import browser as B
@@ -28,10 +31,72 @@ from slidecore import cli
 from slidecore import deckio as D
 from slidecore import modes as M
 from slidecore import oscompat as OS
+from slidecore import oserrors
 from slidecore import places as PL
 from slidecore import render as R
 
 HERE = Path(__file__).resolve().parent
+
+
+@contextlib.contextmanager
+def _noting_stops():
+    """このプロセスが SIGINT・SIGTERM で止められたことを控え、元の扱いが投げた例外に印を付ける（文は入口が出す・oserrors）。
+
+    差し替えるのは、呼べる扱いのときだけ（無視・既定・Python の外で差されたものは、そのまま）。
+    """
+    got: list[int] = []
+    old = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            handler = signal.getsignal(sig)
+            if not callable(handler):
+                continue
+
+            def note(signum, frame, handler=handler):
+                try:
+                    handler(signum, frame)
+                except BaseException as e:
+                    got.append(signum)
+                    setattr(e, oserrors.STOPPED_MARK, True)
+                    raise
+
+            old[sig] = signal.signal(sig, note)
+    try:
+        yield got
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+@contextlib.contextmanager
+def _held_stderr(path: Path, stopped):
+    """子の stderr をファイルに受ける。抜けるときに、止められた回（stopped）でなければ全部出し、止められた回は捨てる。
+
+    パイプにしないので、別の組に移った孫が口を握ったままでも、待たずに読める。
+    """
+    try:
+        with open(path, "wb") as f:
+            yield f
+    finally:
+        if not stopped:
+            _replay(path)
+
+
+def _replay(path: Path) -> None:
+    """子が書いたバイトを、そのまま stderr へ。端末が閉じていても、呼ぶ側の例外と終了コードは変えない。
+
+    書き込みに使った口とは別に開く（残った孫と、位置を共有しない）。読むのは開いた時点の長さまで（孫が書き足し続けても終わる）。
+    """
+    if sys.stderr is None:          # stderr の無いまま起こされた
+        return
+    with contextlib.suppress(OSError, ValueError):
+        sys.stderr.flush()
+        with open(path, "rb") as f:
+            left = os.fstat(f.fileno()).st_size
+            while left and (data := f.read(min(left, 65536))):
+                left -= len(data)
+                while data:
+                    data = data[os.write(2, data):]
 
 
 def err(s: str) -> None:
@@ -88,8 +153,8 @@ def main(argv: list[str], locked: bool = False) -> int:
     mine = not locked and not a.times and (src.parent / "deck-info.json").is_file()
     restore = OS.exit_on_stop()      # 止められても、録画の node の組を止めて終わる（build の中では、cli が差してある）
     try:
-        with cli.alone(src.parent) if mine else contextlib.nullcontext():
-            return _record(a, m, src, out)
+        with _noting_stops() as stopped, cli.alone(src.parent) if mine else contextlib.nullcontext():
+            return _record(a, m, src, out, stopped)
     except (R.RenderError, OS.StopFailed) as e:
         err(f"NG: {e}")
         return 1
@@ -97,14 +162,18 @@ def main(argv: list[str], locked: bool = False) -> int:
         restore()
 
 
-def _record(a, m, src: Path, out: Path) -> int:
+def _record(a, m, src: Path, out: Path, stopped=()) -> int:
     node, _ = B.node(B.core_cfg())
     with tempfile.TemporaryDirectory(prefix="slide-video-") as tmp:
         t = Path(tmp)
         job = {"html": str(src), "video": str(t / "v.mp4"), "wav": str(t / "s.wav"), "fps": a.fps, "crf": a.crf, "page": int(m[1]) - 1, "stop": int(m[2] or 0),
                "seconds": a.seconds, "sound": False if a.no_sound else None, "times": a.times}
         (t / "job.json").write_text(json.dumps(job), encoding="utf-8")
-        r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()))
+        # record.mjs の stdout は進みの行だけ（結果は result.json）。そのまま stderr へ流す。
+        # stderr の無いまま起こされたときは捨てる（空いた 2 番は、別のファイルが取っていることがある）
+        progress = 2 if sys.__stderr__ is not None else subprocess.DEVNULL
+        with _held_stderr(t / "record.err", stopped) as said:
+            r = OS.run_group([node, str(HERE / "record.mjs"), str(t / "job.json"), str(t / "result.json")], env=B.child_env(B.core_cfg()), stdout=progress, stderr=said)
         if r.returncode or not (t / "result.json").is_file():
             err("NG: 動画にできなかった")
             return 1
@@ -138,12 +207,13 @@ def _record(a, m, src: Path, out: Path) -> int:
         else:
             chain = ";".join(f"[{i}:a]aresample=44100,{v}[a{i}]" for i, v in enumerate(mix, 1))
             fc = f"{chain};{''.join(f'[a{i}]' for i in range(1, len(mix) + 1))}amix=inputs={len(mix)}:normalize=0:duration=longest,apad,alimiter=limit=0.95[out]"
-            try:
-                r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
-                                    "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")])
-            except OSError as e:
-                e.launch = True
-                raise
+            with _held_stderr(t / "mix.err", stopped) as said:
+                try:
+                    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(t / "v.mp4"), *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
+                                        "-b:a", "160k", "-t", f"{got['seconds']:.3f}", str(t / "o.mp4")], stderr=said)
+                except OSError as e:
+                    e.launch = True
+                    raise
             if r.returncode:
                 err("NG: 音を重ねられなかった")
                 return 1

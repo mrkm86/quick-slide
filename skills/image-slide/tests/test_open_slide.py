@@ -31,6 +31,7 @@ sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_logic import ENTRY, SKILL, check, fake_home, runnable, tmpdir  # noqa: E402
+import isolated  # noqa: E402  （test_logic が core/tests を探す先に足している）
 
 sys.path.insert(0, str(SKILL / "scripts"))
 import image_slide as HOST  # noqa: E402
@@ -588,6 +589,28 @@ def t_waits_and_rereads():
     check(rc == 1 and "書き換わり続けて" in err and index.read_bytes() == INIT.encode("utf-8"), err)
 
 
+def refused_each(root, cases: list) -> None:
+    for ws, deck, why in cases:
+        rc, _, err = add(ws, root, deck=deck)
+        check(rc == 2 and why in err, f"{why}: rc={rc} {err}")
+
+
+def t_refuses_symlinks():
+    """シンボリックリンクの index.tsx・外を指す assets は、描く前に断る"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    stub()
+    root = env(tmpdir())
+    linked = workspace(tmpdir(), deck=INIT)
+    index = linked / "slides" / "demo" / "index.tsx"
+    index.rename(index.with_name("real.tsx"))
+    index.symlink_to("real.tsx")
+    out = workspace(tmpdir(), deck=INIT)
+    (out / "slides" / "demo" / "assets").symlink_to(tmpdir(), target_is_directory=True)
+    refused_each(root, [(linked, "demo", "シンボリックリンク"), (out, "demo", "外を指している")])
+    check(painted(root) == [], "描いた")
+
+
 def t_refuses_before_drawing():
     stub()
     root = env(tmpdir())
@@ -602,22 +625,12 @@ def t_refuses_before_drawing():
     (other / "slides" / "demo").mkdir(parents=True)
     (other / "slides" / "demo" / "index.jsx").write_text("export default [];\n", encoding="utf-8")
     cases.append((other, "demo", "index.tsx でない"))
-    if os.name != "nt":
-        linked = workspace(tmpdir(), deck=INIT)
-        index = linked / "slides" / "demo" / "index.tsx"
-        index.rename(index.with_name("real.tsx"))
-        index.symlink_to("real.tsx")
-        cases.append((linked, "demo", "シンボリックリンク"))
-        out = workspace(tmpdir(), deck=INIT)
-        (out / "slides" / "demo" / "assets").symlink_to(tmpdir(), target_is_directory=True)
-        cases.append((out, "demo", "外を指している"))
-    for ws, deck, why in cases:
-        rc, _, err = add(ws, root, deck=deck)
-        check(rc == 2 and why in err, f"{why}: rc={rc} {err}")
+    refused_each(root, cases)
     check(painted(root) == [] and (bad / "slides" / "demo" / "index.tsx").read_text(encoding="utf-8") == REJECTS["spread"][0], "描いたか、書いた")
     rc, _, err = add(workspace(tmpdir()), root, "--style", "infographic")
     check(rc == 2 and "1 枚にまとめる" in err, err)
     ws = workspace(tmpdir(), config=CONFIGS_OK["custom"][0])
+    stub()                       # 実行 ID を振り直す（解析の控えは ID を含むので、上で断った件数に左右されないように）
     rc, out, err = add(ws, root)
     check(rc == 0 and (ws / "talks" / "demo" / "index.tsx").is_file() and "Design パネル" in out, err)
 
@@ -1020,11 +1033,24 @@ def t_replace_refuses_before_drawing():
             ("通常のファイルではない", sources(good)[0].encode(), b"./assets/gone.png")):
         refused(why, "--page", "1", deck=swap(old, new))
     refused(shape, "--page", "1", deck=INIT.encode("utf-8"))              # 手で書いたページ
-    if os.name != "nt":
-        (index.parent / "assets" / "linked.png").symlink_to(sources(good)[0][9:])
-        refused("通常のファイルではない", "--page", "1", deck=swap(sources(good)[0].encode(), b"./assets/linked.png"))
-        (index.parent / "assets" / "linked.png").unlink()
     check(snapshot(index.parent / "assets") == assets, "assets が変わった")
+
+
+def t_replace_refuses_a_linked_picture():
+    """差し替え: 画像がシンボリックリンクなら、描く前に断る"""
+    if os.name == "nt":
+        isolated.skip("Windows はリンクを作るのに権限が要る")
+    root, ws, index = made()
+    good = index.read_bytes()
+    old = sources(good)[0]
+    (index.parent / "assets" / "linked.png").symlink_to(old[9:])
+    made_runs, assets = runs(root), snapshot(index.parent / "assets")
+    deck = good.replace(old.encode(), b"./assets/linked.png", 1)
+    index.write_bytes(deck)
+    rc, _, err = add(ws, root, "--page", "1", deck="demo")
+    check(rc == 2 and "通常のファイルではない" in err, f"rc={rc} {err}")
+    check(index.read_bytes() == deck and painted(root) == [] and runs(root) == made_runs and snapshot(index.parent / "assets") == assets,
+          "描いたか、書いた")
 
 
 def t_replace_follows_the_component():
@@ -1324,8 +1350,7 @@ def t_existing_entries():
 def t_e2e_workspace():
     """Quick Slide の命令そのもので、作る → 2 回開く → デッキを足す → 止める"""
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
-        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
-        return
+        isolated.skip("QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
     import socket
     base = tmpdir()
     root = base / "空白 と.点"
@@ -1446,7 +1471,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 def t_unwritable_place_is_said_in_japanese():
     """書けない場所では、日本語の 1 行で止まる（OS の英語も traceback も出さない）。"""
     if os.name == "nt" or os.geteuid() == 0:
-        return                                  # 権限の外し方が違う・管理者は権限を無視する
+        isolated.skip("権限を外せない（Windows・管理者）")   # 外し方が違う・管理者は権限を無視する
     stub()
     for name in ("workspace", "slides", "deck"):
         root = env(tmpdir())
@@ -1542,8 +1567,7 @@ def dev_server(ws: pathlib.Path, home: pathlib.Path):
 
 def t_e2e():
     if os.environ.get("QUICK_SLIDE_OPEN_SLIDE_E2E") != "1":
-        print("skip: QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
-        return
+        isolated.skip("QUICK_SLIDE_OPEN_SLIDE_E2E=1 で、本物の open-slide を使って通す")
     root = tmpdir()
     home, cache = root / "user-home", root / "npm-cache"
     home.mkdir()
@@ -1640,4 +1664,4 @@ def t_e2e():
 if __name__ == "__main__":
     for _out in (sys.stdout, sys.stderr):
         _out.reconfigure(encoding="utf-8")
-    globals()[f"t_{sys.argv[1]}"]()
+    sys.exit(isolated.run_case(lambda: globals()[f"t_{sys.argv[1]}"]))

@@ -12,4 +12,4 @@ from slidecore import cli, oserrors  # noqa: E402
 
 if __name__ == "__main__":
     oserrors.close_uncaught()
-    sys.exit(cli.run("html-slide"))
+    sys.exit(oserrors.say_stopped(lambda: cli.run("html-slide")))

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from common import ROOT, check, cli, deck, inspect, png, rules, run_probe, tmp
+import isolated
 from slidecore import browser as B
 
 STEPS = ROOT / "samples" / "decks" / "steps"
@@ -181,9 +182,13 @@ def t_motion_review():
     check(got["shown"] == ["slide-01-2.png", True, "true"] and got["back"] == ["slide-01-3.png", False] and got["wide"] and not got["errors"], str(got))
 
 
+def moving_deck() -> Path:
+    return deck({"a": ("<section data-times=\"400,400\"><h2>題が決まる</h2><p data-step=\"1\">一</p></section>", {"mode": "motion"})})
+
+
 def t_motion_mp4():
-    """動画は build --format mp4 でも出る。省いたときは撮らない。動くページの無い資料・ffmpeg の無い機械では、前の出力に触らずに断る。古くなった動画は消える"""
-    moving = deck({"a": ("<section data-times=\"400,400\"><h2>題が決まる</h2><p data-step=\"1\">一</p></section>", {"mode": "motion"})})
+    """動画は、省いたときは撮らない。動くページの無い資料・ffmpeg の無い機械では、前の出力に触らずに断る"""
+    moving = moving_deck()
     out = tmp()
     cli("build", deck({"a": "<section><h2>題が決まる</h2></section>"}), "--out", out, "--format", "png", ok=0)
     before = {p: p.stat().st_mtime_ns for p in out.rglob("*") if p.is_file() and p.name != ".build.lock"}
@@ -198,8 +203,13 @@ def t_motion_mp4():
         raise AssertionError("前からの口が mp4 を受けた")
     except ValueError as e:
         check("mp4 /" not in str(e) and "/ mp4" not in str(e), str(e))
+
+
+def t_motion_mp4_file():
+    """動画は build --format mp4 でも出る。古くなった動画は消える"""
     if not shutil.which("ffmpeg"):
-        return
+        isolated.skip("ffmpeg が無い")
+    moving = moving_deck()
     out = tmp()
     _, o, _ = cli("build", moving, "--out", out, "--format", "pdf,mp4", ok=0)
     check("mp4: deck.mp4" in o and (out / "deck.mp4").stat().st_size > 1000 and (out / "deck.pdf").is_file(), o)
@@ -246,35 +256,56 @@ def t_mixed_deck():
     check(b"QSStage" in (out / "deck.html").read_bytes(), "発表の部品が無い")
 
 
+def motion(*a, ok=0) -> str:
+    r = subprocess.run([sys.executable, str(MOTION), *map(str, a)], capture_output=True, timeout=300)
+    check(r.returncode == ok, (r.stdout + r.stderr).decode("utf-8", "replace"))
+    return (r.stdout + r.stderr).decode("utf-8")
+
+
+def talk():
+    """(語りの無い 2 ページの動く資料, それを書き出したフォルダ)。"""
+    src = deck({"flow": FLOW, "num": NUM}, mode="motion", player={"sound": True})
+    return src, built(src, "--format", "png")
+
+
 def t_motion_new_video():
-    """`new` の雛形は motion と player を書き込み、作った直後の検査は誤り 0・注意 0。動画は時刻表のとおりの長さで、音が重なる（ffmpeg があるとき）"""
-    def run(*a, ok=0):
-        r = subprocess.run([sys.executable, str(MOTION), *map(str, a)], capture_output=True, timeout=300)
-        check(r.returncode == ok, (r.stdout + r.stderr).decode("utf-8", "replace"))
-        return (r.stdout + r.stderr).decode("utf-8")
+    """`new` の雛形は motion と player を書き込み、作った直後の検査は誤り 0・注意 0。動画の時刻表は、撮らなくても（ffmpeg が無くても）出る"""
     root = tmp() / "talk"
-    run("new", root, "--title", "話の題")
+    motion("new", root, "--title", "話の題")
     raw = json.loads((root / "deck.json").read_text(encoding="utf-8"))
     check(raw["mode"] == "motion" and raw["player"] == {"notes": True, "sound": True}, str(raw))
     rep = inspect(root, rc=0)
     check(rep["errors"] == rep["warnings"] == 0 and [p["mode"] for p in rep["pages"]] == ["html"], str(rep["pages"]))
-    src = deck({"flow": FLOW, "num": NUM}, mode="motion", player={"sound": True})
-    out = built(src, "--format", "png")
-    table = run("video", out / "deck.html", "--times")
+    src, out = talk()
+    table = motion("video", out / "deck.html", "--times")
     check("    0.8  1.2" in table and "   14.6  終わり" in table, table)
-    check(".mp4" in run("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
-    quiet = run("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
+    check(".mp4" in motion("video", out / "deck.html", "--out", out / "deck.html", ok=2) and b"QSStage" in (out / "deck.html").read_bytes(), "書き出した HTML を動画で上書きした")
+    quiet = motion("video", built(deck({"a": ("<section><h2>題</h2><p data-step=\"1\">一</p></section>", {"mode": "motion", "talk": ["", "あ" * 60]})}), "--format", "png") / "deck.html", "--times")
     check("   14.2  終わり" in quiet, f"語りの字数が、自動再生の長さに効かない: {quiet}")
-    run("build", src, "--here", "--no-fill", "--format", "png")
-    check("終わり" in run("video", src, "--times"), "--here の出力を、資料のフォルダから見つけられない")
-    if shutil.which("ffmpeg"):
-        (out / "mine.mp4").write_bytes(b"x")
-        check("--overwrite" in run("video", out / "deck.html", "--out", out / "mine.mp4", ok=2) and (out / "mine.mp4").read_bytes() == b"x", "別のファイルを黙って置き換えた")
-    check("外" in run("video", out / "deck.html", "--from", "9.1", ok=2 if shutil.which("ffmpeg") else 4) or not shutil.which("ffmpeg"), "資料の外を通した")
-    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        run("video", out / "deck.html", "--fps", "10", "--from", "2.2", "--seconds", "2", "--out", out / "v.mp4")
-        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", str(out / "v.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
-        check(sorted(x.split(",")[0] for x in got) == ["audio", "video"] and all(abs(float(x.split(",")[1]) - 2) < 0.15 for x in got), str(got))
-        run("video", out / "deck.html", "--fps", "5", "--seconds", "1", "--no-sound", "--out", out / "s.mp4")
-        got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out / "s.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
-        check([x.strip(",") for x in got] == ["video"], str(got))
+    motion("build", src, "--here", "--no-fill", "--format", "png")
+    check("終わり" in motion("video", src, "--times"), "--here の出力を、資料のフォルダから見つけられない")
+    if not shutil.which("ffmpeg"):                      # 無い機械では、撮る前に rc=4 で断る
+        motion("video", out / "deck.html", "--from", "9.1", ok=4)
+
+
+def t_motion_new_video_refusals():
+    """撮る前に断る: 同じ名前の別のファイル・資料の外の --from（ffmpeg があるとき）"""
+    if not shutil.which("ffmpeg"):
+        isolated.skip("ffmpeg が無い")
+    _, out = talk()
+    (out / "mine.mp4").write_bytes(b"x")
+    check("--overwrite" in motion("video", out / "deck.html", "--out", out / "mine.mp4", ok=2) and (out / "mine.mp4").read_bytes() == b"x", "別のファイルを黙って置き換えた")
+    check("外" in motion("video", out / "deck.html", "--from", "9.1", ok=2), "資料の外を通した")
+
+
+def t_motion_new_video_length():
+    """撮った動画は指定の長さで、音が重なる（ffmpeg と ffprobe があるとき）"""
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        isolated.skip("ffmpeg か ffprobe が無い")
+    _, out = talk()
+    motion("video", out / "deck.html", "--fps", "10", "--from", "2.2", "--seconds", "2", "--out", out / "v.mp4")
+    got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", str(out / "v.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
+    check(sorted(x.split(",")[0] for x in got) == ["audio", "video"] and all(abs(float(x.split(",")[1]) - 2) < 0.15 for x in got), str(got))
+    motion("video", out / "deck.html", "--fps", "5", "--seconds", "1", "--no-sound", "--out", out / "s.mp4")
+    got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out / "s.mp4")], capture_output=True, text=True, encoding="utf-8").stdout.split()
+    check([x.strip(",") for x in got] == ["video"], str(got))

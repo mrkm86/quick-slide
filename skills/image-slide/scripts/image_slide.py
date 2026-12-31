@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   # 共通の芯（slidecore）
 
 from slidecore import cache as K  # noqa: E402
-from slidecore.oserrors import close_uncaught, describe  # noqa: E402
+from slidecore.oserrors import close_uncaught, describe, say_stopped  # noqa: E402
 from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -721,4 +721,4 @@ if __name__ == "__main__":
     close_uncaught()
     for _out in (sys.stdout, sys.stderr):   # Windows の既定（cp932・\r\n）でなく UTF-8・\n で出す。読むのはエージェントとサーバ
         _out.reconfigure(encoding="utf-8", newline="\n")
-    sys.exit(main())
+    sys.exit(say_stopped(main))

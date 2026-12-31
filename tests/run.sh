@@ -45,6 +45,7 @@ export CODEX_HOME="$SCRATCH/no-codex-home"
 export SLIDE_CONFIG="" HTML_SLIDE_CONFIG="" IMAGE_SLIDE_CONFIG=""
 
 cd "$ROOT"
+"$PY" "$ROOT/core/tests/isolated.py" || exit   # 置き場の確かめを読まない試験ファイルがあれば、始める前に止める
 # `python -m unittest` と同じ。ただし試験を回すこのプロセスの表示（-v の試験名・失敗の報告）だけは UTF-8 にする
 # （Windows の既定は cp932）。PYTHONIOENCODING や -X utf8 は使わない: 子のプロセスや本体の open() にも効いて、
 # 本体の文字コードの書き忘れを隠してしまう
