@@ -18,7 +18,13 @@ import layouts as Y
 import script_io as S
 import styles as ST
 
-PROMPT_VERSION = "10"   # …5: スタイルを standard・visual・カスタムに（ADR 0007）／6: infographic を「1枚を最初から設計する」言い方に／7: 色を主役の色と差し色に／8: 強調は差し色と言い切る／9: 骨格（札・ラベル・番号）は主役の色と名指し／10: お知らせの枠・用語と説明・手順の案内の型と、強調の札（badge）・締めの帯のアイコン
+PROMPT_VERSION = "11"   # …5: スタイルを standard・visual・カスタムに（ADR 0007）／6: infographic を「1枚を最初から設計する」言い方に／7: 色を主役の色と差し色に／8: 強調は差し色と言い切る／9: 骨格（札・ラベル・番号）は主役の色と名指し／10: お知らせの枠・用語と説明・手順の案内の型と、強調の札（badge）・締めの帯のアイコン／11: 飾りの数字を描かない・形の記述が無い物は記号的に・kpi の頼んでいない強調を付けない
+
+KPI_ITEMS = ("同格の指標の並び。items の各指標に label・value（大きく）・unit・delta（増減）。"
+             "trend が up なら▲、down なら▼、flat なら→を添える。trend の無い指標には、▲▼→ などの矢印や記号を付けない。")
+# accent の指標が 1 つも無い kpi。札の語を出すと、頼んでいない札が付く
+KPI_EVEN = KPI_ITEMS + ("指標はすべて同じ大きさ・同じ色で並べ、どれも主役にしない。札・囲み・強調色を付けない。"
+                        "スタイルが主役を 1 つに絞れと言っていても、指標どうしには当てはめない（「**」で囲んだ語は除く）")
 
 # 型 = コンテンツ（どのキーが何で、何が主役か）。構図は指定せず Codex に任せる（ADR 0005）。
 # だからここには配置を書かない。順番に意味がある・値の大小を正しく、のように中身から決まることだけを書く
@@ -32,8 +38,7 @@ TYPE_NOTES = {
                "label は根拠の番号の前に付ける語",
     "big-number": "数字で言い切る1枚。主役は value（と unit）で、画面で一番大きな文字。label はその数字の説明。"
                   "side は脇の補足の数字と文字（小さく）。headline はその数字が言いたいこと",
-    "kpi": "同格の指標の並び。items の各指標に label・value（大きく）・unit・delta（増減）。"
-           "trend が up なら▲、down なら▼、flat なら→を添える。accent が真の指標だけ、色の濃さに加えて小さな札（badge の語。無ければ「注目」）を添えて目立たせる",
+    "kpi": KPI_ITEMS + "accent が真の指標だけ、色の濃さに加えて小さな札（badge の語。無ければ「注目」）を添えて目立たせる。accent が真でない指標には、強調色も強調の札も付けない",
     "cards": "並列の要点。items は同格の要点で、それぞれ label・title・body。内容を表すアイコンや小さな絵を添えてよい。"
              "accent が真の要点だけ、色の濃さに加えて小さな札（badge の語。無ければ「注目」）を添えて目立たせる",
     "flow": "順序のある流れ。items は順に進む段で、label は各段の短い名札、title・body はその説明。"
@@ -107,6 +112,8 @@ MANDATORY = """製品の譲れない条項（作風や個別の指示とぶつ�
 - 「描く文字」にある文字を、一字一句そのまま描く。言い換えない・省かない・英語に訳さない・文字を足さない
 - 「**」で囲んだ語は強調色で描く。「**」の記号は描かない。「\\n」はその位置で改行する
 - 原稿に無い主張・数値・固有名詞・事例・工程を足さない。余白を埋めるために内容を足さない
+- 飾りだけの目盛り・寸法線・装飾番号には数字を描かない（グラフの軸の目盛りとデータの値、型の指示や台本で指定した内容の番号は除く）
+- 資料に形の記述が無い物は、記号的に描く
 - 数値は与えられた表記のまま描く。計算し直さない・合計を足さない・単位を換えない。グラフの長さと位置は与えられた値どおりにする
 - 大事な文字と図は、左右の端から 6%、上端から 5% より内側に収める（あとで端を少し切ることがある）
 - ページ番号・ロゴ・フッタの文字・透かしは描かない（あとで機械が載せる）
@@ -124,6 +131,13 @@ CONTEXT_MARK = "<<資料全体の文脈>>"
 LAYOUT_MARK = "<<レイアウト>>"
 COMPOSITION = ("構図: 指定しない。このページのコンテンツが一番印象に残り、一番よく伝わる構図を自由に決める。"
                "よくある業務資料の型（等分割のカード・箇条書きの羅列）に寄せなくてよい")
+
+
+def type_note(typ: str, spec: dict) -> str:
+    """このページの型の指示。kpi は、accent の指標があるかで出し分ける。"""
+    if typ == "kpi" and not any(isinstance(x, dict) and x.get("accent") for x in spec.get("items") or []):
+        return KPI_EVEN
+    return TYPE_NOTES[typ]
 
 
 def band_clause(theme: dict) -> str:
@@ -158,11 +172,13 @@ def colors_text(theme: dict) -> str:
               "図形の塗り・区切りの帯。札・ラベル・番号は強調ではないので、必ず主役の色にする（淡い色・濃い色は主役の色から作る）。"
               f"差し色 {theme['accent']} は強調だけに使う: 語を色で強調するとき（「**」で囲んだ語も、自分で選んだ語も）と、"
               "目立たせる項目・段・数字・棒・線。強調に主役の色は使わない。差し色は各ページに1〜3か所、強調だと分かる大きさで、"
-              "面積は主役の色よりずっと小さく")
+              "面積は主役の色よりずっと小さく。ただし kpi では、accent が真でない指標に強調色を使わない（「**」で囲んだ語は除く）。"
+              "条件に合う指標が無ければ、この kpi の中では差し色の強調をしない")
     else:
         s += ("。主役の色は見出しの札・ラベル・番号・アイコン・図形の塗りなど資料の骨格に使う（淡い色・濃い色は主役の色から作る）。"
-              "この資料の強調色は主役の色（語の強調・目立たせる項目も主役の色）")
-    return s + "。ほかの色は足さない（グレーの濃淡は使ってよい）"
+              "この資料の強調色は主役の色（語の強調・目立たせる項目も主役の色）。ただし kpi では、accent が真でない指標をこの色で強調しない"
+              "（「**」で囲んだ語は除く）。札・ラベルなど骨格に使う主役の色は kpi でもそのまま")
+    return s + "。ここで言う札・ラベル・番号は色の指定で、新しく足す指示ではない。ほかの色は足さない（グレーの濃淡は使ってよい）"
 
 
 def build(deck: dict, page: dict, theme: dict, *, style: dict | None = None, style_note: str = "", refs_common: int = 0,
@@ -188,7 +204,7 @@ def build(deck: dict, page: dict, theme: dict, *, style: dict | None = None, sty
     parts += [
         ST.prompt_part(style or ST.load(None), colors_text(theme), style_note),
         CONTEXT_MARK,
-        f"このページの型（中身の形）は {page['type']}: {TYPE_NOTES[page['type']]}。",
+        f"このページの型（中身の形）は {page['type']}: {type_note(page['type'], spec)}。",
         LAYOUT_MARK,
         "描く文字（このページの中身）:\n" + json.dumps(content, ensure_ascii=False, indent=1) + "\n" + KEY_WORDS,
     ]
@@ -290,7 +306,7 @@ def build_one_page(deck: dict, theme: dict, *, style: dict, style_note: str = ""
     images, sections, offset, chars = [], [], 0, []
     for p in deck["slides"]:
         imgs = S.images_of(p["spec"], deck["dir"], p["no"])
-        sec = {"区画": p["no"], "中身の形": f"{p['type']}（{TYPE_NOTES[p['type']]}）",
+        sec = {"区画": p["no"], "中身の形": f"{p['type']}（{type_note(p['type'], p['spec'])}）",
                "描く文字": S.content_of(p["spec"], imgs, ref_offset=offset)}
         lo = S.layout_of(p["spec"])
         if lo:

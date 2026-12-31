@@ -8,7 +8,8 @@
 描けた絵は描き直さず、仕上げた絵は作り直さず、追記済みのページは足さない。
 
 差し替えの流れ: デッキのページ番号で対象を固定する（部品の名前・import・画像の中身）→ 台本の 1 枚を描く → 新しい名前で
-assets/ に置く → 書く直前に対象を部品の名前で確かめ直して、画像の import の文字だけを置き換える。古い絵は消さない。
+assets/ に置く → 書く直前に対象を部品の名前で確かめ直して、画像の import の文字だけを置き換える。前の絵は、この口が付けた名前で
+どこからも参照されておらず、前の実行の final/ に控えがあるときだけ消す。
 
 終了コード: 0=全部足した・差し替えた / 1=足せなかったページがある・書けなかった・描く間に対象が変わった /
 2=台本・引数・作業場所・指定したページの誤り / 4=依存不足・認証
@@ -59,6 +60,15 @@ ARGS = ("script", "theme", "logo", "logo_white", "logo_position", "watermark", "
 PATH_ARGS = ("script", "logo", "logo_white", "ref", "style", "layout")   # theme の相対パスは、台本のフォルダから読む
 REPLACE_ARGS = ("page", "script_page", "note", "remake")      # 差し替えの指定。0 や空の文字も「指定した」と数える
 MADE = re.compile(r"qs-([0-9a-f]{12})-p(\d{2,})\.png")          # asset_name() が付ける名前
+SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".mdx")
+# 名前を書かずに assets をまとめて読む書き方
+BULK = re.compile(r"import\.meta\.glob|require\.context|assets/[^'\"`\r\n]*\$\{")
+# assets/ を含む文字列（直前の引用符から、次の引用符か行末まで）と、ファイル名を書き切ったとみなす終わり方
+ASSET_TEXT = re.compile(r"""["'`]([^"'`\r\n]*assets/[^"'`\r\n]*)""")
+WHOLE_NAME = re.compile(r"\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mp3|wav|m4a|json|woff2?|ttf|otf|pdf|css|txt|md)([?#].*)?$", re.IGNORECASE)
+# assets/ の直後がこれ（と文字・数字）か文字列の終わりならパス。ほかは文章（「assets/, ready to import」）とみなす
+PATH_MARKS = "/_-.$%~@+=!#&([{*?"
+ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\})")
 RETRY = object()
 
 
@@ -273,6 +283,89 @@ def write_replaced(ws: Workspace, rep: dict, new_file: str, final: Path) -> int:
     raise Stop("デッキが書き換わり続けているので、書くのをやめた", 1)
 
 
+def unescaped(text: str) -> str:
+    """ソースの \\xHH・\\uHHHH・\\u{…} のうち、ASCII になるものを戻す（ファイル名と assets/ は ASCII）。"""
+    def one(m: re.Match) -> str:
+        code = int(m.group(1) or m.group(2) or m.group(3), 16)
+        return chr(code) if code < 0x80 else m.group(0)
+
+    return ESCAPE.sub(one, text)
+
+
+def unfinished(part: str) -> bool:
+    """assets/ を含む文字列が、ファイル名を組み立てる書きかけか（`${` を含む・パスなのに拡張子まで書いていない）。"""
+    if "${" in part:
+        return True
+    after = (part[m.end():m.end() + 1] for m in re.finditer("assets/", part))
+    return not WHOLE_NAME.search(part) and any(not c or c.isalnum() or c in PATH_MARKS for c in after)
+
+
+def reads_by_parts(data: bytes, name: str) -> bool:
+    """ソースが、エスケープした名前で読むか、名前を書き切らずに assets を読む（組み立てる・まとめて読む）。"""
+    wide = data.startswith((b"\xff\xfe", b"\xfe\xff"))
+    raw = data.decode("utf-16" if wide else "utf-8", errors="replace")
+    for text in (raw, unescaped(raw)):
+        if name in text or BULK.search(text):
+            return True
+        if any(unfinished(part) for part in ASSET_TEXT.findall(text)):
+            return True
+    return False
+
+
+def mentioned(root: Path, old: Path) -> bool:
+    """作業場所のどこかが old の名前を書いている・リンクで指している・assets を組み立てて読む・確かめきれない、なら True。
+    読めなければ OSError。"""
+    needles = [old.name.encode(codec) for codec in ("utf-8", "utf-16-le", "utf-16-be")]
+
+    def fail(e: OSError):
+        raise e
+
+    def walked(link: Path) -> bool:
+        """リンクの先が、辿る範囲の中にある（作業場所の中の実体として読む。.claude/skills はこの形）。"""
+        to = link.resolve()
+        base = root.resolve()
+        if not to.is_relative_to(base):
+            return False
+        parts = to.relative_to(base).parts
+        return not ({"node_modules", ".git"} & set(parts) or parts[:1] == ("dist",))
+
+    for folder, dirs, files in os.walk(root, onerror=fail):
+        here = Path(folder)
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git") and not (here == root and d == "dist")]
+        if any((here / d).is_symlink() and not walked(here / d) for d in dirs):
+            return True                         # リンクの先は辿らないので、確かめきれない
+        for path in (here / f for f in files):
+            if not path.is_file() or (path.is_symlink() and os.path.samefile(path, old)):
+                return True
+            data = path.read_bytes()
+            if any(n in data for n in needles) or (path.suffix in SOURCES and reads_by_parts(data, old.name)):
+                return True
+    return False
+
+
+def remove_old(ws: Workspace, rep: dict, new_file: str) -> Path | None:
+    """差し替える前の絵を消す。条件は、この口が付けた名前・始めたときの中身のまま・前の実行の final/ に同じ中身の控えがある・
+    どこからも参照されていない。消したら控えの場所。残すなら None（消せないときは警告する）。"""
+    name = rep["source"].rsplit("/", 1)[1]
+    made = MADE.fullmatch(name)
+    path = ws.assets / name
+    if not made or name == new_file or not os.path.lexists(path):
+        return None
+    try:
+        data = picture(ws, name)
+        backup = PL.open_slide_run(made.group(1)) / "final" / f"p{made.group(2)}.png"
+        if sha(data) != rep["sha256"] or backup.is_symlink() or not backup.is_file() or backup.read_bytes() != data:
+            return None
+        if mentioned(ws.root, path):
+            return None
+        OS.unlink(path)
+    except (Stop, OSError) as e:
+        why = describe(e, "確かめるか消すのに失敗した") if isinstance(e, OSError) else e
+        log(f"警告: 前の絵は残す: {why}")
+        return None
+    return backup
+
+
 def prepare_replace(a, host, pl: dict, ws: Workspace) -> tuple[dict, Path | None]:
     """描く前の確かめ。(記録に残す指定, 微修正の土台にする原画)。何も書かない。"""
     if not ws.index.exists():
@@ -375,7 +468,9 @@ def replace_page(a, host, pl: dict, ws: Workspace, run_dir: Path, record: dict, 
         print(f"NG: 差し替えられなかった: {why}", file=sys.stderr)
         print(again, file=sys.stderr)
         return 4 if rc == 4 else e.rc if isinstance(e, Stop) else 1
-    print(f"差し替えた: デッキの {number} ページ目の画像 → {ws.index}（前の絵は assets/ に残る）")
+    backup = remove_old(ws, rep, new_file)
+    old = f"前の絵は消した。控え: {backup}" if backup else "前の絵は assets/ に残る"
+    print(f"差し替えた: デッキの {number} ページ目の画像 → {ws.index}（{old}）")
     print("ページの alt とノートは変えていない")
     if ws.slides != "slides":
         print("注: slidesDir を変えた作業場所では、open-slide 2.6.0 の Design パネルの保存が効かない")
@@ -502,7 +597,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--deck", help="足す先のデッキの ID（無ければ新しく作る）")
     ap.add_argument("--script", help="台本（JSON。deck の口と同じ）")
     ap.add_argument("--open-slide-theme", help="新しいデッキの meta.theme（open-slide のテーマの ID。省けば付けない）")
-    ap.add_argument("--theme", help="色（default / forest / warm / テーマの YAML）")
+    ap.add_argument("--theme", help="色（default / forest / warm / テーマの YAML）。相対パスは台本のあるフォルダから解決")
     ap.add_argument("--logo", help="ロゴの画像（PNG・JPEG）。絵に焼く")
     ap.add_argument("--logo-white", help="公式の白いロゴ（任意）")
     ap.add_argument("--logo-position", choices=list(L.LOGO_POSITIONS), help="ロゴを置く角（既定 bottom-right）")

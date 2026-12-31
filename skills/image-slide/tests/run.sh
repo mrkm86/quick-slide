@@ -67,6 +67,9 @@ run "infographic: 5枚の台本が1枚に（exec 1回・区画・PPTX 1枚・ペ
 run "infographic: 1枚目の _layout が効く・ほかのページの別レイアウトは rc=2・カスタムの one_page" infographic_layout_and_errors
 run "templates/ のカスタムスタイル・カスタムレイアウトの雛形がそのまま読める" templates_load
 run "テーマの主役の色と差し色（描く指示の使い分け・古い書き方は rc=2）" theme_primary_accent
+run "描く指示: 飾りの数字・記号的に描く・kpi の頼んでいない強調・compare の既定はそのまま" prompt_extra_clauses
+run "テーマが無いときは探した絶対パスと台本のフォルダを言う・--help に相対パスの起点" theme_missing_says_where
+run "改行の入った題: 代替テキストは詰まらない・ノートの改行は残る" alt_keeps_line_breaks_apart
 echo "--- 持ち込みのレイアウト（--layout）"
 run "描く指示: 構図・部品の文字・作風・構図の見本の番号・_layout の無いページは任せる・中身で鍵が変わる" custom_layout_prompt
 run "check に出る・渡していない名前・無い部品・形の誤り・無いファイル・知らないキーは rc=2" custom_layout_cli_and_errors
@@ -149,7 +152,7 @@ run "OS の失敗の文は日本語の 1 行（errno ごと・画像・まとめ
 run "ハードリンクの失敗の番号ごとの文（置く所に注入）" hard_link_failure_at_the_call test_open_slide.py
 run "解析の node を起こせないときは PATH を案内する" parser_launch_failure test_open_slide.py
 run "SKILL.md の open-slide の節と、入口の 2 行" skill_text test_open_slide.py
-run "差し替え: 画像の指定 1 か所だけが変わる（BOM・CRLF・末尾の改行・絵文字・二重引用符・手直し）・前の絵は残る" replace_changes_only_the_picture test_open_slide.py
+run "差し替え: 画像の指定 1 か所だけが変わる（BOM・CRLF・末尾の改行・絵文字・二重引用符・手直し）・前の絵は消える" replace_changes_only_the_picture test_open_slide.py
 run "差し替え: --note は今の絵の原画を土台に・2 回続けられる・--remake・土台が無ければ断る" replace_note test_open_slide.py
 run "差し替え: 台本のページを別に指定でき、描く前に言って食い違いを警告する" replace_other_script_page test_open_slide.py
 run "差し替え: ロゴを置ける角が無ければ、そう言う" replace_logo_without_a_plain_corner test_open_slide.py
@@ -157,6 +160,9 @@ run "差し替え: 引数の誤り・対応外の形・無いページは、描�
 run "差し替え: 画像がシンボリックリンクなら、描く前に断る" replace_refuses_a_linked_picture test_open_slide.py
 run "差し替え: 並べ替えても同じ部品を直す・対象が変わったら書かない" replace_follows_the_component test_open_slide.py
 run "差し替え: hand・描けない・置き換えの失敗・書いた直後の停止から、続きを流す" replace_resume test_open_slide.py
+run "差し替え: 前の絵は、どこからも参照されていないときだけ消す（描けない・書けない回は消さない）" replace_removes_the_old_picture test_open_slide.py
+run "差し替え: 中身違い・リンクは残す・消せなくても差し替えは成功" remove_old_keeps_what_it_cannot_prove test_open_slide.py
+run "差し替え: 前の絵の参照（UTF-16・エスケープ・組み立て・リンク）は残す・説明の文章は数えない" old_picture_references test_open_slide.py
 run "差し替え: 直前の保存を待ち、読んでから書くまでの保存を消さない" replace_waits_and_rereads test_open_slide.py
 run "本物の open-slide で通す（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e test_open_slide.py
 run "作業場所を作って開き、足して、止める（QUICK_SLIDE_OPEN_SLIDE_E2E=1 のとき）" e2e_workspace test_open_slide.py
