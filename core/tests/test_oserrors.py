@@ -218,6 +218,62 @@ def t_really_broken_pictures():
             check(False, "壊れた絵が通った")
 
 
+def t_picture_inspection():
+    """画像の検査の分類: 切れた絵は壊れ。上限・メモリ・I/O は検査できなかった。ファイルは丸ごと読まない"""
+    import builtins
+
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    from slidecore import image_validation as IV
+
+    d = tmp()
+    # JPEG は毎回同じ中身の絵にする（乱数の絵は、末尾 2 バイト欠けでも全画素が復号できることがある）。PNG は、読む量を測れる大きさにする
+    Image.linear_gradient("L").resize((800, 450)).convert("RGB").save(d / "a.jpg", quality=85)
+    Image.effect_noise((800, 450), 60).convert("RGB").save(d / "a.png")
+    jpg, png = (d / "a.jpg").read_bytes(), (d / "a.png").read_bytes()
+    for data, want in ((jpg, IV.OK), (jpg + b"x" * 5000, IV.OK), (png, IV.OK), (jpg[:-2], IV.BROKEN), (jpg[:len(jpg) // 2], IV.BROKEN),
+                       (jpg[:100], IV.BROKEN), (png[:len(png) // 2], IV.BROKEN), (png[:-6], IV.BROKEN), (b"not a picture", IV.BROKEN)):
+        (d / "x").write_bytes(data)
+        got = IV.inspect(d / "x")
+        check(got[0] == want, f"{len(data)} バイト: {got}")
+
+    text = PngInfo()
+    text.add_text("k", "a" * (2 * 1024 * 1024), zip=True)
+    Image.new("RGB", (4, 4)).save(d / "text.png", pnginfo=text)
+    check(IV.inspect(d / "text.png")[0] == IV.UNCHECKED, "PNG の文字の量の上限を壊れと言った")
+    limit, real_open = Image.MAX_IMAGE_PIXELS, Image.open
+    try:
+        Image.MAX_IMAGE_PIXELS = 100
+        check(IV.inspect(d / "a.png")[0] == IV.UNCHECKED, "画素数の上限を壊れと言った")
+        Image.MAX_IMAGE_PIXELS = limit
+        for raised in (MemoryError(), OSError(errno.EIO, "I/O error"), PermissionError(errno.EACCES, "denied"), TimeoutError("timed out")):
+            def fail(*a, _e=raised, **k):
+                raise _e
+            Image.open = fail
+            check(IV.inspect(d / "a.png")[0] == IV.UNCHECKED, repr(raised))
+    finally:
+        Image.MAX_IMAGE_PIXELS, Image.open = limit, real_open
+
+    sizes, opened = [], builtins.open
+    target = str(d / "a.png")
+
+    class Watched(io.BufferedReader):
+        def read(self, n=-1):
+            sizes.append(n)
+            return super().read(n)
+
+    def watch(file, *a, **k):
+        return Watched(io.FileIO(file)) if str(file) == target else opened(file, *a, **k)
+
+    builtins.open = watch
+    try:
+        check(IV.inspect(d / "a.png")[0] == IV.OK, "読めない")
+    finally:
+        builtins.open = opened
+    check(sizes and all(n is not None and 0 <= n < len(png) // 2 for n in sizes), f"丸ごと読んだ: {sorted(sizes)[-3:]} / {len(png)}")
+
+
 def t_check_catch_all():
     """open-slide-check の包括の捕捉は、通信と時間切れをファイルの失敗にしない。終了コードは 0 のまま"""
     table = (

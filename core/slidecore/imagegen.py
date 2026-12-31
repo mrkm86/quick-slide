@@ -22,6 +22,7 @@ from pathlib import Path
 from . import cache as K
 from . import codex_run as X
 from . import deckio as D
+from . import image_validation as IV
 from . import modes as M
 from . import oscompat as OS
 from . import painter as PT
@@ -393,6 +394,9 @@ def revise(deck, slots: list[dict], s: dict, note: str, *, remake: bool, attach:
     for p in extra:
         if not p.is_file() or p.suffix.lower() not in EXTS:
             raise DeckError(f"参考画像（--attach）が無いか、画像ではない: {p.name}")
+        problem = IV.user_problem(p)
+        if problem:
+            raise DeckError(problem)
     if not note and not extra:
         raise DeckError("直す中身が無い。--note か --attach を渡す")
     if how == "minor" and not dest.is_file():

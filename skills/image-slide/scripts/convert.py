@@ -16,6 +16,7 @@ import layouts as Y
 import script_io as S
 import styles as ST
 from slidecore import deckio as D
+from slidecore import image_validation as IV
 from slidecore import tastes as T
 
 DROP = {"talk", "id", "transition", "steps", "fx", "role", "overlays"}
@@ -61,6 +62,18 @@ def convert(script, to, *, theme=None, layouts=None, style=None, look=None, logo
     if root.is_file() or root.is_dir() and any(root.iterdir()):
         raise S.ScriptError(f"変換先は、空のフォルダか新しい名前にする: {root}（中にある物を上書きしない）")
     lays, notes, pages, seen, copied = Y.load(layouts or []), [], [], set(), {}
+    # 写す絵は、何も書く前に全部そろえて確かめる（途中の資料を作らない）
+    found = [(S.images_of(p["spec"], deck["dir"], p["no"]), S.characters_of(p["spec"], deck["dir"], p["no"]), Y.resolve(p, lays))
+             for p in deck["slides"]]
+    sources = [Path(src).expanduser() for src in logos.values() if src]
+    for images, cast, lay in found:
+        sources += [im["path"] for im in images if im["path"]] + [c["path"] for c in cast]
+        if lay and lays[lay["name"]]["reference"]:
+            sources.append(lays[lay["name"]]["reference"])
+    for src in sources:
+        problem = IV.user_problem(Path(src))
+        if problem:
+            raise S.ScriptError(problem)
     (root / "assets").mkdir(parents=True, exist_ok=True)
 
     def bring(src, name: str) -> str:
@@ -79,17 +92,15 @@ def convert(script, to, *, theme=None, layouts=None, style=None, look=None, logo
             copied[name] = f"assets/layout{no}.yaml"
         return copied[name]
 
-    for p in deck["slides"]:
+    for p, (images, cast, lay) in zip(deck["slides"], found):
         no, spec = p["no"], copy.deepcopy(p["spec"])
-        for holder, im in zip(_holders(spec), S.images_of(p["spec"], deck["dir"], no)):
+        for holder, im in zip(_holders(spec), images):
             old = holder["image"] if isinstance(holder["image"], dict) else {}
             holder["image"] = {**{k: v for k, v in old.items() if k != "path"}, **({"path": bring(im["path"], f"s{no:02d}-{im['slot']}")} if im["path"] else {})}
         page = {}
-        cast = S.characters_of(p["spec"], deck["dir"], no)
         if cast:
             page["_characters"] = [{"name": c["name"], "image": bring(c["path"], f"s{no:02d}-who{i}"), "pose": c["pose"]} for i, c in enumerate(cast, 1)]
         spec.pop("_characters", None)
-        lay = Y.resolve(p, lays)
         if lay:
             spec["_layout"] = {"file": bring_layout(lay["name"]), "parts": lay["parts"]}
         pid = spec.get("id") if isinstance(spec.get("id"), str) and D.ID.fullmatch(spec.get("id")) else f"p{no:02d}"

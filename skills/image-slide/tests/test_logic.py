@@ -1700,6 +1700,124 @@ def t_alt_keeps_line_breaks_apart():
     check(json.loads((root / "conv" / "deck.json").read_text(encoding="utf-8"))["pages"][0]["title"] == "見直しの 3 案", "変換後のページ名")
 
 
+# --- 利用者の絵の検査（壊れた絵を、入口で止める） ------------------------------
+
+def _user_pictures(root: pathlib.Path) -> dict:
+    """正常な JPEG・PNG と、途中で切れた JPEG（末尾 2 バイト欠け・半分）。"""
+    from PIL import Image
+    # 毎回同じ中身の絵にする（乱数の絵は、末尾 2 バイト欠けでも全画素が復号できることがある）
+    good = Image.linear_gradient("L").resize((800, 450)).convert("RGB")
+    good.save(root / "good.jpg", quality=85)
+    good.save(root / "good.png")
+    data = (root / "good.jpg").read_bytes()
+    (root / "tail.jpg").write_bytes(data[:-2])
+    (root / "half.jpg").write_bytes(data[:len(data) // 2])
+    return {k: str(root / v) for k, v in (("jpg", "good.jpg"), ("png", "good.png"), ("tail", "tail.jpg"), ("half", "half.jpg"))}
+
+
+# 画像の読み込みを差し替えて入口を流す
+NO_PILLOW = """
+import sys
+class _NoPillow:
+    def find_spec(self, name, path=None, target=None):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ModuleNotFoundError("No module named 'PIL'", name="PIL")
+sys.meta_path.insert(0, _NoPillow())
+"""
+TINY_LIMIT = "from PIL import Image\nImage.MAX_IMAGE_PIXELS = 100\n"
+
+
+def run_injected(args, root: pathlib.Path, prelude: str):
+    """prelude を先に実行してから入口を流す。(rc, stdout, stderr)。codex は、無い場所を指す。"""
+    code = prelude + f"\nimport runpy, sys\nsys.argv = {[str(ENTRY), *args]!r}\nrunpy.run_path({str(ENTRY)!r}, run_name='__main__')\n"
+    env = {**os.environ, "IMAGE_SLIDE_CODEX": str(root / "no-codex"), "CODEX_HOME": str(fake_home(root)),
+           "IMAGE_SLIDE_CONFIG": str(root / "no-config.yaml"), "IMAGE_SLIDE_CACHE": str(root / "cache"), "QUICK_SLIDE_HOME": str(root / "home")}
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
+    return r.returncode, r.stdout, r.stderr
+
+
+def _convert_scripts(root: pathlib.Path, pic: str) -> dict:
+    """convert が写す絵を 1 か所ずつ持つ台本: 画像の枠・人物・構図の見本。"""
+    name = pathlib.Path(pic).stem
+    (root / f"lay-{name}.yaml").write_text(f"name: w\ncomposition: 上にヘッダ\nreference: {pathlib.Path(pic).name}\n", encoding="utf-8")
+    slides = {"frame": {"type": "photo", "headline": "海", "image": pathlib.Path(pic).name},
+              "character": {"type": "statement", "headline": "主張", "_characters": [{"name": "A", "image": pathlib.Path(pic).name}]},
+              "layout": {"type": "statement", "headline": "主張", "_layout": "w"}}
+    out = {}
+    for kind, slide in slides.items():
+        p = root / f"{kind}-{name}.json"
+        p.write_text(json.dumps({"slides": [slide]}, ensure_ascii=False), encoding="utf-8")
+        out[kind] = ["--script", str(p)] + (["--layout", str(root / f"lay-{name}.yaml")] if kind == "layout" else [])
+    return out
+
+
+def t_broken_user_pictures():
+    root = tmpdir()
+    pic = _user_pictures(root)
+    p = str(write_script(root, {"slides": [{"type": "statement", "headline": "主張"}]}))
+    missing = {"IMAGE_SLIDE_CODEX": str(root / "no-codex")}                   # 絵の入口を通った先で止める
+    entries = {
+        "check --ref": lambda f: ["check", "--script", p, "--ref", f],
+        "check --logo": lambda f: ["check", "--script", p, "--logo", f],
+        "deck --ref": lambda f: ["deck", "--script", p, "--ref", f, "--out", str(root / "out")],
+        "revise --attach": lambda f: ["revise", "--script", p, "--page", "1", "--remake", "--attach", f, "--out", str(root / "out")],
+    }
+    for bad in ("tail", "half"):
+        for name, args in entries.items():
+            rc, _, err, calls = run(args(pic[bad]), root, extra_env=missing)
+            check(rc == 2 and err.strip() == f"NG: 画像が壊れている: {bad}.jpg" and not calls, f"{name} {bad}: rc={rc} {err}")
+    for good in ("jpg", "png"):
+        for name, args in entries.items():
+            rc, _, err, _ = run(args(pic[good]), root, extra_env=missing)
+            want = 0 if name.startswith("check") else 4                      # 4 は、絵の検査を通って codex を探したところ
+            check(rc == want and "画像が壊れている" not in err and "検査できなかった" not in err, f"{name} {good}: rc={rc} {err}")
+
+    n = 0
+    for f in (pic["tail"], pic["half"], pic["jpg"], pic["png"]):
+        broken = pathlib.Path(f).stem in ("tail", "half")
+        cases = {**{k: ["--script", p, *v] for k, v in (("--logo", ["--logo", f]), ("--logo-white", ["--logo", pic["jpg"], "--logo-white", f]))},
+                 **_convert_scripts(root, f)}
+        for kind, args in cases.items():
+            n += 1
+            to = root / f"converted-{n}"
+            rc, so, err, _ = run(["convert", str(to), *args], root)
+            if broken:
+                check(rc == 2 and err.strip() == f"NG: 画像が壊れている: {pathlib.Path(f).name}" and not to.exists(), f"convert {kind}: rc={rc} {so} {err}")
+            else:
+                check(rc == 0 and so.strip() == str(to.resolve() / "deck.json"), f"convert {kind}: rc={rc} {so} {err}")
+
+
+def t_unchecked_user_pictures():
+    """Pillow が無い・上限を超える・JPEG でも PNG でもない絵は、壊れと言わずに 1 行出して通す（ロゴは今までどおり止める）。"""
+    from PIL import Image
+    root = tmpdir()
+    pic = _user_pictures(root)
+    p = str(write_script(root, {"slides": [{"type": "statement", "headline": "主張"}]}))
+    f = pic["jpg"]
+    for why, prelude in (("Pillow が無い", NO_PILLOW), ("大きすぎて読み切れない", TINY_LIMIT)):
+        warned = f"警告: 画像を検査できなかった（{why}）: good.jpg"
+        rc, _, err = run_injected(["check", "--script", p, "--ref", f, "--ref", f], root, prelude)
+        check(rc == 0 and err.strip() == warned, f"{why} check --ref: rc={rc} {err}")
+        rc, _, err = run_injected(["check", "--script", p, "--logo", f], root, prelude)
+        check(rc == 2 and err.strip() == f"NG: ロゴの画像が読めない（{why}）: good.jpg", f"{why} check --logo: rc={rc} {err}")
+        for args in (["deck", "--script", p, "--ref", f], ["revise", "--script", p, "--page", "1", "--remake", "--attach", f]):
+            rc, _, err = run_injected([*args, "--out", str(root / "out")], root, prelude)
+            check(rc == 4 and err.count(warned) == 1 and "画像が壊れている" not in err and "Traceback" not in err, f"{why} {args[0]}: rc={rc} {err}")
+        to = root / f"converted-{len(why)}"
+        rc, so, err = run_injected(["convert", str(to), "--script", p, "--logo", f, "--logo-white", f], root, prelude)
+        check(rc == 0 and so.strip() == str(to.resolve() / "deck.json") and err.count(warned) == 1, f"{why} convert: rc={rc} {so} {err}")
+
+    (root / "text.png").write_bytes(b"not a picture")
+    Image.open(f).save(root / "whole.webp")
+    (root / "cut.webp").write_bytes((root / "whole.webp").read_bytes()[:200])
+    (root / "extra.jpg").write_bytes(pathlib.Path(f).read_bytes() + b"x" * 5000)
+    for name in ("text.png", "cut.webp"):
+        rc, _, err, _ = run(["check", "--script", p, "--ref", str(root / name)], root)
+        check(rc == 0 and err.strip() == f"警告: 画像を検査できなかった（中身が JPEG・PNG の形ではない）: {name}", f"{name}: rc={rc} {err}")
+    rc, _, err, _ = run(["check", "--script", p, "--ref", str(root / "extra.jpg")], root)
+    check(rc == 0 and not err.strip(), f"末尾に余分のある JPEG を止めた: {rc} {err}")
+
+
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}
 
 if __name__ == "__main__":

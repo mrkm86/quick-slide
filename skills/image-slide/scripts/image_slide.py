@@ -37,6 +37,7 @@ sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   
 
 from slidecore import cache as K  # noqa: E402
 from slidecore.oserrors import close_uncaught, describe, say_stopped  # noqa: E402
+from slidecore import image_validation as IV  # noqa: E402
 from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -62,12 +63,15 @@ def out_root(cfg: dict) -> pathlib.Path:
     return PL.out_root("image-slide", cfg)
 
 
-def _image_arg(p, what) -> pathlib.Path:
+def _image_arg(p, what, *, quiet: bool = False) -> pathlib.Path:
     q = pathlib.Path(p).expanduser().resolve()
     if not q.is_file():
         raise S.ScriptError(f"{what} が無い: {q}")
     if q.suffix.lower() not in S.IMAGE_EXTS:
         raise S.ScriptError(f"{what} は {' / '.join(S.IMAGE_EXTS)} のどれか: {q.name}")
+    problem = IV.user_problem(q, quiet=quiet)
+    if problem:
+        raise S.ScriptError(problem)
     return q
 
 
@@ -78,8 +82,9 @@ def plan(a, cfg: dict, page_numbers: bool | None = None) -> dict:
     if page_numbers is not None:
         deck["page_numbers"] = page_numbers
     theme = S.load_theme(a.theme or deck["theme"], deck["dir"], cfg)
-    logo = _image_arg(a.logo, "ロゴ（--logo）") if a.logo else None
-    logo_white = _image_arg(a.logo_white, "白いロゴ（--logo-white）") if getattr(a, "logo_white", None) else None
+    # ロゴは下で read_logo が読み、読めなければ必ず止まるので、「検査できなかった」は言わない
+    logo = _image_arg(a.logo, "ロゴ（--logo）", quiet=True) if a.logo else None
+    logo_white = _image_arg(a.logo_white, "白いロゴ（--logo-white）", quiet=True) if getattr(a, "logo_white", None) else None
     if logo_white and not logo:
         raise S.ScriptError("--logo-white は --logo と一緒に渡す")
     if logo_white:

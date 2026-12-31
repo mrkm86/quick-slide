@@ -197,3 +197,18 @@ def t_review():
     check(not st.calls, "review で絵を描いた")
     check("&lt;b&gt;ここを直す&lt;/b&gt;{{PAGES}}" in t and "話す文" in t and t.count("<details class=\"page") == 2, "メモか台本が出ていない")
     check('class="mark lv-error"' in t and 'id="p2">' in t and "（部品）" in t and (out / "slides" / "slide-02.png").is_file(), "枠・畳み・絵の一覧が違う")
+
+
+def t_broken_attach():
+    """資料のフォルダの revise --attach: 途中で切れた JPEG は日本語の 1 行で止め、前の絵を控えにも写さない"""
+    from PIL import Image
+    st, root = Studio(), deck({"a": SCENE % 200})
+    st("fill", root)
+    bad = tmp() / "cut.jpg"
+    Image.linear_gradient("L").resize((300, 200)).convert("RGB").save(bad)
+    bad.write_bytes(bad.read_bytes()[:-2])
+    path = Path(st.slots(root)["a/person"]["path"])
+    said = st("revise", root, "--page", "a", "--slot", "person", "--note", "x", "--attach", bad, ok=2)
+    check("画像が壊れている: cut.jpg" in said and "Traceback" not in said and not st.calls and not (path.parent / "history").exists(), said)
+    st("revise", root, "--page", "a", "--slot", "person", "--note", "x", "--attach", png(tmp() / "ok.png"))
+    check(len(st.calls) == 1, "正常な参考画像で描かなかった")
