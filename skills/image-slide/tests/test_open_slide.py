@@ -322,8 +322,10 @@ def t_new_deck():
     T.read_deck(ast)
     text = data.decode("utf-8")
     check("theme" not in text and "satisfies Page[]" in text and alts(text) == [p["alt"] for p in PICTURES], text)
+    check('export const meta: SlideMeta = {\n  title: "題 \\"引用\\"",\n'
+          f'  createdAt: "{CREATED}",\n  kind: \'image\',\n}};' in text, text)
     themed = T.new_deck("題", CREATED, "paper", PICTURES[1:]).decode("utf-8")
-    check('theme: "paper"' in themed, themed)
+    check('  theme: "paper",\n  kind: \'image\',\n};' in themed, themed)
     parsed(themed.encode("utf-8"))
     try:
         T.js_string("\ud800")
@@ -370,6 +372,8 @@ def t_command_painter_adds_pages():
     old = [e.get("value") for e in T.read_deck(parsed(EDITED.encode()))["notes"]["elements"]]
     got = [e.get("value") for e in T.read_deck(parsed(index.read_bytes()))["notes"]["elements"]]
     check(got == old + [n or None for n in NOTES], f"{got}")
+    meta = EDITED[EDITED.index("export const meta"):EDITED.index("export default")]
+    check(meta in text and "kind" not in text, "既存のデッキの meta を変えた")
     assets = sorted((index.parent / "assets").iterdir())
     check([p.name for p in assets] == [f"qs-{run_id(out)}-p{i:02d}.png" for i in (1, 2, 3)], f"{assets}")
     for p in assets:
@@ -395,6 +399,7 @@ def t_new_deck_from_command():
     check(rc == 0 and "meta.theme は指定が無いので付けていない" in out, err + out)
     text = index.read_text(encoding="utf-8")
     check('title: "受付の見直し"' in text and CREATED in text and "theme" not in text and alts(text) == ALTS, text)
+    check("  kind: 'image',\n" in text, text)
     rc, out, err = add(ws, root, "--open-slide-theme", "paper", deck="other")
     check(rc == 0 and 'theme: "paper"' in (ws / "slides" / "other" / "index.tsx").read_text(encoding="utf-8"), err)
 

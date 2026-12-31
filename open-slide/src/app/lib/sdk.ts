@@ -7,6 +7,7 @@ export type Page = ComponentType & { transition?: SlideTransition };
 export type SlideMeta = {
   title?: string;
   theme?: string;
+  kind?: string;
   /** ISO 8601 timestamp. Set once at scaffold time; used to sort the slide list. */
   createdAt?: string;
 };
