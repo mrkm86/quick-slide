@@ -44,7 +44,7 @@ CHANGED = {f"src/{name}" for name in (
     "app/index.html", "app/lib/use-document-title.ts", "app/favicon.svg", "app/favicon.ico", "app/assets/open-slide.svg",
     "locale/en.ts", "locale/ja.ts", "locale/es.ts", "locale/zh-cn.ts", "locale/zh-tw.ts",
     "app/components/sidebar/sidebar-footer.tsx", "app/components/command/command-menu.tsx", "app/app.tsx",
-    "vite/api-plugin.ts")}
+    "vite/api-plugin.ts", "app/lib/sdk.ts", "app/routes/home.tsx")}
 
 
 def mit_terms(text: str) -> str:

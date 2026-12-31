@@ -34,6 +34,8 @@
 | `src/app/components/command/command-menu.tsx` | 更新と「新機能」のコマンドを外す | 画面から `open-slide` を更新させない |
 | `src/app/app.tsx` | 「新機能」の画面を外す | 同上 |
 | `src/vite/api-plugin.ts` | 更新の API を登録しない | 同上 |
+| `src/app/lib/sdk.ts` | `meta` に任意の `kind` を足す | デッキを書く側が種類を指定できるようにする |
+| `src/app/routes/home.tsx` | 一覧のカードに、`meta.kind` があるときだけ札を出す | 開かなくてもデッキの種類が分かるようにする |
 
 ## 手順
 
@@ -207,9 +209,10 @@ git checkout HEAD -- "$f"
 ファイルの一部だけが外れた所に当てると、外れた所が衝突になる。上流がその所を変えていなければ、`theirs`（控え）の側を選ぶ。
 変えていれば、手順 4 と同じく、上流の新しい形に直しを入れる（`theirs` は前の版が土台なので、そのまま選ぶと上流の変更が消える）。
 
-**試験で気づける範囲**（`tests/test_open_slide_dist.py` の `FastTests`。14 ファイルを 1 つずつ上流の中身に戻して確かめた）:
+**試験で気づける範囲**（`tests/test_open_slide_dist.py` の `FastTests`。14 ファイルを 1 つずつ上流の中身に戻して確かめた。後から足した
+`sdk.ts`・`home.tsx` の 2 ファイルでは、この確認はしていない）:
 
-- ファイルの直しが丸ごと外れた: 14 ファイルのどれでも `test_only_the_listed_upstream_files_are_changed` が落ちる。
+- ファイルの直しが丸ごと外れた: 確かめた 14 ファイルのどれでも `test_only_the_listed_upstream_files_are_changed` が落ちる。
   `dist/` を作り直す前は `test_dist_matches_the_record` と `test_a_change_in_source_or_dist_is_reported` も落ちる。
   言語の 5 つは、`test_no_screen_text_in_the_locales_has_the_upstream_name` も落ちる
 - **ファイルの中の一部だけが外れた: 一覧の試験は落ちない。** `dist/` を作り直すと記録の試験も通るようになるので、
