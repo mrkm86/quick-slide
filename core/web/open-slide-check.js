@@ -73,108 +73,22 @@ window.__qsOpenSlide = (() => {
       return c;
     }
     const masked = (el) => { for (let e = el; e && e !== root; e = e.parentElement) { const s = st(e); if (s.clipPath !== "none" || (s.maskImage && s.maskImage !== "none")) return true; } return false; };
-    // 線の形（line・path・polyline・polygon）は、外接矩形に太さを足すと合わない（端から端の横線は外へ出ない・とがった角は大きく出る）。
-    // 同じ太さ・端・角・破線で canvas に描いて測る。塗り（fill）か線（stroke）の片方だけを描く。min は、縮めて描くときの線の太さの下限
-    function draw(g, el, s, m, stroke, min = 0) {
-      let path;
-      if (el.localName === "line") {
-        path = new Path2D();
-        path.moveTo(el.x1.baseVal.value, el.y1.baseVal.value);
-        path.lineTo(el.x2.baseVal.value, el.y2.baseVal.value);
-      } else if (el.localName === "path") {
-        path = new Path2D(/^path\("(.*)"\)$/.exec(s.d)?.[1] ?? el.getAttribute("d") ?? "");
-      } else {
-        path = new Path2D();
-        [...el.points].forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
-        if (el.localName === "polygon") path.closePath();
-      }
-      // non-scaling-stroke は、形だけを画面の座標へ移し、太さは画面の px のまま描く
-      let scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
-      if (s.vectorEffect === "non-scaling-stroke") { const moved = new Path2D(); moved.addPath(path, m); path = moved; scale = 1; }
-      else g.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-      if (!stroke) { g.fill(path, s.fillRule); return; }
-      const unit = el.hasAttribute("pathLength") && el.pathLength.baseVal.value ? el.getTotalLength() / el.pathLength.baseVal.value : 1;
-      g.lineWidth = Math.max(parseFloat(s.strokeWidth), min / scale);
-      g.lineCap = s.strokeLinecap;
-      g.lineJoin = /^(round|bevel)$/.test(s.strokeLinejoin) ? s.strokeLinejoin : "miter";
-      g.miterLimit = parseFloat(s.strokeMiterlimit) || 4;
-      if (s.strokeDasharray !== "none") g.setLineDash(s.strokeDasharray.split(/[\s,]+/).map((v) => parseFloat(v) * unit));
-      g.lineDashOffset = (parseFloat(s.strokeDashoffset) || 0) * unit;
-      g.stroke(path);
-    }
-    const canvas = (width, height) => Object.assign(document.createElement("canvas"), { width, height }).getContext("2d", { willReadFrequently: true });
-    // area の中で塗られた画素の範囲。canvas の大きさが、途中の箱の切り抜きになる
-    function painted(el, s, m, stroke, area) {
-      const x0 = Math.floor(area[0]), y0 = Math.floor(area[1]), w = Math.ceil(area[2]) - x0, h = Math.ceil(area[3]) - y0;
-      const g = canvas(w, h);
-      g.translate(-x0, -y0);
-      draw(g, el, s, m, stroke);
-      const d = g.getImageData(0, 0, w, h).data;
-      let left = w, top = h, right = 0, bottom = 0;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] >= 16) {      // 1px 前後の線は、上下 2 行に薄く塗られる
-        left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1;
-      }
-      return right ? [x0 + left, y0 + top, x0 + right, y0 + bottom] : null;
-    }
-    // 測る帯（舞台の外 500px まで）より先に描く所があるか。view 全体を一定の大きさに縮めて描くので、時間は形の大きさに依らない
-    const BAND = [-500, -500, 2420, 1580];
-    function beyondBand(el, s, m, stroke, view) {
-      const k = Math.min(1, 2048 / Math.max(view[2] - view[0], view[3] - view[1]));
-      const w = Math.ceil((view[2] - view[0]) * k), h = Math.ceil((view[3] - view[1]) * k);
-      const g = canvas(w, h);
-      g.setTransform(k, 0, 0, k, -view[0] * k, -view[1] * k);
-      draw(g, el, s, m, stroke, 1 / k);
-      const d = g.getImageData(0, 0, w, h).data;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (!d[(y * w + x) * 4 + 3]) continue;
-        const l = view[0] + x / k, t = view[1] + y / k;
-        if (l + 1 / k <= BAND[0] || t + 1 / k <= BAND[1] || l >= BAND[2] || t >= BAND[3]) return [l, t, l, t];
-      }
-      return null;
-    }
-    const outside = (r) => (r ? Math.max(-r[0], -r[1], r[2] - 1920, r[3] - 1080) : 0);     // 舞台の外へ出た px
-    // 線の形の 1 部分（塗りか線）。far は、帯の端かその先まで描かれていた所
-    function traced(el, s, m, stroke, box, reach, clip) {
-      const view = clipped(reach, clip);
-      if (outside(view) <= 1) return { rect: box };
-      const area = clipped(view, BAND);
-      const rect = area && painted(el, s, m, stroke, area);
-      if (view[0] >= BAND[0] && view[1] >= BAND[1] && view[2] <= BAND[2] && view[3] <= BAND[3]) return { rect };
-      if (outside(rect) >= 499) return { rect, far: rect };
-      return { rect, far: outside(rect) > 1 ? null : beyondBand(el, s, m, stroke, view) };
-    }
-    // SVG の形の、塗りと線の部分。getBoundingClientRect は線の太さを含まないので、自分で測る
-    function svgShape(el, clip) {
+    // SVG の形のうち、「線が字を通る」に要る物。不透明な塗り（字の地）と、<line> の線分
+    function svgShape(el) {
       const s = st(el), m = el.getScreenCTM();
       if (!m) return null;
-      const filled = el.localName !== "line" && s.fill !== "none" && opacityOf(s.fill) > 0 && +s.fillOpacity > 0;
-      const stroked = s.stroke !== "none" && opacityOf(s.stroke) > 0 && +s.strokeOpacity > 0 && parseFloat(s.strokeWidth) > 0;
-      if (!filled && !stroked) return null;
-      const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
-      const half = stroked ? parseFloat(s.strokeWidth) / 2 / (s.vectorEffect === "non-scaling-stroke" ? scale : 1) : 0;
-      const b = el.getBBox();
-      const drawn = /^(line|path|polyline|polygon)$/.test(el.localName);
-      if (!b.width && !b.height && !drawn) return null;
-      const around = (n) => boundsOf([[b.x - n, b.y - n], [b.x + b.width + n, b.y - n], [b.x - n, b.y + b.height + n], [b.x + b.width + n, b.y + b.height + n]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m)));
       const parts = [];
-      if (filled) {
-        const box = around(0);
-        const covers = box[0] <= 1 && box[1] <= 1 && box[2] >= 1919 && box[3] >= 1079;      // 舞台を覆う塗りは背景（測らない）
-        const solid = opacityOf(s.fill) >= 0.99 && +s.fillOpacity >= 0.99;
-        const inverse = solid ? DOMMatrix.fromMatrix(m).inverse() : null;
-        const inside = solid ? (x, y) => el.isPointInFill(new DOMPoint(x, y).matrixTransform(inverse)) : null;
-        parts.push({ ...(drawn && !covers ? traced(el, s, m, false, box, box, clip) : { rect: box }), fill: true, inside });
+      const solid = el.localName !== "line" && s.fill !== "none" && opacityOf(s.fill) >= 0.99 && +s.fillOpacity >= 0.99;
+      const b = el.getBBox();
+      if (solid && b.width && b.height) {
+        const rect = boundsOf([[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m)));
+        const inverse = DOMMatrix.fromMatrix(m).inverse();
+        parts.push({ rect, inside: (x, y) => el.isPointInFill(new DOMPoint(x, y).matrixTransform(inverse)) });
       }
-      if (stroked) {
-        let segment = null;
-        if (el.localName === "line") {
-          const [from, to] = [[el.x1, el.y1], [el.x2, el.y2]].map(([x, y]) => new DOMPoint(x.baseVal.value, y.baseVal.value).matrixTransform(m));
-          if (from.x === to.x && from.y === to.y) return null;
-          segment = { from: [from.x, from.y], to: [to.x, to.y], width: half * 2 * scale };
-        }
-        // とがった角は、太さの半分の miterlimit 倍まで先へ出る。そこまで含めて舞台の中なら、描かなくてよい
-        const box = around(half);
-        parts.push({ ...(drawn ? traced(el, s, m, true, box, around(half * Math.max(parseFloat(s.strokeMiterlimit) || 4, 1.5)), clip) : { rect: box }), fill: false, segment });
+      if (el.localName === "line" && s.stroke !== "none" && opacityOf(s.stroke) > 0 && +s.strokeOpacity > 0 && parseFloat(s.strokeWidth) > 0) {
+        const scale = s.vectorEffect === "non-scaling-stroke" ? 1 : Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
+        const [from, to] = [[el.x1, el.y1], [el.x2, el.y2]].map(([x, y]) => new DOMPoint(x.baseVal.value, y.baseVal.value).matrixTransform(m));
+        if (from.x !== to.x || from.y !== to.y) parts.push({ segment: { from: [from.x, from.y], to: [to.x, to.y], width: parseFloat(s.strokeWidth) * scale } });
       }
       return parts;
     }
@@ -204,7 +118,7 @@ window.__qsOpenSlide = (() => {
         if (isSvg(el)) {
           if (!(el instanceof SVGGeometryElement)) continue;
           if (mat(el).skew || masked(el)) continue;
-          const g = svgShape(el, clipOf(el));
+          const g = svgShape(el);
           if (g) { parts.push(...g); name = `${el.localName === "line" ? "線" : "図形"} ${el.localName}`; }
         } else {
           const s = st(el);
@@ -234,19 +148,20 @@ window.__qsOpenSlide = (() => {
       }
       return out;
     }
-    const clipped = (r, c) => { if (!r) return null; const v = [Math.max(r[0], c[0]), Math.max(r[1], c[1]), Math.min(r[2], c[2]), Math.min(r[3], c[3])]; return v[2] > v[0] && v[3] > v[1] ? v : null; };
-    // 舞台の外へ出た図形。舞台の 4 辺を覆う塗りは背景として扱う。要素ごとに 1 件
-    function outsideStage(shapes, found) {
+    const clipped = (r, c) => { const v = [Math.max(r[0], c[0]), Math.max(r[1], c[1]), Math.min(r[2], c[2]), Math.min(r[3], c[3])]; return v[2] > v[0] && v[3] > v[1] ? v : null; };
+    // 舞台の外へ出た箱。見えている字を中に持つ HTML の箱の、背景と border だけを見る（字の無い飾り・SVG の図形は見ない）。
+    // 舞台の 4 辺を覆う塗りは背景として扱う。要素ごとに 1 件
+    function outsideStage(shapes, runs, found) {
       for (const f of shapes) {
-        if (f.el.closest("[data-bleed-ok]")) continue;
-        let px = 0, worst = null, far = false;
+        if (isSvg(f.el) || f.el.closest("[data-bleed-ok]") || !runs.some((r) => r.seen.length && f.el.contains(r.el))) continue;
+        let px = 0, worst = null;
         for (const p of f.parts) {
-          const v = p.far || clipped(p.rect, f.clip);
+          const v = clipped(p.rect, f.clip);
           if (!v || (p.fill && v[0] <= 1 && v[1] <= 1 && v[2] >= 1919 && v[3] >= 1079)) continue;
-          const o = p.far ? Infinity : outside(v);
-          if (o > px) { px = o; worst = v; far = Boolean(p.far); }
+          const o = Math.max(-v[0], -v[1], v[2] - 1920, v[3] - 1080);
+          if (o > px) { px = o; worst = v; }
         }
-        if (px > 1) found.push(`はみ出し「${f.name}」(x${Math.round(worst[0])} y${Math.round(worst[1])}) 1920×1080 の外へ ${far ? "500px 以上" : `${Math.ceil(px)}px`}（内側へ戻す。わざと出すなら data-bleed-ok）`);
+        if (px > 1) found.push(`はみ出し「${f.name}」(x${Math.round(worst[0])} y${Math.round(worst[1])}) 1920×1080 の外へ ${Math.ceil(px)}px（内側へ戻す。わざと出すなら data-bleed-ok）`);
       }
     }
     // --- 線が字を通る（細い直線の中心が、字面の内側 2px より深くを通る） ----------------
@@ -384,10 +299,10 @@ window.__qsOpenSlide = (() => {
       for (const [x, y, w, h] of run.chars.filter(([x, y, w, h]) => clipped([x, y, x + w, y + h], frame))) px = Math.max(px, L.safe - x, L.safe - y, x + w - (1920 - L.safe), y + h - (1080 - L.safe));
       if (px > 1 && !(near.get(run.block)?.px >= px)) near.set(run.block, { run, px });
     }
-    for (const { run, px } of near.values()) add("端の余白", run, `端から ${L.safe}px より外へ ${Math.ceil(px)}px（内側へ ${Math.ceil(px)}px 戻す。わざと端に置くなら data-bleed-ok）`);
+    for (const { run, px } of near.values()) add("端の余白", run, `字が画面の端に接している・ほぼ接している。端から ${L.safe}px より外へ ${Math.ceil(px)}px（内側へ ${Math.ceil(px)}px 戻す。わざと端に置くなら data-bleed-ok）`);
 
     const shapes = figures();
-    outsideStage(shapes, found);
+    outsideStage(shapes, runs, found);
     const hit = (a, b) => Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]) > 0;
     for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
       const a = runs[i], b = runs[j];
