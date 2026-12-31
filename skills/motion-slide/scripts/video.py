@@ -111,17 +111,19 @@ def _held_stderr(stopped):
         yield w
     finally:
         os.close(w)
-        reader.join(timeout=READ_WAIT)
-        with lock:
-            closed = True                # これより後、読み手は held にも stderr にも触らない
-            cut = not ended
-        if not stopped:
-            held.seek(0)
-            _pass_on(held.read())
-            if cut:
-                _pass_on(bytes(part) + (b"\n" if part else b""))
-                _pass_on("子の出力を最後まで読めませんでした。\n".encode("utf-8"))
-        held.close()
+        try:
+            reader.join(timeout=READ_WAIT)
+        finally:                             # 待っている間に止められても、締め切ってから閉じる
+            with lock:
+                closed = True                # これより後、読み手は held にも stderr にも触らない
+                cut = not ended
+            if not stopped:
+                held.seek(0)
+                _pass_on(held.read())
+                if cut:
+                    _pass_on(bytes(part) + (b"\n" if part else b""))
+                    _pass_on("子の出力を最後まで読めませんでした。\n".encode("utf-8"))
+            held.close()
 
 
 def _pass_on(data: bytes) -> None:
