@@ -20,7 +20,8 @@
 Node・`codex` CLI は入れない（入れ方を言う）。`codex login` もしない（コマンドを言う）。
 
 puppeteer-core と Chrome は、置き場の隣の一時フォルダ（`installing-*`）に入れてから移す。止めたときに消すのは、その一時フォルダだけ。
-中身のある置き場は上書きも削除もしない（Chrome は版のフォルダだけを足し、puppeteer-core は直接入れる）。
+中身のある置き場を、この道具は上書きも削除もしない（Chrome は版のフォルダだけを足し、puppeteer-core は直接入れる）。
+ただし直接入れるときの npm は、`package.json` に無い `node_modules` の中身を消すことがある。
 
 `node`・`npm`・`codex` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す
 （芯の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID` などの印がある）は、入っているものが
@@ -627,7 +628,8 @@ def run_install(step_id: str, command: Callable[[Path], list[str]], final: Path)
     """puppeteer-core か Chrome を入れる。入れられたら True。
 
     final と同じ親に専用の一時フォルダを作って入れ、できた物を final へ移す。止められたり失敗したりしたときに消すのは、
-    その一時のフォルダだけ。中身のある puppeteer-core のフォルダには直接入れ、何も消さない（node_modules は混ぜられない）。
+    その一時のフォルダだけ。中身のある puppeteer-core のフォルダには直接入れ（node_modules は混ぜられない）、この道具は
+    何も消さない（npm が `package.json` に無い中身を片付けることはある）。
     """
     from slidecore import oscompat
     state = {"stopped": True}
