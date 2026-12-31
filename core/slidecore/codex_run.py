@@ -43,7 +43,7 @@ from datetime import datetime, timezone
 
 from . import image_validation as IV
 from . import oscompat as OS
-from .oserrors import describe, is_network_or_timeout
+from .oserrors import describe
 
 REFRESH_DAYS = 7          # 期限が読めないトークンだけの予備。codex はそのとき最後の更新から8日で更新しに行く（manager.rs の TOKEN_REFRESH_INTERVAL）
 MIN_LEFT_HOURS = 3        # 期限までこれより短ければ、先に更新する（ワーカーの中で期限が来ると、並列で同じ refresh token を奪い合う）

@@ -422,7 +422,7 @@ def cmd_deck(a) -> int:
         results = runner.run(todo, work)
         for pg, res, err in results:
             pg["gen"] = {**res, "status": "generated"} if err is None else {"status": "failed", "error": err.kind,
-                                                                           "detail": str(err.detail)[:300]}
+                                                                           "detail": str(err.detail) if err.keep else str(err.detail)[:300]}
         refreshed = sum(1 for _, res, _ in results if res and res.get("worker_refreshed"))
         auth_report["worker_refreshed"] = refreshed
         if refreshed:

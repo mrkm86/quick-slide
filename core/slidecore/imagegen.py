@@ -306,7 +306,7 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int, *, skill: 
     K.trim(skill, cfg, Path(jobs[0]["dest"]).parent, log=log)
     failed = [(j, e) for j, _, e in results if e is not None]
     for j, e in failed:
-        log(f"警告: {j['slot']['page']} の {j['slot']['slot']} を描けなかった（{e.kind}: {str(e.detail)[:200]}）")
+        log(f"警告: {j['slot']['page']} の {j['slot']['slot']} を描けなかった（{e.kind}: {str(e.detail) if e.keep else str(e.detail)[:200]}）")
     done = len(results) - len(failed)
     if runner.stop_reason is not None and len(results) < len(jobs):
         log(f"警告: 途中で止めたので、{len(jobs) - len(results)} 枚は描いていない")

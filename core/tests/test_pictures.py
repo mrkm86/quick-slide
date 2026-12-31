@@ -294,7 +294,7 @@ def t_unchecked_candidate():
         st, root = Studio(), deck({"a": ONE})
         said, calls = _draw(st, drawer, "good", "fill", root, ok=1, inject=limit)
         left = list(_area(root).glob(".try-*/*"))
-        check(calls == 1 and not _final(root) and len(left) == 1 and "検査できない" in said and left[0].name in said, f"{drawer}: {calls} {left} {said}")
+        check(calls == 1 and not _final(root) and len(left) == 1 and "検査できない" in said and f"{left[0]}）" in said, f"{drawer}: {calls} {left} {said}")
         _draw(st, drawer, "nothing", "fill", root, ok=1)
         check(not _final(root), f"{drawer}: 残した候補を拾った")
         _draw(st, drawer, "good", "fill", root, ok=0)

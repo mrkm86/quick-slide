@@ -1848,15 +1848,16 @@ def t_broken_candidate():
     first = pair()
     for p_ in rawdir(root, out).glob(".try-*"):                          # 前の回で消せずに残した分を片づけてから数える
         shutil.rmtree(p_)
-    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("nothing", "")):
+    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("cut,fail", stuck), ("nothing", "")):
         _, calls = deck(plan, 1, inject, redo=True)
         check(calls == 2 and pair() == first, f"描き直し {plan}: {calls}")
     said, calls = deck("good", 1, TINY_LIMIT, redo=True)
     check(calls == 1 and pair() == first and "検査できない" in said and any(list(d.iterdir()) for d in tries()), f"{calls} {said}")
     logs = sorted(x.name for x in (out / "logs").iterdir())
     check(logs == ["slide-01.jsonl", "slide-01.stderr.txt"], str(logs))
-    _, calls = deck("cut,good", 0, redo=True)
-    check(calls == 2, str(calls))
+    for inject in ("", stuck):
+        _, calls = deck("cut,good", 0, inject, redo=True)
+        check(calls == 2 and raw.read_bytes()[-2:] == b"\xff\xd9", f"描き直した絵が入っていない: {calls}")
 
 
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}

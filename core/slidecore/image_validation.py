@@ -36,8 +36,8 @@ def inspect(path) -> "tuple[str, BaseException | None]":
 
 def classify(e: BaseException) -> str:
     """読めなかった例外が、壊れている（BROKEN）のか、検査できなかった（UNCHECKED）のか。"""
-    if isinstance(e, ImportError):
-        return UNCHECKED if _no_pillow(e) else BROKEN
+    if isinstance(e, ImportError):          # Pillow やその部品を読み込めないのは、絵のせいではない
+        return UNCHECKED
     # 上限: 画素数（DecompressionBombError）・メモリ・PNG の文字の量（ValueError）。壊れた絵では ValueError は出なかった
     if isinstance(e, (MemoryError, ValueError)) or type(e).__name__ == "DecompressionBombError":
         return UNCHECKED
@@ -49,6 +49,8 @@ def classify(e: BaseException) -> str:
 def why_unchecked(e: BaseException) -> str:
     if _no_pillow(e):
         return "Pillow が無い"
+    if isinstance(e, ImportError):
+        return "Pillow を読み込めない"
     if isinstance(e, OSError):
         return "読み出せない"
     return "大きすぎて読み切れない"

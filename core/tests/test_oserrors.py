@@ -169,6 +169,7 @@ def t_returned_picture():
         (MemoryError(), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
         (Image.DecompressionBombError("too large"), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
         (ModuleNotFoundError("No module named 'PIL'", name="PIL"), "返った絵を検査できない（Pillow が無い）" + kept, True),
+        (ImportError("cannot import name 'x'"), "返った絵を検査できない（Pillow を読み込めない）" + kept, True),
         (PermissionError(errno.EACCES, "Permission denied"), denied + kept, True),
         (OSError(errno.EIO, "I/O error"), io_error + kept, True),
         (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください" + kept, True),
@@ -256,7 +257,7 @@ def t_picture_inspection():
         Image.MAX_IMAGE_PIXELS = 100
         check(IV.inspect(d / "a.png")[0] == IV.UNCHECKED, "画素数の上限を壊れと言った")
         Image.MAX_IMAGE_PIXELS = limit
-        for raised in (MemoryError(), OSError(errno.EIO, "I/O error"), PermissionError(errno.EACCES, "denied"), TimeoutError("timed out")):
+        for raised in (ImportError("cannot import name 'x'"), MemoryError(), OSError(errno.EIO, "I/O error"), PermissionError(errno.EACCES, "denied"), TimeoutError("timed out")):
             def fail(*a, _e=raised, **k):
                 raise _e
             Image.open = fail
