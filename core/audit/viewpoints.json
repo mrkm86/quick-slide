@@ -17,7 +17,7 @@
   {"name": "見せ方の知識", "what": "何で見せるかの選び方",
    "html": {"state": "own", "text": "見本は持たない。書き方の案内（考え方と図の決まり）だけで、ページごとにゼロから描く", "paths": ["skills/html-slide/references/authoring.md"]},
    "image": {"state": "own", "text": "中身の形を渡したいときの型だけ。構図は描き手に任せる", "paths": ["skills/image-slide/scripts/prompt.py"], "count": "型 {types}"},
-   "motion": {"state": "own", "text": "見本は持たない。途中に理由がある話は動きで分からせ（1 冊に 1〜3 ページ）、前と後を並べれば分かる話は順に出す。作り方は 2 つの文書に、順に出す実例は同梱の資料にある", "paths": ["skills/motion-slide/references/motion.md", "skills/motion-slide/references/authoring.md", "samples/decks/steps/deck.json"]},
+   "motion": {"state": "own", "text": "型の見本は持たない（open-slide のページの書き方の見本が 1 つ）。途中に理由がある話は動きで分からせ（1 冊に 1〜3 ページ）、前と後を並べれば分かる話は順に出す。作り方は 2 つの文書に、順に出す実例は同梱の資料にある", "paths": ["skills/motion-slide/references/motion.md", "skills/motion-slide/references/authoring.md", "samples/decks/steps/deck.json"]},
    "core": {"state": "core", "text": "持つのは「組み方は描くモデルに任せる」という決まりだけ。見本も一覧も持たない", "paths": ["core/PRINCIPLES.md"]}},
   {"name": "学ぶ仕組み", "what": "再現 → 比較 → 別の題材で確かめ → 辞書へ",
    "html": {"state": "off", "text": "作らないと決めた（全体の方針の「決まったこと」4）", "paths": ["core/PRINCIPLES.md"]},
