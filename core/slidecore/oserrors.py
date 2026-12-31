@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import select
 import shutil
 import socket
 import sys
@@ -141,7 +142,22 @@ def describe_link(e: OSError, path) -> str:
 STOPPED_MARK = "video_stopped"      # 動画の書き出し中に止められた例外に付ける印（motion-slide の video.py）
 
 
+def _writable_now() -> bool:
+    """stderr へ、待たずに書けるか。読み手が止まって満杯のパイプに書くと、止められたのに終われない。
+
+    口は非ブロッキングにしない（ほかのプロセスと共有している口の性質を変えない）。Windows は見ない（select がパイプに使えない）。
+    """
+    if os.name == "nt":
+        return True
+    try:
+        return bool(select.select([], [sys.stderr], [], 0)[1])
+    except (OSError, ValueError, TypeError):     # 調べられない口（番号が無い・閉じている）は、今までどおり書く
+        return True
+
+
 def _say_stopped() -> None:
+    if not _writable_now():                     # 言わずに、同じ例外・同じ終了コードで終わる
+        return
     with contextlib.suppress(OSError):          # 端末が閉じていても、終了コードは変えない
         print("動画の書き出しを中断しました。", file=sys.stderr, flush=True)
 

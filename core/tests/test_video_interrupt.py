@@ -248,6 +248,34 @@ def t_video_long_output_without_newline():
     check(rc == 1 and said.count("y") >= 4_000_000 and "y末尾の理由" in said and "NG: 動画にできなかった" in said, f"rc={rc} {len(said)}\n{said[-500:]}")
 
 
+def t_stopped_with_a_full_stderr():
+    """読み手が止まって stderr が満杯でも、中断の 1 行で待たずに、同じ終了コードで終わる（SIGTERM と SIGINT の経路）"""
+    if os.name == "nt":
+        isolated.skip("Windows は未確認")
+    code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom slidecore import oserrors\noserrors.close_uncaught()\n"
+            "def stop():\n    e = SystemExit(143) if sys.argv[2] == 'exit' else KeyboardInterrupt()\n"
+            "    setattr(e, oserrors.STOPPED_MARK, True)\n    raise e\n"
+            "oserrors.say_stopped(stop)\n")
+    for kind, want in (("exit", 143), ("int", -signal.SIGINT)):
+        r, w = os.pipe()
+        try:
+            os.set_blocking(w, False)
+            for size in (65536, 1):                  # 1 バイトも入らなくなるまで詰める
+                with contextlib.suppress(BlockingIOError):
+                    while True:
+                        os.write(w, b"z" * size)
+            os.set_blocking(w, True)
+            try:
+                rc = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "core"), kind], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=w, timeout=20).returncode
+            except subprocess.TimeoutExpired:        # run は、時間切れで子を止めてから投げる
+                rc = "終わらない"
+            check(rc == want, f"{kind}: rc={rc}")
+        finally:
+            os.close(r)
+            os.close(w)
+
+
 def t_stopped_mark_only():
     """印の無い Ctrl+C と SystemExit は、今までどおり（traceback・何も言わない）"""
     code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom slidecore import oserrors\noserrors.close_uncaught()\n"
