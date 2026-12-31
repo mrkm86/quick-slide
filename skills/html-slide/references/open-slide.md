@@ -11,11 +11,13 @@
 
 下の `slide.py` は、`python3 <quick-slide のフォルダ>/scripts/slide.py`（Windows では `py -3`）。
 
-1. `slide.py open-slide` で画面を開く（初回の準備と止め方は [setup.md](../../quick-slide/references/setup.md)）。作業場所の場所は、`quick_slide_setup.py --doctor` の「open-slide の作業場所」の行に出る。利用者が自分の作業場所を挙げたら、そちらを使い、以下の命令に `--workspace` を付ける
+1. 画面を開く。`slide.py open-slide` が開くのは、既定の作業場所の画面だけ
+   - 既定の作業場所: `slide.py open-slide`（初回の準備と止め方は [setup.md](../../quick-slide/references/setup.md)）。作業場所の場所は、`quick_slide_setup.py --doctor` の「open-slide の作業場所」の行に出る
+   - 利用者が自分の作業場所を挙げたとき: その画面がすでに開いていれば、それを使う。開いていなければ、作業場所の `package.json` の `scripts` で `dev` を確かめて、そのフォルダで流す（`npm run dev` など）。終わらない命令なので裏で起こし、URL は出力から読む。自分で起こした分は、用が済んだら自分で止める（`slide.py open-slide --stop` では止まらない）
 2. `<作業場所>/slides/<デッキの id>/index.tsx` を書く（id は英小文字・数字・`-`）。ほかのデッキと、`package.json`・`open-slide.config.ts` は触らない
-3. `slide.py open-slide-check <デッキの id>` を流し、指摘を直して流し直す
+3. `slide.py open-slide-check <デッキの id>` を流し、指摘を直して流し直す。利用者の作業場所では `--workspace <作業場所>` を付ける。画面は開いているのに「画面が起動していません」と出るときは、`--workspace` の代わりに `--url <画面の URL>` を渡す（`--url` を付けると `--workspace` は読まれない。その表示の「`slide.py open-slide` で開いて」は、既定の作業場所のとき）
 4. 撮れた PNG を全部、目で見る（画面では `<画面の URL>s/<デッキの id>`）
-5. PDF が要れば `slide.py export-open-slide --deck <デッキの id> --out <出力先> --format pdf`
+5. PDF が要れば `slide.py export-open-slide --deck <デッキの id> --out <出力先> --format pdf`。利用者の作業場所では `--workspace <作業場所>` を付ける（自分でサーバを起こして書き出すので、画面は開いていなくてよい）
 
 ## 骨組み
 
@@ -170,7 +172,7 @@ python3 <html-slide のフォルダ>/scripts/html_slide.py build <作業用の�
 - **比べる棒は太さをそろえる。** 主役だけ太くすると、面積の比が数と合わなくなる。主役は色と数字の大きさで示す
 - **長さで数を見せる棒や箱には `flexShrink: 0` を付ける。** 横幅が足りないと flex が黙って縮め、比が狂う。検査には出ない
 - **SVG の線や枠は、`viewBox` の端から線の太さの半分より内側に置く。** 端に重なると線が欠ける。検査には出ない
-- **下側が空くページ、主役の弱さは、検査に出ない。** 撮れた PNG を目で見る。端に近いが接していない字も出ない
+- **下側が空くページ、主役の弱さは、検査に出ない。** 撮れた PNG を目で見る。字面と端の間が 11px 以上ある字は、端に近くても出ない
 - **舞台の内側で左右の余白に入り込むだけのはみ出しと、見出しや狭い欄の文が語の途中で折れるのは、検査に出ない。** 横に並べる物の幅と間の合計は、舞台の幅から左右の余白を引いた中に収める（quiet 1680px・pitch 1728px・paper 1620px）。見出しが 1 行に入るのは、全角で quiet・paper は 28 字、pitch は 25 字ほどまで。欄やカードも同じで、1 行に入る字数は「欄の内側の幅 ÷ 字の大きさ」まで。狭い欄の文は短くするか、切れ目で `<br />` を入れる。文を直したら、PNG を見直す
 
 ## 検査と書き出し
