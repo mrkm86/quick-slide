@@ -1590,6 +1590,116 @@ def t_formats_and_thumbs():
     check(rc == 2 and "--format は" in se, se)
 
 
+def t_prompt_extra_clauses():
+    """描く指示の追加の行: 飾りの数字・記号的に描く・kpi の頼んでいない強調。compare の右側と矢印の既定は変えない。"""
+    import styles as ST
+    root = tmpdir()
+    two = root / "two.yaml"
+    two.write_text('background: "#ffffff"\nink: "#1a1a1a"\nprimary: "#f5a623"\naccent: "#399dd1"\n', encoding="utf-8")
+    p = write_script(root, {"slides": [
+        {"type": "kpi", "headline": "指標", "items": [{"label": "a", "value": "1"}, {"label": "b", "value": "2"}, {"label": "c", "value": "3"}]},
+        {"type": "compare", "headline": "比べる", "left": {"title": "前"}, "right": {"title": "後"}}]})
+    deck = S.load(p)
+    theme = S.load_theme(str(two), root, {})
+    kpi, compare = (P.build(deck, s, theme)["text"] for s in deck["slides"])
+    one = P.build_one_page(deck, theme, style=ST.load("infographic"))["text"]
+    for text in (kpi, compare, one):
+        for want in ("飾りだけの目盛り・寸法線・装飾番号には数字を描かない", "グラフの軸の目盛りとデータの値", "資料に形の記述が無い物は、記号的に描く",
+                     "新しく足す指示ではない", "原稿に無い主張・数値"):
+            check(want in text, f"描く指示に {want!r} が無い")
+    for want in ("指標はすべて同じ大きさ・同じ色で並べ、どれも主役にしない", "札・囲み・強調色を付けない", "指標どうしには当てはめない",
+                 "条件に合う指標が無ければ"):
+        check(want in kpi and want in one, f"kpi の指示に {want!r} が無い")
+    plain_theme = S.load_theme(None, root, {})          # 1 色のテーマ（既定）
+    single = P.build(deck, deck["slides"][0], plain_theme)["text"]
+    for want in ("accent が真でない指標をこの色で強調しない", "骨格に使う主役の色は kpi でもそのまま", "指標はすべて同じ大きさ・同じ色"):
+        check(want in single, f"1 色のテーマの kpi の指示に {want!r} が無い")
+    check("差し色" not in P.colors_text(plain_theme), "1 色なのに差し色と言っている")
+    check("指標はすべて同じ大きさ・同じ色" in P.build_one_page(deck, plain_theme, style=ST.load("infographic"))["text"], "1 枚に凝縮の kpi")
+    for text in (compare, one):
+        check("accent の側（無ければ right）" in text and "arrow が false でなければ、左から右への変化" in text, "compare の既定が変わった")
+    check("指標はすべて同じ大きさ" not in compare, "kpi の制限が compare に出た")
+    # accent の指標が無い kpi には札の語を出さない。あるときは今の文のまま。trend の 1 行はどちらにも
+    q = write_script(root, {"slides": [{"type": "kpi", "headline": "指標", "items": [
+        {"label": "a", "value": "1", "accent": True}, {"label": "b", "value": "2"}, {"label": "c", "value": "3"}]}]})
+    marked_deck = S.load(q)
+    marked = P.build(marked_deck, marked_deck["slides"][0], theme)["text"]
+    marked_one = P.build_one_page(marked_deck, theme, style=ST.load("infographic"))["text"]
+    even = P.type_note("kpi", deck["slides"][0]["spec"])
+    check("注目" not in even and "badge" not in even, even)
+    for text in (kpi, single):
+        check("「注目」" not in text, "accent の無い kpi の指示に札の語がある")
+    for text in (marked, marked_one):
+        for want in ("accent が真の指標だけ", "無ければ「注目」", "accent が真でない指標には、強調色も強調の札も付けない"):
+            check(want in text, f"accent のある kpi の指示に {want!r} が無い")
+        check("指標はすべて同じ大きさ" not in text, "accent があるのに、そろえる指示が出た")
+    for text in (kpi, single, marked, marked_one):
+        check("trend の無い指標には、▲▼→ などの矢印や記号を付けない" in text, "trend の 1 行が無い")
+
+
+def t_theme_missing_says_where():
+    """テーマが無いときは、解決した絶対パスと台本のフォルダを言う。解決の仕様は変えない。"""
+    root = tmpdir().resolve()
+    decks, cwd = root / "decks", root / "cwd"
+    decks.mkdir()
+    cwd.mkdir()
+    yaml_text = 'background: "#ffffff"\nink: "#1a1a1a"\nprimary: "#f5a623"\n'
+    (cwd / "here.yaml").write_text(yaml_text, encoding="utf-8")
+    (decks / "there.yaml").write_text(yaml_text, encoding="utf-8")
+    was = os.getcwd()
+    os.chdir(cwd)                       # 作業フォルダからの相対では解決しない
+    try:
+        check(S.load_theme("there.yaml", decks, {})["name"] == "there", "台本のフォルダから解決していない")
+        for name, path in (("here.yaml", decks / "here.yaml"), ("sub/no.yaml", decks / "sub" / "no.yaml"), ("nazo", S.THEMES / "nazo.yaml")):
+            try:
+                S.load_theme(name, decks, {})
+                check(False, f"{name} が通った")
+            except S.ScriptError as e:
+                msg = str(e)
+                check(f"テーマが無い: {name}" in msg and str(path.resolve()) in msg and f"台本のフォルダ: {decks}" in msg
+                      and "default" in msg, msg)
+                check((f"組み込みの探索先: {S.THEMES}" in msg) == (name == "nazo"), msg)
+        if os.name == "nt":
+            check(S.load_theme(".\\there.yaml", decks, {})["name"] == "there", "バックスラッシュで解決できない")
+    finally:
+        os.chdir(was)
+    p = write_script(decks, {"slides": [{"type": "statement", "headline": "h"}]})
+    rc, _, err, _ = run(["check", "--script", str(p), "--theme", "../cwd/none.yaml"], root)
+    check(rc == 2 and str(cwd / "none.yaml") in err, err)
+    for cmd in ("check", "deck", "revise", "convert", "open-slide"):
+        args = [sys.executable, str(ENTRY), cmd, *(["--script", "x"] if cmd in ("check", "revise") else []), "--help"]
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "COLUMNS": "400", "PYTHONIOENCODING": "utf-8"})
+        check(r.returncode == 0 and "相対パスは台本のあるフォルダから" in r.stdout, f"{cmd}: {r.stdout}{r.stderr}")
+
+
+def t_alt_keeps_line_breaks_apart():
+    """題の途中の改行: 英数字の隣は空白 1 つ、日本語どうしは詰める。ノートの改行は残る。"""
+    for given, want in (("比較の\n3 モデル", "比較の 3 モデル"), ("待ち時間を\n半分に", "待ち時間を半分に"), ("abc\ndef", "abc def"),
+                        ("**モデル**\n3", "モデル 3"), ("A\n\n\nB", "A B"), ("A\r\nB", "A B"), ("A \nB", "A B"), ("A\n B", "A B"),
+                        ("あ\r\n\r\nい", "あい"), ("\nあ\n", "あ")):
+        check(S.one_line(given) == want, f"{given!r} → {S.one_line(given)!r}（期待 {want!r}）")
+    check(S.headline_of({"type": "cover", "title": "比較の\n3 モデル"}) == "比較の 3 モデル", "見出し")
+    check(S.headline_of({"type": "big-number", "value": "約\n3", "unit": "倍"}) == "約 3倍", "value の見出し")
+    import styles as ST
+    import image_slide as H
+    root = tmpdir()
+    p = write_script(root, {"title": "比較の\n3 モデル", "slides": [
+        {"type": "cover", "title": "見直しの\n3 案", "talk": "1 行目\n2 行目"}]})
+    import argparse
+    ns = argparse.Namespace(script=str(p), theme=None, logo=None, logo_white=None, logo_position="bottom-right", watermark=None,
+                            ref=None, style=None, style_note=None, image_look=None, layout=None)
+    page = H.plan(ns, {})["pages"][0]
+    check(page["alt"] == "見直しの 3 案" and page["notes"] == "1 行目\n2 行目", f"{page['alt']!r} {page['notes']!r}")
+    ns.style = "infographic"
+    check(H.plan(ns, {})["pages"][0]["alt"] == "比較の 3 モデル", "1 枚に凝縮した alt")
+    deck = S.load(p)
+    check("1. 見直しの 3 案" in P.build(deck, deck["slides"][0], S.load_theme(None, root, {}))["text"], "文脈の見出し")
+    rc, _, err, _ = run(["convert", str(root / "conv"), "--script", str(p)], root)
+    check(rc == 0, err)
+    check(json.loads((root / "conv" / "deck.json").read_text(encoding="utf-8"))["pages"][0]["title"] == "見直しの 3 案", "変換後のページ名")
+
+
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}
 
 if __name__ == "__main__":
