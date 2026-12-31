@@ -292,6 +292,7 @@ def new_deck(title: str, created: str, theme: str | None, pages: list[dict]) -> 
     meta = [f"  title: {js_string(title)},", f"  createdAt: {js_string(created)},"]
     if theme:
         meta.append(f"  theme: {js_string(theme)},")
+    meta.append("  kind: 'image',")
     lines = ["import type { Page, SlideMeta } from '@open-slide/core';", *imports, "", "\n".join(parts),
              "export const notes: (string | undefined)[] = [", *(f"  {note_item(p['notes'])}," for p in pages), "];", "",
              "export const meta: SlideMeta = {", *meta, "};", "",
