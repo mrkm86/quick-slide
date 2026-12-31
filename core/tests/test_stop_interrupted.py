@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from common import CORE, check, tmp
+import isolated
 
 REPO = CORE.parent
 sys.path[:0] = [str(CORE), str(REPO / "tests" / "live")]
@@ -214,22 +215,17 @@ def clean(rows: list[dict]) -> None:
     check(not bad, "残った:\n" + "\n".join(bad))
 
 
-def skip() -> bool:
+def need_posix() -> None:
     if os.name == "nt":
-        print("skip: Windows は未確認")
-        return True
-    return False
+        isolated.skip("Windows は未確認")
 
 
-def skip_chrome() -> bool:
-    if skip():
-        return True
+def need_chrome() -> None:
+    need_posix()
     if B.chrome(B.core_cfg())[0] is None:
-        print("skip: Chrome が無い")
-        return True
+        isolated.skip("Chrome が無い")
     missing = B.missing(B.core_cfg())
     check(not missing, "Chrome はあるのに道具が足りない: " + "・".join(missing))
-    return False
 
 
 # --- 駆動側（別のプロセスで呼ばれる） --------------------------------------------------------------
@@ -509,8 +505,7 @@ def probe(route: str, html: str, end: str) -> None:
 # --- 経路ごとの試験 --------------------------------------------------------------------------
 
 def drawing(route: str, where: str, end: str) -> None:
-    if skip():
-        return
+    need_posix()
     name, kind = f"{route}/{where}", "painter" if route == "painter" else "codex"
     cases = [("INT", "A"), ("TERM", "A")] if end == "signal" else [(end, "A"), (end, "B")]
     clean([measure(name, kind, "draw", (route, where), e, m) for e, m in cases])
@@ -578,22 +573,19 @@ def t_codex_worker_signal():
 
 def t_auth_timeout():
     """Codex の認証の確認: 時間切れで子・孫が残らない"""
-    if skip():
-        return
+    need_posix()
     clean([measure("auth", "auth", "auth", (), "timeout", m) for m in ("A", "B")])
 
 
 def t_auth_signal():
     """Codex の認証の確認: 停止中の SIGINT・SIGTERM で子・孫が残らない"""
-    if skip():
-        return
+    need_posix()
     clean([measure("auth", "auth", "auth", (), e, "A") for e in ("INT", "TERM")])
 
 
 def t_auth_term_while_waiting():
     """Codex の認証の確認: 終了を待っている間の SIGTERM でも、子・孫が残らない（端末を閉じた・外から止めた）"""
-    if skip():
-        return
+    need_posix()
     row = measure("auth", "auth", "auth", (), "TERM", "A", at="waiting", QS_AUTH_TIMEOUT="30", QS_MARK_WAIT="1")
     check(not row["term_before_send"], "終了を待っている間ではない")
     clean([row])
@@ -601,16 +593,14 @@ def t_auth_term_while_waiting():
 
 def entry(route: str, kind: str, fn: str, end: str) -> None:
     """slide.py の口と dist。ここで送る合図は SIGINT。SIGTERM は `term` の 4 本で見る。"""
-    if skip():
-        return
+    need_posix()
     cases = [("INT", "A")] if end == "signal" else [(end, "A"), (end, "B")]
     clean([measure(route, kind, fn, (), e, m) for e, m in cases])
 
 
 def term(route: str, kind: str, fn: str) -> None:
     """cli.run を通らない口の SIGTERM（停止中）。子・孫・一時フォルダ・起動の記録が残らない。"""
-    if skip():
-        return
+    need_posix()
     clean([measure(route, kind, fn, (), "TERM", "A")])
 
 
@@ -646,22 +636,19 @@ def t_server_error():
 
 def t_server_error_before_noted():
     """サーバの起動: 孫を記録に載せる前の例外でも、子・孫・起動の記録が残らない"""
-    if skip():
-        return
+    need_posix()
     clean([measure("server", "server", "server", (), "unrecorded", m) for m in ("A", "B")])
 
 
 def t_server_note_fails():
     """サーバの起動: 記録の補いが失敗しても停止へ進み、子・孫が残らない（型 B の孫は、記録に無ければ止めないので A だけ）"""
-    if skip():
-        return
+    need_posix()
     clean([measure("server", "server", "server", (), "notefails", "A")])
 
 
 def t_server_abandon_after_reap():
     """サーバの起動: 子を回収した後は、組の番号で子を記録に足さない（番号が使い回されうる）"""
-    if skip():
-        return
+    need_posix()
     from slidecore import open_slide_workspace as WS
     proc = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
     proc.wait(timeout=30)
@@ -724,8 +711,7 @@ def t_dist_signal_term():
 
 def t_check_signal_while_waiting():
     """図解の検査: node の終了を待っている間の SIGINT でも、子・孫・プロファイルが残らない"""
-    if skip():
-        return
+    need_posix()
     row = measure("check", "check", "checking", (), "INT", "A", at="eof", QS_CHECK_WAIT="10")
     check(not row["term_before_send"], "終了を待っている間ではない")
     clean([row])
@@ -734,8 +720,7 @@ def t_check_signal_while_waiting():
 
 def shell_term(fn: str) -> None:
     """cli.run を通らない口に停止中の SIGTERM を送ると、シェルから見た終了値は 143。"""
-    if skip():
-        return
+    need_posix()
     with box() as r:
         drive(r, fn, "timeout", shell=True)
         r.until("停止中（子が SIGTERM を受けた）", lambda: (r.root / "f" / "term-child").exists(), 90)
@@ -766,8 +751,7 @@ def t_dist_shell_status():
 
 
 def exporting(end: str) -> None:
-    if skip_chrome():
-        return
+    need_chrome()
     import test_browser_lifecycle as L
     cases = [("INT", "A"), ("TERM", "A")] if end == "signal" else [(end, "A"), (end, "B")]
     page = L.Fake(L.EXPORT_PAGE)
@@ -797,8 +781,7 @@ def t_export_fake_server_signal():
 
 def t_export_no_second_taskkill():
     """Windows（模擬）の書き出し: 停止に失敗したあと、終わった PID に taskkill を送らない"""
-    if skip():
-        return
+    need_posix()
     with box() as r:
         drive(r, "export_windows")
         rc = r.proc.wait(timeout=60)
@@ -812,8 +795,7 @@ def t_export_no_second_taskkill():
 
 def t_export_no_taskkill_after_normal_end():
     """Windows（模擬）の書き出し: 正常に終わった子の finish は、taskkill を送らずに成功する"""
-    if skip():
-        return
+    need_posix()
     with box() as r:
         drive(r, "export_windows_normal")
         rc = r.proc.wait(timeout=60)
@@ -925,8 +907,7 @@ def outcome(route: str, how: str) -> None:
 
 
 def outcomes(route: str, hows: tuple) -> None:
-    if skip():
-        return
+    need_posix()
     for how in hows:
         with box() as r:
             drive(r, "outcome", route, how)
@@ -990,8 +971,7 @@ def built(deck: str) -> str:
 
 
 def probing(route: str, end: str) -> None:
-    if skip_chrome():
-        return
+    need_chrome()
     html = built("steps")
     with box() as r:
         drive(r, "probe", route, html, end, NODE_OPTIONS=f'--require="{HOLD_JS}"', QS_TEST_HOLD=str(r.root / "hold"))
@@ -1088,8 +1068,7 @@ def survives(other: subprocess.Popen) -> bool:
 
 def t_reused_group_number():
     """停止: 回収した後に、同じ番号の別の組があっても、合図を送らずに True"""
-    if skip():
-        return
+    need_posix()
     from slidecore import oscompat as OS
     with bystander() as (other, term):
         ok = OS.stop_group(Reaped(other.pid), grace=0.5)
@@ -1099,8 +1078,7 @@ def t_reused_group_number():
 
 def t_reused_group_number_later():
     """停止: SIGTERM の後で回収して番号が使い回されたら、SIGKILL を送らない（送る直前に毎回確かめる）"""
-    if skip():
-        return
+    need_posix()
     from slidecore import oscompat as OS
     with bystander() as (other, term):
         ok = OS.stop_group(Reaped(other.pid, first=1), grace=0.5)
@@ -1141,8 +1119,7 @@ def broken(stream, fails):
 
 def t_broken_stderr_keeps_exception():
     """停止の失敗を書けなくても、進行中の TimeoutExpired・KeyboardInterrupt が残る"""
-    if skip():
-        return
+    need_posix()
     from slidecore import oscompat as OS
     cmd = [sys.executable, "-c", SLEEP]
     real = subprocess.Popen.communicate
@@ -1172,8 +1149,7 @@ def t_broken_stderr_keeps_exception():
 
 def t_broken_stderr_export():
     """書き出し: 停止の失敗を書けなくても、残りの子を止め、`stop` は False・`finish` は Stop のまま"""
-    if skip():
-        return
+    need_posix()
     from slidecore import open_slide_export as X
     for stream in (BrokenPipe(), closed_stream()):
         run = X.Run(60, tmp())
