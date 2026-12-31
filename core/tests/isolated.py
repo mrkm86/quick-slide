@@ -20,6 +20,8 @@ from pathlib import Path
 ROOT_VAR, MARK = "QUICK_SLIDE_TEST_ROOT", ".quick-slide-test-root"
 PLACES = ("TMPDIR", "QUICK_SLIDE_HOME", "SLIDE_CACHE", "IMAGE_SLIDE_CACHE")
 CONFIGS = ("SLIDE_CONFIG", "HTML_SLIDE_CONFIG", "IMAGE_SLIDE_CONFIG")
+# 描き手の選び（core/slidecore/painter.py）を変える変数。流す側の環境（Codex の端末の中など）で試験の結果が変わらないように外す
+PAINTER_VARS = ("SLIDE_PAINTER", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_SANDBOX")
 
 
 def _disposable() -> bool:
@@ -37,6 +39,8 @@ def require(*, run: str) -> None:
     if not _disposable():
         print(f"NG: 試験の置き場が使い捨てになっていないので止める。{run} で流す", file=sys.stderr, flush=True)
         os._exit(2)
+    for name in PAINTER_VARS:           # 要る試験は、自分で設定する
+        os.environ.pop(name, None)
 
 
 # --- 試験ファイルが、この部品を読んでいるか -------------------------------------------------------

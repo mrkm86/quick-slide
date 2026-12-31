@@ -340,6 +340,57 @@ class OpenSlideExportTests(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertNotIn("時間がかかっている", err)
 
+    def long_deck(self, length: int) -> str:
+        name = "e" * length
+        (self.ws / "slides" / name).mkdir()
+        (self.ws / "slides" / name / "index.tsx").write_text("export default [];\n", encoding="utf-8")
+        return name
+
+    def test_longest_name_of_each_format_is_exported(self) -> None:
+        for fmt, limit in (("pdf", 251), ("pptx", 250), ("image-pptx", 244)):
+            name = self.long_deck(limit)
+            rc, err = self.export("--format", fmt, deck=name)
+            self.assertEqual(rc, 0, err)
+            self.assertIn(name + X.FORMATS[fmt], self.outputs())
+
+    def assert_too_long(self, name: str, limit: int, *extra: str) -> None:
+        rc, err = self.export(*extra, deck=name)
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("長すぎる", err)
+        self.assertIn(f"ID を {limit} バイトまで", err)
+        self.assertFalse(self.pids.exists(), "子を起こした")
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_name_over_the_limit_stops_before_writing(self) -> None:
+        for fmt, limit in (("pdf", 251), ("pptx", 250), ("image-pptx", 244)):
+            self.assert_too_long(self.long_deck(limit + 1), limit, "--format", fmt)
+            self.assertFalse(self.out.exists(), "出力先を作った")
+
+    def test_one_long_format_keeps_every_existing_output(self) -> None:
+        name = self.long_deck(250)          # pdf と pptx は収まり、image.pptx だけが超える
+        self.out.mkdir()
+        for ext in (".pdf", ".pptx"):
+            (self.out / (name + ext)).write_text("old", encoding="utf-8")
+        self.assert_too_long(name, 244)
+        self.assertEqual(self.outputs(), {name + ".pdf": "old", name + ".pptx": "old"})
+
+    def test_direct_export_checks_the_length_first(self) -> None:
+        with self.assertRaisesRegex(X.Stop, "長すぎる"):
+            X.export(self.ws, self.ws / "none", "node", "e" * 256, self.out, ["pdf"], 30)
+        self.assertFalse(self.out.exists())
+
+    def test_length_is_counted_in_bytes(self) -> None:
+        X.check_names("あ" * 83, ["pdf"])          # 249 + 4 バイト
+        with self.assertRaisesRegex(X.Stop, "252 バイト"):
+            X.check_names("あ" * 84, ["pdf"])      # 84 文字でも 256 バイト
+
+    def test_full_width_name_is_refused_without_writing(self) -> None:
+        rc, err = self.export(deck="あ" * 250)
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertFalse(self.out.exists())
+
     def test_selected_formats_without_duplicates(self) -> None:
         rc, err = self.export("--format", "image-pptx", "--format", "pdf", "--format", "pdf")
         self.assertEqual(rc, 0, err)
