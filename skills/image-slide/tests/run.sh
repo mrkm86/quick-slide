@@ -74,6 +74,8 @@ echo "--- 持ち込みのレイアウト（--layout）"
 run "描く指示: 構図・部品の文字・作風・構図の見本の番号・_layout の無いページは任せる・中身で鍵が変わる" custom_layout_prompt
 run "check に出る・渡していない名前・無い部品・形の誤り・無いファイル・知らないキーは rc=2" custom_layout_cli_and_errors
 run "deck: 構図の見本は指定したページだけに添える・build.json と inspect.md に出る" custom_layout_deck
+run "利用者の絵: 途中で切れた JPEG は 5 つの入口と convert の写しで日本語の 1 行・正常な絵は通る" broken_user_pictures
+run "利用者の絵: Pillow が無い・上限超過の絵は、壊れと言わずに 1 行出して通す（check のロゴは止まる）" unchecked_user_pictures
 echo "--- 合成"
 run "16:9 にそろえる（伸縮・左右を切る・地の色で足す）・透明な所は地の色に合成する" normalize
 run "帯の検査（白・物あり・無地の暗い帯）と、帯の上の文字の色" band_check

@@ -37,6 +37,7 @@ sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[3] / "core"))   
 
 from slidecore import cache as K  # noqa: E402
 from slidecore.oserrors import close_uncaught, describe, say_stopped  # noqa: E402
+from slidecore import image_validation as IV  # noqa: E402
 from slidecore import codex_run as X  # noqa: E402
 import compose as C  # noqa: E402
 import layout as L  # noqa: E402
@@ -68,6 +69,9 @@ def _image_arg(p, what) -> pathlib.Path:
         raise S.ScriptError(f"{what} が無い: {q}")
     if q.suffix.lower() not in S.IMAGE_EXTS:
         raise S.ScriptError(f"{what} は {' / '.join(S.IMAGE_EXTS)} のどれか: {q.name}")
+    problem = IV.user_problem(q)
+    if problem:
+        raise S.ScriptError(problem)
     return q
 
 

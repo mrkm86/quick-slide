@@ -218,6 +218,65 @@ def t_really_broken_pictures():
             check(False, "壊れた絵が通った")
 
 
+def t_user_picture_inspection():
+    """利用者の絵の検査: 切れた JPEG は壊れ。上限・メモリ・I/O・Pillow なしは 1 行出して通す。JPEG でなければ見ない。丸ごと読まない"""
+    import builtins
+    import random
+
+    from PIL import Image
+
+    from slidecore import image_validation as IV
+
+    d = tmp()
+    path = d / "a.jpg"
+
+    def said(target=path):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = IV.user_problem(target)
+        return got, err.getvalue()
+
+    broken = ("画像が壊れている: a.jpg", "")
+    unchecked = (None, "警告: 画像を検査できなかった: a.jpg\n")
+    for size in ((800, 450), (300, 200)):
+        Image.linear_gradient("L").resize(size).convert("RGB").save(path, quality=85)
+        data = path.read_bytes()
+        for bytes_, want in ((data, (None, "")), (data + b"x" * 5000, (None, "")), (data[:-2], broken),
+                             (data[:len(data) // 2], broken), (data[:100], broken), (b"not a picture", (None, ""))):
+            path.write_bytes(bytes_)
+            check(said() == want, f"{size} {len(bytes_)} バイト: {said()}")
+
+    path.write_bytes(data)
+    limit, real_open = Image.MAX_IMAGE_PIXELS, Image.open
+    try:
+        Image.MAX_IMAGE_PIXELS = 100
+        check(said() == unchecked, f"画素数の上限: {said()}")
+        Image.MAX_IMAGE_PIXELS = limit
+        for raised in (ImportError("cannot import name 'x'"), MemoryError(), OSError(errno.EIO, "I/O error")):
+            def fail(*a, _e=raised, **k):
+                raise _e
+            Image.open = fail
+            check(said() == unchecked, f"{raised!r}: {said()}")
+    finally:
+        Image.MAX_IMAGE_PIXELS, Image.open = limit, real_open
+
+    Image.frombytes("RGB", (800, 450), random.Random(0).randbytes(800 * 450 * 3)).save(path, quality=95)
+    sizes, length, opened = [], path.stat().st_size, builtins.open
+
+    class Watched(io.BufferedReader):
+        def read(self, n=-1):
+            sizes.append(n)
+            return super().read(n)
+
+    builtins.open = lambda file, *a, **k: Watched(io.FileIO(file)) if str(file) == str(path) else opened(file, *a, **k)
+    try:
+        check(said() == (None, ""), "読めない")
+    finally:
+        builtins.open = opened
+    check(all(n is not None and 0 <= n < length // 2 for n in sizes) and sum(sizes) > length // 2,
+          f"丸ごと読んだか、読むのを見張れていない: {sorted(sizes)[-3:]} / {length}")
+
+
 def t_check_catch_all():
     """open-slide-check の包括の捕捉は、通信と時間切れをファイルの失敗にしない。終了コードは 0 のまま"""
     table = (
