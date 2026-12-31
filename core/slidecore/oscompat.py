@@ -429,6 +429,8 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
 
     `kill_group` は子が先に終わると戻るので、SIGTERM を無視する孫が組に残る。こちらは組そのものを見る。
     空と分かったあとは、シグナルを送らない（番号が使い回されうる）。Windows は `kill_group`（Job ごと止める）。
+    組に残りがある間、その番号は新しいプロセスの PID にならない。だから、子を回収した後に同じ番号のプロセスが居れば、
+    自分の組はもう空で、いまの組は別物。合図を送る前に毎回確かめる（残る限界は docs/adr/0068）。
     """
     if WINDOWS:
         kill_group(proc, grace=grace)
@@ -437,7 +439,17 @@ def stop_group(proc: subprocess.Popen, *, grace: float = 5.0) -> bool:
 
     def alive() -> bool:
         proc.poll()                       # 終わった子を回収する（ゾンビは組に数えられる）
-        return group_alive(proc.pid)      # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
+        if not group_alive(proc.pid):     # mac がゾンビだけの組に返す PermissionError は「居る」。回収を待って見直す
+            return False
+        if proc.returncode is None:       # 回収していない間は、番号は自分の子のもの
+            return True
+        try:
+            os.kill(proc.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        return False                      # 回収した番号を、別のプロセスが使っている
 
     for force in (False, True):
         if not alive():
@@ -544,7 +556,8 @@ def stop_reported(proc: subprocess.Popen, *, done: bool, grace: float = 5.0) -> 
         state, why = stop_own(proc, grace=grace)
         ok = state == STOPPED or (state == UNVERIFIED and done)
         if not ok:
-            print(f"NG: {why}", file=sys.stderr, flush=True)
+            with contextlib.suppress(OSError, ValueError):     # 書けなくても、進行中の例外を上書きしない
+                print(f"NG: {why}", file=sys.stderr, flush=True)
     return ok, why if state == FAILED else ""
 
 

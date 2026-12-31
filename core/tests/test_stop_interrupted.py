@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -181,7 +182,6 @@ def measure(route: str, kind: str, fn: str, args: tuple, end: str, mode: str = "
             if signalled:
                 r.until(f"停止中（{at}）", lambda: (r.root / "f" / at).exists(), 90)
                 if at != "term-child":
-                    time.sleep(0.3)                          # 親が終了を待ち始めるまで
                     row["term_before_send"] = (r.root / "f" / "term-child").exists()
                 alive = any(p["pid"] == pid_of(r, "child") for p in r.alive())
                 sent = time.time()
@@ -290,6 +290,17 @@ def auth(end: str) -> None:
     """codex_run._run_auth_cmd。扱いは差さない（image_slide.py の auth・deck の口と同じ）。"""
     from slidecore import codex_run as X
     exe = str(fake(Path(os.environ["QS_FAKE_DIR"]).parent / "bin"))
+    if os.environ.get("QS_MARK_WAIT"):          # 子の準備ができてから、親が待ちに入る所で印を書く
+        real = subprocess.Popen.communicate
+
+        def waiting(self, *a, **k):
+            wait_for(ready_file())
+            folder = Path(os.environ["QS_FAKE_DIR"])
+            (folder / "waiting.tmp").write_text(str(time.time()), encoding="utf-8")
+            os.replace(folder / "waiting.tmp", folder / "waiting")
+            return real(self, *a, **k)
+
+        subprocess.Popen.communicate = waiting
     X._run_auth_cmd([exe, "login", "status"], int(os.environ.get("QS_AUTH_TIMEOUT", "3")), "ログインの確認")
 
 
@@ -583,7 +594,7 @@ def t_auth_term_while_waiting():
     """Codex の認証の確認: 終了を待っている間の SIGTERM でも、子・孫が残らない（端末を閉じた・外から止めた）"""
     if skip():
         return
-    row = measure("auth", "auth", "auth", (), "TERM", "A", at="ready", QS_AUTH_TIMEOUT="30")
+    row = measure("auth", "auth", "auth", (), "TERM", "A", at="waiting", QS_AUTH_TIMEOUT="30", QS_MARK_WAIT="1")
     check(not row["term_before_send"], "終了を待っている間ではない")
     clean([row])
 
@@ -1023,3 +1034,166 @@ def t_probe_motion_error():
 def t_probe_motion_int():
     """motion の probe: 中断（SIGINT）で Chrome もプロファイルも残らない"""
     probing("motion", "INT")
+
+
+# --- 番号の使い回しと、壊れた標準エラー -----------------------------------------------------------
+
+BYSTANDER = """import os, signal, sys, time
+def term(*_):
+    open(sys.argv[2], 'w').close()
+signal.signal(signal.SIGTERM, term)
+signal.alarm(60)
+open(sys.argv[1], 'w').close()
+while True:
+    time.sleep(0.05)
+"""
+
+
+class Reaped:
+    """回収した親のふり。pid は、別の組の番号。`first` 回目までの poll は、まだ回収していないと答える。"""
+
+    def __init__(self, pid: int, first: int = 0):
+        self.pid, self.returncode, self.left = pid, None if first else 0, first
+
+    def poll(self):
+        if self.left:
+            self.left -= 1
+        else:
+            self.returncode = 0
+        return self.returncode
+
+
+@contextlib.contextmanager
+def bystander():
+    """自分で起こした別の組。SIGTERM を受けると印を書いて、生き続ける。"""
+    from slidecore import oscompat as OS
+    folder = tmp()
+    ready, term = folder / "ready", folder / "term"
+    other = OS.popen_group([sys.executable, "-c", BYSTANDER, str(ready), str(term)])
+    try:
+        wait_for(ready)
+        yield other, term
+    finally:
+        other.kill()
+        other.wait()
+
+
+def survives(other: subprocess.Popen) -> bool:
+    try:
+        other.wait(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        return True
+    return False
+
+
+def t_reused_group_number():
+    """停止: 回収した後に、同じ番号の別の組があっても、合図を送らずに True"""
+    if skip():
+        return
+    from slidecore import oscompat as OS
+    with bystander() as (other, term):
+        ok = OS.stop_group(Reaped(other.pid), grace=0.5)
+        check(survives(other) and not term.exists(), f"別の組に合図が届いた（SIGTERM {term.exists()}・終了値 {other.poll()}）")
+        check(ok, "止められなかったことになった")
+
+
+def t_reused_group_number_later():
+    """停止: SIGTERM の後で回収して番号が使い回されたら、SIGKILL を送らない（送る直前に毎回確かめる）"""
+    if skip():
+        return
+    from slidecore import oscompat as OS
+    with bystander() as (other, term):
+        ok = OS.stop_group(Reaped(other.pid, first=1), grace=0.5)
+        check(survives(other), f"別の組が SIGKILL された（終了値 {other.poll()}）")
+        check(ok and term.exists(), f"{ok} {term.exists()}")
+
+
+class BrokenPipe:
+    def write(self, text):
+        raise BrokenPipeError("試験の壊れた口")
+
+    def flush(self):
+        raise BrokenPipeError("試験の壊れた口")
+
+
+def closed_stream():
+    stream = io.StringIO()
+    stream.close()                                # 書くと ValueError
+    return stream
+
+
+@contextlib.contextmanager
+def broken(stream, fails):
+    """標準エラーを壊し、`fails(proc)` の子は停止が失敗したことにする（子は本物の停止で止める）。停止した順を返す。"""
+    from slidecore import oscompat as OS
+    real_stop, real_err, seen = OS.stop_group, sys.stderr, []
+
+    def stop_group(proc, **kw):
+        seen.append(proc)
+        return real_stop(proc, **kw) and not fails(proc)
+
+    OS.stop_group, sys.stderr = stop_group, stream
+    try:
+        yield seen
+    finally:
+        OS.stop_group, sys.stderr = real_stop, real_err
+
+
+def t_broken_stderr_keeps_exception():
+    """停止の失敗を書けなくても、進行中の TimeoutExpired・KeyboardInterrupt が残る"""
+    if skip():
+        return
+    from slidecore import oscompat as OS
+    cmd = [sys.executable, "-c", SLEEP]
+    real = subprocess.Popen.communicate
+
+    def interrupted(self, *a, **k):
+        raise KeyboardInterrupt
+
+    got = []
+    for stream in (BrokenPipe(), closed_stream()):
+        for kind in (subprocess.TimeoutExpired, KeyboardInterrupt):
+            with broken(stream, lambda proc: True) as seen:
+                if kind is KeyboardInterrupt:
+                    subprocess.Popen.communicate = interrupted
+                try:
+                    OS.run_group(cmd, timeout=0.5, grace=1.0)
+                    end = None
+                except BaseException as e:      # noqa: BLE001 - 何が残ったかを見る
+                    end = type(e)
+                finally:
+                    subprocess.Popen.communicate = real
+            for proc in seen:
+                proc.wait(timeout=10)
+            got.append((type(stream).__name__, kind.__name__, end.__name__ if end else None))
+    bad = [g for g in got if g[1] != g[2]]
+    check(not bad, f"元の例外が残らない（口・元の例外・出た例外）: {bad}")
+
+
+def t_broken_stderr_export():
+    """書き出し: 停止の失敗を書けなくても、残りの子を止め、`stop` は False・`finish` は Stop のまま"""
+    if skip():
+        return
+    from slidecore import open_slide_export as X
+    for stream in (BrokenPipe(), closed_stream()):
+        run = X.Run(60, tmp())
+        a, b = (run.spawn(name, [sys.executable, "-c", SLEEP], run.scratch, dict(os.environ)) for name in ("a", "b"))
+        try:
+            with broken(stream, lambda proc: proc is b) as seen:        # 後に起こした b から止める
+                try:
+                    end = run.stop()
+                except (OSError, ValueError) as e:
+                    end = type(e).__name__
+            check(end is False and seen == [b, a], f"{type(stream).__name__}: stop の戻り {end}・止めた子 {len(seen)}")
+            run.procs = [("a", a)]
+            with broken(stream, lambda proc: True):
+                try:
+                    run.finish("a", a)
+                    end = None
+                except BaseException as e:      # noqa: BLE001
+                    end = type(e).__name__
+            check(end == "Stop", f"{type(stream).__name__}: finish から出たのは {end}")
+        finally:
+            for p in (a, b):
+                p.kill()
+                p.wait()

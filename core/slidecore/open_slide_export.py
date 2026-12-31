@@ -58,7 +58,8 @@ export default async (env) => {
 
 
 def log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
+    with contextlib.suppress(OSError, ValueError):     # 書けなくても、後始末と元の例外を止めない
+        print(msg, file=sys.stderr, flush=True)
 
 
 class Terminated(BaseException):
