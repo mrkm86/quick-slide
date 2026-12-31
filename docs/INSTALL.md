@@ -21,6 +21,23 @@ Windows は `python3` を `py -3` に替えます。空白のあるパスは引�
 セットアップはプラグイン登録やアカウントへのログインを代行しません。
 画面（「画面を開いて」）は、この機体の中で開きます。
 
+### 導入が途中で止まった・止めたとき（macOS）
+
+macOS だけで確かめた手順です。
+
+1. 導入の実行が終わるのを待ってから、次が何も出さなくなるまで繰り返します。出る番号のプロセスは止めないでください。
+   ```text
+   pgrep -f 'quick_slide_setup[.]py|npm install puppeteer-core|engines/html-slide'
+   ```
+2. `--doctor` の 1 行目の「道具の置き場」を確かめ、次の `<置き場>` はそのパスに読み替えます。
+3. 次の 3 行を、同じターミナルで 1 行ずつ実行します。
+   ```text
+   old=$(mktemp -d "<置き場>/engines/html-slide/old-XXXXXX") && echo "$old"
+   mv "<置き場>/engines/html-slide/node" "${old:?}/"
+   mv "<置き場>/engines/html-slide/chrome" "${old:?}/"
+   ```
+4. 最初と同じ Python・同じコマンドで、`--setup --yes` をもう一度実行します。
+
 ### 管理された Python でパッケージを入れられない場合
 
 Homebrew 等の Python で `externally-managed-environment` が出る場合は、
