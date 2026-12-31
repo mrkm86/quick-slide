@@ -444,6 +444,14 @@ def _verify_image(path: pathlib.Path) -> None:
     raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
 
 
+_ATTEMPT_PREFIX = ".try-"       # 試行ごとの候補を置くフォルダの名前の頭
+
+
+def is_attempt_dir(name: str) -> bool:
+    """attempt_path が作ったフォルダの名前か。資料を写す・走査する側は、これで残った候補を除く。"""
+    return name.startswith(_ATTEMPT_PREFIX)
+
+
 @contextlib.contextmanager
 def attempt_path(dest: pathlib.Path):
     """この試行だけの候補の置き場。新しいフォルダの中の、dest と同じ名前のパスを返す（前の絵が残っていることが無い）。
@@ -452,7 +460,7 @@ def attempt_path(dest: pathlib.Path):
     """
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        folder = pathlib.Path(tempfile.mkdtemp(prefix=".try-", dir=dest.parent))
+        folder = pathlib.Path(tempfile.mkdtemp(prefix=_ATTEMPT_PREFIX, dir=dest.parent))
     except OSError as e:
         raise CodexError("gen", describe(e, "候補の置き場を作れない", dest.parent))
     keep = False

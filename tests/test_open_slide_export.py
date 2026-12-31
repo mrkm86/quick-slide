@@ -24,8 +24,11 @@ from unittest import mock
 from helpers import REPO, temp_dir
 
 sys.path.insert(0, str(REPO / "core"))
+from slidecore import cache as K  # noqa: E402
+from slidecore import codex_run  # noqa: E402
 from slidecore import open_slide_export as X  # noqa: E402
 from slidecore import oscompat  # noqa: E402
+from slidecore import places as PL  # noqa: E402
 
 SLIDE = REPO / "skills" / "quick-slide" / "scripts" / "slide.py"
 
@@ -247,6 +250,33 @@ class OpenSlideExportTests(unittest.TestCase):
         state = self.ws / "node_modules" / ".open-slide"
         self.assertEqual(((state / "server.json").read_bytes(), (state / "current.json").read_bytes()),
                          (b"sentinel server", b"sentinel current"))
+
+    def test_kept_candidates_are_not_copied(self) -> None:
+        """描き手の残した候補は、絵の置き場が資料の中にあっても、書き出し用の写しに入らない。描いた絵は入る。"""
+        decks = {"here": lambda deck: PL.here(deck)[1], "assets-gen": lambda deck: deck / "assets" / "gen"}
+        kept = []
+        for name, pictures in decks.items():
+            deck = self.ws / "assets" / name
+            deck.mkdir(parents=True)
+            area = K.area_path(pictures(deck), deck)           # --here と、SLIDE_CACHE を資料の assets/gen にしたとき
+            with self.assertRaises(codex_run.CodexError), codex_run.attempt_path(area / "gen-a.png") as candidate:
+                candidate.write_bytes(b"candidate")
+                raise codex_run.CodexError("gen", "kept", keep=True)
+            (area / "gen-a.png").write_bytes(b"picture")
+            self.assertTrue(candidate.is_file())
+            kept.append(((area / "gen-a.png").relative_to(self.ws), candidate.relative_to(self.ws)))
+        seen, real = [], X.start_server
+
+        def look(run, copy, node, env):
+            seen.extend((copy / picture).is_file() for picture, _ in kept)
+            seen.extend(not (copy / candidate.parent).exists() for _, candidate in kept)
+            return real(run, copy, node, env)
+
+        with mock.patch.object(X, "start_server", look):
+            rc, err = self.export("--format", "pdf")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(seen, [True] * 4, "絵が写っていないか、候補が写った")
+        self.assertTrue(all((self.ws / candidate).is_file() for _, candidate in kept))    # 元は消さない
 
     def test_all_formats_replace_existing_output(self) -> None:
         self.old_outputs()

@@ -337,6 +337,26 @@ def t_jpeg_without_end():
         check(IV.inspect(path)[0] == IV.OK, f"欠けていない {i} 番目を止めた: {IV.inspect(path)}")
 
 
+def t_candidates_are_not_material():
+    """残した候補は、資料の素材の印に数えない（絵の置き場を資料の中にしても、変わったことにしない）"""
+    from slidecore import partial as P
+
+    d = tmp()
+    for folder in (d / "pictures", d / "taste"):
+        folder.mkdir()
+        (folder / "gen-a.png").write_bytes(b"picture")
+    before = P._material(d, None), P._files(d / "taste")
+    for folder in (d / "pictures", d / "taste"):
+        try:
+            with X.attempt_path(folder / "gen-a.png") as candidate:
+                candidate.write_bytes(b"candidate")
+                raise X.CodexError("gen", "kept", keep=True)
+        except X.CodexError:
+            pass
+        check(candidate.is_file(), "候補が残っていない")
+    check((P._material(d, None), P._files(d / "taste")) == before, "残した候補を素材に数えた")
+
+
 def t_check_catch_all():
     """open-slide-check の包括の捕捉は、通信と時間切れをファイルの失敗にしない。終了コードは 0 のまま"""
     table = (

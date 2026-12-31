@@ -310,4 +310,3 @@ def t_unreadable_candidate():
             st, root = Studio(), deck({"a": ONE})
             _, calls = _draw(st, drawer, "good", "fill", root, ok=0, inject=FLAKY.format(error=error))
             check(calls == 2 and len(_final(root)) == 1 and not list(_area(root).glob(".try-*")), f"{drawer} {error}: {calls}")
-

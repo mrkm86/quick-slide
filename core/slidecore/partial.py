@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 
+from .codex_run import is_attempt_dir
+
 WEB = Path(__file__).resolve().parents[1] / "web"
 
 
@@ -22,7 +24,8 @@ def _mark(p: Path) -> tuple:
 
 
 def _files(root: Path) -> list:
-    return [(p.relative_to(root).as_posix(), *_mark(p)) for p in sorted(root.rglob("*")) if p.is_file()] if root.is_dir() else []
+    return [(p.relative_to(root).as_posix(), *_mark(p)) for p in sorted(root.rglob("*"))
+            if p.is_file() and not any(map(is_attempt_dir, p.relative_to(root).parts[:-1]))] if root.is_dir() else []
 
 
 # ページから参照できるもの（どのページが使うかは、描くまで分からないので、替わったら全部を描く）
@@ -34,7 +37,7 @@ def _material(root: Path, out: Path | None) -> list:
     found = []
     for at, dirs, files in os.walk(root):
         here = Path(at)
-        dirs[:] = sorted(d for d in dirs if d not in (".slide", ".git") and not (here / d / "deck-info.json").is_file()
+        dirs[:] = sorted(d for d in dirs if d not in (".slide", ".git") and not is_attempt_dir(d) and not (here / d / "deck-info.json").is_file()
                          and here / d != root / "assets" / "gen" and (out is None or (here / d).resolve() != out.resolve()))
         found += [((here / f).relative_to(root).as_posix(), *_mark(here / f)) for f in sorted(files) if Path(f).suffix.lower() in MATERIAL]
     return found
