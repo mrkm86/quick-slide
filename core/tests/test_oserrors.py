@@ -152,53 +152,62 @@ def t_launch_in_generate_and_check_and_server():
 
 
 def t_returned_picture():
-    """返った絵の検査: OSError 以外は元の文。通信と時間切れは errno が無くても壊れた絵にしない。消せない失敗はそのまま外へ"""
+    """返った絵の検査: 壊れていれば捨てる。読めない・検査できないは絵を残し、描き直さない。消せなくても壊れた絵として描き直す"""
     from PIL import Image, UnidentifiedImageError
     d = tmp()
+    path = d / "slide.tmp"
+    kept = f"（残した絵: {path}）"
     broken = "返った絵が壊れている（画像として読めない）"
     denied = f"返った絵を読めない（権限がない: {d}）。フォルダとファイルの権限を直してから、もう一度実行してください"
     io_error = f"返った絵を読めない（操作に失敗した: {d}）。場所と状態を確かめて、もう一度実行してください"
-    table = (
-        (UnidentifiedImageError("cannot identify image file 'x'"), broken),
-        (OSError("image file is truncated"), broken),
-        (SyntaxError("broken PNG file"), "返った絵が壊れている: broken PNG file"),
-        (ValueError("bad value"), "返った絵が壊れている: bad value"),
-        (RuntimeError("library failed"), "返った絵が壊れている: library failed"),
-        (PermissionError(errno.EACCES, "Permission denied"), denied),
-        (OSError(errno.EIO, "I/O error"), io_error),
-        (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください"),
-        (urllib.error.URLError("unreachable"), "返った絵を読めない（通信できない）。通信の状態を確かめて、もう一度実行してください"),
+    table = (                                                     # (読むときの例外, 言うこと, 絵を残すか)
+        (UnidentifiedImageError("cannot identify image file 'x'"), broken, False),
+        (OSError("image file is truncated"), broken, False),
+        (SyntaxError("broken PNG file"), "返った絵が壊れている: broken PNG file", False),
+        (RuntimeError("library failed"), "返った絵が壊れている: library failed", False),
+        (ValueError("Decompressed data too large"), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
+        (MemoryError(), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
+        (Image.DecompressionBombError("too large"), "返った絵を検査できない（大きすぎて読み切れない）" + kept, True),
+        (ModuleNotFoundError("No module named 'PIL'", name="PIL"), "返った絵を検査できない（Pillow が無い）" + kept, True),
+        (PermissionError(errno.EACCES, "Permission denied"), denied + kept, True),
+        (OSError(errno.EIO, "I/O error"), io_error + kept, True),
+        (TimeoutError("timed out"), "返った絵を読めない（時間切れ）。しばらく待ってから、もう一度実行してください" + kept, True),
+        (urllib.error.URLError("unreachable"), "返った絵を読めない（通信できない）。通信の状態を確かめて、もう一度実行してください" + kept, True),
     )
-    real_open, real_unlink = Image.open, Path.unlink
-    for raised, want in table:
+    real_open, real_unlink, real_replace = Image.open, Path.unlink, X.OS.replace
+    for raised, want, keep_file in table:
         def fail(*a, _e=raised, **k):
             raise _e
 
-        def keep(self, *a, **k):
-            raise PermissionError(errno.EACCES, "Permission denied", str(self))
-
-        path = d / "slide.tmp"
         path.write_bytes(b"x")
         Image.open = fail
         try:
             X._verify_image(path)
         except X.CodexError as e:
-            check(e.kind == "gen" and e.detail == want and not path.exists(), f"{e.kind}: {e.detail}")
+            check(e.kind == "gen" and e.detail == want and e.keep == keep_file and path.exists() == keep_file, f"{e.kind}: {e.detail}")
         else:
             check(False, "失敗していない")
         finally:
             Image.open = real_open
 
+    def stuck(*a, **k):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    def broken_open(*a, **k):
+        raise OSError("image file is truncated")
+
+    aside = d / "slide.tmp.broken"
+    for replace, left in ((real_replace, aside), (stuck, path)):   # 消せなければ退ける。退けられなければ、残った場所を言う
         path.write_bytes(b"x")
-        Image.open, Path.unlink = fail, keep
+        Image.open, Path.unlink, X.OS.replace = broken_open, stuck, replace
         try:
             X._verify_image(path)
-        except PermissionError as e:            # 消せない失敗は、前からどおり呼び出し元へ出る
-            check(e.filename == str(path), str(e))
+        except X.CodexError as e:
+            check(e.kind == "gen" and not e.keep and e.detail == f"{broken}（消せなかったので残った: {left}）" and left.exists(), e.detail)
         else:
-            check(False, "消せない失敗が出ていない")
+            check(False, "失敗していない")
         finally:
-            Image.open, Path.unlink = real_open, real_unlink
+            Image.open, Path.unlink, X.OS.replace = real_open, real_unlink, real_replace
 
 
 def t_really_broken_pictures():

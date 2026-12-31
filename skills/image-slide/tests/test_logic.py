@@ -1094,7 +1094,7 @@ def t_failed_redo_keeps_old_pair():
     check(rc == 1, f"描き直しの失敗が rc=1 にならない: {rc} {se}")
     check((rawdir(root, out) / "slide-02.png").read_bytes() == raw2, "失敗した描き直しの絵が raw に入った（次の実行で使い回される）")
     check((rawdir(root, out) / "slide-02.json").read_text(encoding="utf-8") == meta2, "鍵が書き換わった")
-    check(not list(rawdir(root, out).glob("*.try.png")), "候補の絵が残った")
+    check(not list(rawdir(root, out).glob(".try-*")), "候補の絵が残った")
 
 
 def t_private_home_cleanup():
@@ -1727,11 +1727,12 @@ sys.meta_path.insert(0, _NoPillow())
 TINY_LIMIT = "from PIL import Image\nImage.MAX_IMAGE_PIXELS = 100\n"
 
 
-def run_injected(args, root: pathlib.Path, prelude: str):
-    """prelude を先に実行してから入口を流す。(rc, stdout, stderr)。codex は、無い場所を指す。"""
+def run_injected(args, root: pathlib.Path, prelude: str, extra_env=None):
+    """prelude を先に実行してから入口を流す。(rc, stdout, stderr)。extra_env が無ければ、codex は無い場所を指す。"""
     code = prelude + f"\nimport runpy, sys\nsys.argv = {[str(ENTRY), *args]!r}\nrunpy.run_path({str(ENTRY)!r}, run_name='__main__')\n"
     env = {**os.environ, "IMAGE_SLIDE_CODEX": str(root / "no-codex"), "CODEX_HOME": str(fake_home(root)),
-           "IMAGE_SLIDE_CONFIG": str(root / "no-config.yaml"), "IMAGE_SLIDE_CACHE": str(root / "cache"), "QUICK_SLIDE_HOME": str(root / "home")}
+           "IMAGE_SLIDE_CONFIG": str(root / "no-config.yaml"), "IMAGE_SLIDE_CACHE": str(root / "cache"), "QUICK_SLIDE_HOME": str(root / "home"),
+           **(extra_env or {})}
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
@@ -1816,6 +1817,46 @@ def t_unchecked_user_pictures():
         check(rc == 0 and err.strip() == f"警告: 画像を検査できなかった（中身が JPEG・PNG の形ではない）: {name}", f"{name}: rc={rc} {err}")
     rc, _, err, _ = run(["check", "--script", p, "--ref", str(root / "extra.jpg")], root)
     check(rc == 0 and not err.strip(), f"末尾に余分のある JPEG を止めた: {rc} {err}")
+
+
+def t_broken_candidate():
+    """deck: 描き手が切れた絵を返したら採用せず描き直す。描けなければ前の絵と鍵のまま。消せない・検査できないも同じ。"""
+    from fake_drawer import STUCK
+    root = tmpdir()
+    p = str(write_script(root, {"slides": [{"type": "statement", "headline": "主張"}]}))
+    out = root / "out"
+    raw, meta = rawdir(root, out) / "slide-01.png", rawdir(root, out) / "slide-01.json"
+    stuck = STUCK.format(core=str(HERE.parents[2] / "core"))
+    n = 0
+
+    def deck(plan, ok, inject="", redo=False):
+        nonlocal n
+        n += 1
+        log = root / f"plan-{n}"
+        args = ["deck", "--script", p, "--style", "standard", "--out", str(out), "--format", "png", *(["--redo", "1"] if redo else [])]
+        rc, so, se = run_injected(args, root, inject, {"IMAGE_SLIDE_CODEX": runnable(HERE.parents[2] / "core" / "tests" / "fake_drawer.py"),
+                                                       "PLAN": plan, "PLAN_LOG": str(log)})
+        check(rc == ok and "Traceback" not in se, f"{plan}: rc={rc}（{ok} のはず） {so} {se}")
+        return se, len(list(log.iterdir())) if log.exists() else 0
+
+    pair = lambda: (raw.read_bytes(), meta.read_bytes())  # noqa: E731
+    tries = lambda: list(rawdir(root, out).glob(".try-*"))  # noqa: E731
+    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("nothing", "")):
+        _, calls = deck(plan, 1, inject)
+        check(calls == 2 and not raw.exists(), f"初回 {plan}: {calls}")
+    deck("cut,good", 0)
+    first = pair()
+    for p_ in rawdir(root, out).glob(".try-*"):                          # 前の回で消せずに残した分を片づけてから数える
+        shutil.rmtree(p_)
+    for plan, inject in (("cut,nothing", ""), ("cut,fail", ""), ("cut,nothing", stuck), ("nothing", "")):
+        _, calls = deck(plan, 1, inject, redo=True)
+        check(calls == 2 and pair() == first, f"描き直し {plan}: {calls}")
+    said, calls = deck("good", 1, TINY_LIMIT, redo=True)
+    check(calls == 1 and pair() == first and "検査できない" in said and any(list(d.iterdir()) for d in tries()), f"{calls} {said}")
+    logs = sorted(x.name for x in (out / "logs").iterdir())
+    check(logs == ["slide-01.jsonl", "slide-01.stderr.txt"], str(logs))
+    _, calls = deck("cut,good", 0, redo=True)
+    check(calls == 2, str(calls))
 
 
 TESTS = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}

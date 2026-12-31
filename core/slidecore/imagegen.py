@@ -31,6 +31,7 @@ from . import progress as PR
 from . import render as R
 from . import tastes as T
 from .deckio import DeckError
+from .oserrors import describe
 
 SKILL = "slide"
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -273,23 +274,22 @@ def _draw(deck, jobs: list[dict], parallel: int | None, retries: int, *, skill: 
             text += (f"\n添付の参照画像{len(refs)}は、同じ場面の別の絵。画風・線の太さ・色・光の向き・見る角度をそろえるための見本で、そこに写っている物はこの絵には描かない。")
         if last is not None and last.kind == "band":
             text += "\n\n" + last.detail["notice"]
-        cand = dest.with_name(dest.stem + ".try.png")
         limit = int(cfg.get("timeout") or TIMEOUT)
-        got = (X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=limit, should_stop=runner.stop.is_set, shape=j["slot"]["shape"])
-               if auth else PT.command(cli, text, refs, cand, shape=j["slot"]["shape"], timeout=limit, should_stop=runner.stop.is_set))
-        if j["slot"]["clear"]:
-            try:
-                cut_clear(cand, j["slot"]["role"])
-            except X.CodexError:
-                cand.unlink(missing_ok=True)
-                raise
-        again = j["slot"]["finish"](cand) if j["slot"]["finish"] else None
-        if again:                                           # 1 枚絵の下端の帯が空いていない。回数が残っていれば描き直す
-            if attempt < tries:
-                cand.unlink(missing_ok=True)
-                raise X.CodexError("band", again)
-            log(f"警告: {j['slot']['page']} の {j['slot']['slot']}: 下端の帯（フッタ・ロゴを載せる所）が空いていないまま")
-        OS.replace(cand, dest)
+        try:
+            with X.attempt_path(dest) as cand:
+                got = (X.generate(cli, auth["snapshot"], text, refs, cand, dest.parent / "logs", timeout=limit, should_stop=runner.stop.is_set,
+                                  shape=j["slot"]["shape"], name=dest.name.split(".")[0])
+                       if auth else PT.command(cli, text, refs, cand, shape=j["slot"]["shape"], timeout=limit, should_stop=runner.stop.is_set))
+                if j["slot"]["clear"]:
+                    cut_clear(cand, j["slot"]["role"])
+                again = j["slot"]["finish"](cand) if j["slot"]["finish"] else None
+                if again:                                           # 1 枚絵の下端の帯が空いていない。回数が残っていれば描き直す
+                    if attempt < tries:
+                        raise X.CodexError("band", again)
+                    log(f"警告: {j['slot']['page']} の {j['slot']['slot']}: 下端の帯（フッタ・ロゴを載せる所）が空いていないまま")
+                OS.replace(cand, dest)
+        except OSError as e:
+            raise X.CodexError("gen", describe(e, "描いた絵を仕上げられなかった"))
         meta = {**{k: j["slot"][k] for k in ("key", "page", "slot", "role", "scene", "clear", "prompt", "shape", "style")}, "text": text}
         dest.with_suffix(".json").write_text(json.dumps({**meta, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": got["seconds"], "attempts": attempt, **j.get("extra", {})},
                                                         ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

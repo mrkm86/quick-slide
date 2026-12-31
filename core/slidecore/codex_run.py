@@ -41,6 +41,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
+from . import image_validation as IV
 from . import oscompat as OS
 from .oserrors import describe, is_network_or_timeout
 
@@ -66,11 +67,13 @@ WRAPPER_REFS = ("The attached image(s) are reference images. Pass them to the im
 
 
 class CodexError(Exception):
-    """kind: auth（止める・rc=4）/ rate（枠切れ）/ gen（描けなかった）/ timeout / band（帯が空いていない）/ stopped（止めた）。"""
+    """kind: auth（止める・rc=4）/ rate（枠切れ）/ gen（描けなかった）/ timeout / band（帯が空いていない）/ stopped（止めた）。
 
-    def __init__(self, kind: str, detail: str = "", retry_after: int | None = None):
+    keep は、描いた候補を消さずに残す失敗（検査できなかった）。壊れたと決まったわけではないので、描き直しもしない。"""
+
+    def __init__(self, kind: str, detail: str = "", retry_after: int | None = None, keep: bool = False):
         super().__init__(f"{kind}: {detail}" if detail else kind)
-        self.kind, self.detail, self.retry_after = kind, detail, retry_after
+        self.kind, self.detail, self.retry_after, self.keep = kind, detail, retry_after, keep
 
 
 # --- 認証 ---------------------------------------------------------------------------
@@ -317,10 +320,11 @@ def failure_lines(jsonl: str, stderr: str) -> str:
 
 
 def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], dest: pathlib.Path,
-             log_dir: pathlib.Path, *, timeout: int, should_stop=lambda: False, shape: str = "landscape 16:9") -> dict:
+             log_dir: pathlib.Path, *, timeout: int, should_stop=lambda: False, shape: str = "landscape 16:9",
+             name: str | None = None) -> dict:
     """1枚描いて dest に置く。{seconds, worker_refreshed, extra_images}。失敗は CodexError。
 
-    shape は絵の形（既定は 16:9 の横長。html-slide の画像の枠は縦長・正方形もある）。
+    shape は絵の形（既定は 16:9 の横長。html-slide の画像の枠は縦長・正方形もある）。name はログの名前にするページ名（省けば dest の名前）。
 
     指示はファイルに書いてから stdin につなぐ（パイプに書き込む途中で詰まると、停止も時間切れも効かなくなるため）。
     隔離ホームと作業フォルダは、作った直後から後始末の対象にする。ログは書き終えたあとに秘密を伏せる。
@@ -328,7 +332,7 @@ def generate(cli: str, snapshot: bytes, text: str, refs: list[pathlib.Path], des
     home = work = None
     started = time.monotonic()
     secrets = secrets_of(snapshot)
-    page = dest.name.split(".")[0]          # slide-01.try.png → slide-01（候補の印はログの名前に持ち込まない）
+    page = name or dest.name.split(".")[0]
     out_log, err_log = log_dir / (page + ".jsonl"), log_dir / (page + ".stderr.txt")
     try:
         home = _private_home(snapshot)
@@ -405,20 +409,56 @@ def _publish_logs(home: pathlib.Path, out_log: pathlib.Path, err_log: pathlib.Pa
         pass   # ログが書けなくても、隔離ホームの後始末（秘密の削除）は続ける
 
 
-def _verify_image(path: pathlib.Path) -> None:
-    from PIL import Image
+def _discard(path: pathlib.Path) -> pathlib.Path | None:
+    """壊れた候補を消す。消せなければ別の名前に退ける。戻り値は残った物の場所（消せたら None）。"""
     try:
-        with Image.open(path) as im:
-            im.verify()
-    except Exception as e:
         path.unlink(missing_ok=True)
-        if not isinstance(e, OSError):
-            why = f"返った絵が壊れている: {e}"
-        elif e.errno is None and not is_network_or_timeout(e):
-            why = "返った絵が壊れている（画像として読めない）"
-        else:                        # 読み出しの失敗（通信・時間切れ・権限・I/O）。絵が壊れているとは言わない
-            why = describe(e, "返った絵を読めない", path)
-        raise CodexError("gen", why)
+        return None
+    except OSError:
+        aside = path.with_name(path.name + ".broken")
+        try:
+            OS.replace(path, aside)
+            return aside
+        except OSError:
+            return path
+
+
+def _verify_image(path: pathlib.Path) -> None:
+    """返った絵を load() まで通す。壊れていれば捨てて描き直し、検査できなければ残して止める（どちらも CodexError）。"""
+    state, e = IV.inspect(path)
+    if state == IV.OK:
+        return
+    if state == IV.BROKEN:
+        why = "返った絵が壊れている（画像として読めない）" if isinstance(e, OSError) else f"返った絵が壊れている: {e}"
+        left = _discard(path)
+        raise CodexError("gen", why + (f"（消せなかったので残った: {left}）" if left else ""))
+    if isinstance(e, OSError):        # 読み出しの失敗（通信・時間切れ・権限・I/O）。絵が壊れているとは言わない
+        why = describe(e, "返った絵を読めない", path)
+    else:
+        why = f"返った絵を検査できない（{IV.why_unchecked(e)}）"
+    raise CodexError("gen", f"{why}（残した絵: {path}）", keep=True)
+
+
+@contextlib.contextmanager
+def attempt_path(dest: pathlib.Path):
+    """この試行だけの候補の置き場。新しいフォルダの中の、dest と同じ名前のパスを返す（前の絵が残っていることが無い）。
+
+    dest と同じファイルシステムに作り、終わったら消す。検査できなかった候補（keep）だけは残す。
+    """
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        folder = pathlib.Path(tempfile.mkdtemp(prefix=".try-", dir=dest.parent))
+    except OSError as e:
+        raise CodexError("gen", describe(e, "候補の置き場を作れない", dest.parent))
+    keep = False
+    try:
+        yield folder / dest.name
+    except CodexError as e:
+        keep = e.keep
+        raise
+    finally:
+        if not keep:
+            shutil.rmtree(folder, ignore_errors=True)      # 消せなくても、元の失敗を言い換えない
 
 
 # --- 並列 ------------------------------------------------------------------------------
@@ -468,7 +508,7 @@ class Runner:
                     with self.lock:
                         self.pause_until = max(self.pause_until, time.monotonic() + wait)
                     self.log(f"  枠切れ。{wait} 秒待って続ける")
-                if e.kind not in self.RETRY_KINDS or attempt == self.attempts:
+                if e.kind not in self.RETRY_KINDS or e.keep or attempt == self.attempts:
                     return item, None, e
                 self.log(f"  {item['no']}枚目: {e.kind}（{attempt}回目）。描き直す")
         return item, None, last

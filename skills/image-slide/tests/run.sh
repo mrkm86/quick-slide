@@ -102,6 +102,7 @@ run "並びの中の role・side は中身として残す／配置の指定は�
 run "photo の全面の hide_text: 使えない置き方では止める・出典のほかは描かせない・false は鍵を変えない" photo_image_only
 run "画像の枠の名前（gallery は image1…）" image_slots
 run "描き直しに失敗しても、前の絵と鍵の組は崩れない" failed_redo_keeps_old_pair
+run "描き手の切れた絵は採用しない・消せなくても検査できなくても、前の絵と鍵の組は崩れない" broken_candidate
 run "準備の途中で落ちても、隔離ホーム（auth.json のコピー）を残さない" private_home_cleanup
 run "壊れた auth.json・タイムゾーンの無い時刻・時間切れも rc=4 の扱い" auth_malformed_is_rc4
 run "トークンはログ・build.json・画面に出さない" secrets_redacted
