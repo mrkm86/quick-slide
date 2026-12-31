@@ -20,8 +20,8 @@
 Node・`codex` CLI は入れない（入れ方を言う）。`codex login` もしない（コマンドを言う）。
 
 puppeteer-core と Chrome は、置き場の隣の一時フォルダ（`installing-*`）に入れてから移す。止めたときに消すのは、その一時フォルダだけ。
-中身のある置き場を、この道具は上書きも削除もしない（Chrome は版のフォルダだけを足し、puppeteer-core は直接入れる）。
-ただし直接入れるときの npm は、`package.json` に無い `node_modules` の中身を消すことがある。
+中身のある置き場は上書きも削除もしない。Chrome は版のフォルダだけを足す。puppeteer-core は、入れ終えてから前の置き場を
+丸ごと隣の `node.before-*` へ移して、新しい置き場を置く。置き場がリンクで中身があるときは、何も変えずに失敗する。
 
 `node`・`npm`・`codex` は、PATH で見つからなければよくある置き場（npm のグローバルの置き場など）も探す
 （芯の `clidirs.py`）。**Codex の中で走らせたとき**（`CODEX_SANDBOX`・`CODEX_THREAD_ID` などの印がある）は、入っているものが
@@ -40,6 +40,7 @@ import json
 import os
 import platform
 import runpy
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -614,6 +615,38 @@ def move_chrome_versions(made: Path, final: Path) -> bool:
     return True
 
 
+def swap_folder(made: Path, final: Path) -> bool:
+    """中身のある置き場 final を隣の未使用の名前へ丸ごと移し、made を final に置く。置けなければ元に戻す。
+
+    前からある物は消さず、混ぜない。呼ぶ側が合図を保留する（2 回の付け替えの間で切らない）。
+    """
+    from slidecore import oscompat
+    if is_link(final) or not final.is_dir():
+        quietly(f"  {final} がフォルダでなくなったので、何も変えませんでした。場所を確かめて、もう一度 --setup を流してください。")
+        return False
+    aside = final.with_name(f"{final.name}.before-{secrets.token_hex(4)}")
+    try:
+        oscompat.rename_new(final, aside)
+    except oscompat.RenameUnsupported:
+        raise
+    except OSError as exc:
+        quietly(f"  前の置き場を移せなかったので、何も変えませんでした（{exc.__class__.__name__}）: {final}"
+                "（使っているプログラムを閉じて、もう一度 --setup）")
+        return False
+    try:
+        oscompat.rename_new(made, final)
+    except OSError as exc:
+        try:
+            oscompat.rename_new(aside, final)
+        except OSError:
+            quietly(f"  新しい物を置けず、元にも戻せませんでした（{exc.__class__.__name__}）。前の置き場はここにあります: {aside}")
+        else:
+            quietly(f"  新しい物を置けなかったので、前の置き場に戻しました（{exc.__class__.__name__}）: {final}")
+        return False
+    quietly(f"  前の置き場は消さずに移しました（要らなければ消してください）: {aside}")
+    return True
+
+
 def remove_own(folder: Path, identity: tuple[int, int]) -> None:
     """この実行が作った一時のフォルダを消す。作ったときと同じ本物のフォルダのときだけ。"""
     with contextlib.suppress(OSError):
@@ -628,18 +661,21 @@ def run_install(step_id: str, command: Callable[[Path], list[str]], final: Path)
     """puppeteer-core か Chrome を入れる。入れられたら True。
 
     final と同じ親に専用の一時フォルダを作って入れ、できた物を final へ移す。止められたり失敗したりしたときに消すのは、
-    その一時のフォルダだけ。中身のある puppeteer-core のフォルダには直接入れ（node_modules は混ぜられない）、この道具は
-    何も消さない（npm が `package.json` に無い中身を片付けることはある）。
+    その一時のフォルダだけで、final には触れない。中身のある puppeteer-core の置き場は、入れ終えてから丸ごと入れ替える。
     """
     from slidecore import oscompat
     state = {"stopped": True}
-    if step_id == "puppeteer-core" and has_content(final):
-        final.mkdir(parents=True, exist_ok=True)     # フォルダでなければ、ここで失敗する
-        try:
-            return run_child(command(final), state) == 0 and state["stopped"]
-        except (KeyboardInterrupt, SystemExit):
-            quietly(f"  中断しました。{final} に作りかけが残ることがあります。もう一度 --setup を流してください。")
-            raise
+    occupied = False
+    if step_id == "puppeteer-core":
+        if os.path.lexists(final) and not is_link(final) and not final.is_dir():
+            final.mkdir()                           # フォルダでなければ、ここで失敗する（ファイルは移さない）
+        occupied = has_content(final)
+        if is_link(final):
+            if final.is_dir() and any(final.iterdir()):
+                say(f"  {final} はリンクで、先に中身があるので、何も変えませんでした。リンクと先の中身を確かめて、"
+                    "リンクを外すか先を空にしてから、もう一度 --setup を流してください。")
+                return False
+            final, occupied = final.resolve(), False          # 先が空（か無い）なら、実体の側に置く
     parent = final.resolve().parent                 # 実体の隣に作る（移すときにボリュームをまたがない）
     parent.mkdir(parents=True, exist_ok=True)
     staging, identity = None, (0, 0)
@@ -658,6 +694,8 @@ def run_install(step_id: str, command: Callable[[Path], list[str]], final: Path)
                     return True
                 if step_id == "chrome":
                     return move_chrome_versions(made, final)
+                if occupied:
+                    return swap_folder(made, final)
             except oscompat.RenameUnsupported:
                 say("  この場所では、置き換えずに確定できません。環境変数 QUICK_SLIDE_HOME で別の場所を指してください。")
                 return False

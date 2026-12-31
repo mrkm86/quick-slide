@@ -9,7 +9,8 @@
 | Chrome | HTML_SLIDE_CHROME | chrome（実行ファイルか、入れたフォルダ） | <QUICK_SLIDE_HOME>/engines/html-slide/chrome/ | ~/.cache/puppeteer/ |
 
 - 環境変数と設定は「そこにある」と言われたものなので、無くても次へは落ちない（無いと言って rc=4）
-- 3 と 4 は、中身があるほうを使う（モジュールは puppeteer-core があること・Chrome は実行ファイルがあること）。
+- 3 と 4 は、中身があるほうを使う（モジュールは、3 は puppeteer-core/package.json・4 は puppeteer-core のフォルダがあること。
+  Chrome は実行ファイルがあること）。
   どちらにも無ければ、入れる先（3）を「無い」と言う
 - Chrome は入れたフォルダの中の一番新しい版（`chrome-headless-shell/<版>/chrome-headless-shell-<機種>/`）
 - 見つけた在りかは子の node に環境変数（HTML_SLIDE_NODE_MODULES・HTML_SLIDE_CHROME）で渡す（.mjs は探さない）
@@ -80,9 +81,12 @@ def node_modules(cfg: dict | None = None) -> tuple[pathlib.Path, str, bool]:
             p = pathlib.Path(str(value)).expanduser()
             return p, source, (p / "puppeteer-core").is_dir()
     product = product_dir() / "node" / "node_modules"
-    for source, p in (("quick-slide", product), ("legacy", legacy_node_modules())):
-        if (p / "puppeteer-core").is_dir():
-            return p, source, True
+    # Quick Slide の置き場だけは package.json まで見る（途中で終わった導入の、フォルダだけの状態を「入っている」にしない）
+    if (product / "puppeteer-core" / "package.json").is_file():
+        return product, "quick-slide", True
+    legacy = legacy_node_modules()
+    if (legacy / "puppeteer-core").is_dir():
+        return legacy, "legacy", True
     return product, "quick-slide", False
 
 

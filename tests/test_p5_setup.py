@@ -220,6 +220,9 @@ class SetupTests(SetupBase):
             prefix = pathlib.Path(args[args.index("--prefix") + 1])
             nm = prefix / "node_modules"
             (nm / "puppeteer-core").mkdir(parents=True, exist_ok=True)
+            if os.environ.get("FAKE_NPM_FAIL"):
+                sys.exit(1)
+            (nm / "puppeteer-core" / "package.json").write_text("{{}}")
             (nm / ".bin").mkdir(exist_ok=True)
             link = nm / ".bin" / "browsers"
             link.write_bytes(pathlib.Path({str(browsers)!r}).read_bytes())
@@ -241,6 +244,41 @@ class SetupTests(SetupBase):
         self.assertRegex(text, r"(?i)npm(\.cmd)? install --prefix")   # Windows は npm.cmd の包み
         self.assertFalse((self.tmp / "npm-log").exists(), "聞かずに入れない")
         self.assertFalse(self.qs.exists())
+
+    def half_installed(self) -> tuple[Path, dict[str, str]]:
+        """途中で終わった導入の形（puppeteer-core の空のフォルダ）と、利用者の別のパッケージ・普通のファイル。"""
+        node = self.qs / "engines" / "html-slide" / "node"
+        files = {"node_modules/other/index.js": "mine", "mine.txt": "note", "package.json": "{}"}
+        for name, text in files.items():
+            (node / name).parent.mkdir(parents=True, exist_ok=True)
+            (node / name).write_text(text, encoding="utf-8")
+        (node / "node_modules" / "puppeteer-core").mkdir()
+        return node, files
+
+    def contents(self, folder: Path) -> dict[str, str]:
+        return {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()}
+
+    def test_half_installed_puppeteer_is_detected_and_reinstalled_keeping_the_old_folder(self) -> None:
+        self.fake_npm()
+        node, files = self.half_installed()
+        log = str(self.tmp / "npm-log")
+        _, _, out = self.run_tool("--doctor", FAKE_NPM_LOG=log)
+        self.assertEqual(self.checks(out)["puppeteer-core"]["level"], "ng")
+        rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=log)
+        self.assertEqual((rc, self.checks(out)["puppeteer-core"]["level"]), (0, "ok"), text)
+        aside, = node.parent.glob("node.before-*")
+        self.assertEqual(self.contents(aside), files)
+        self.assertTrue((aside / "node_modules" / "puppeteer-core").is_dir())
+        self.assertIn(str(aside), text)
+        self.assertEqual(list(node.parent.glob("installing-*")), [])
+
+    def test_failed_npm_leaves_the_old_folder_as_it_was(self) -> None:
+        self.fake_npm()
+        node, files = self.half_installed()
+        rc, text, out = self.run_tool("--setup", "--yes", FAKE_NPM_LOG=str(self.tmp / "npm-log"), FAKE_NPM_FAIL="1")
+        self.assertEqual(rc, 4, text)
+        self.assertEqual(self.contents(node), files)
+        self.assertEqual([p.name for p in node.parent.iterdir() if p.name.startswith(("node.", "installing-"))], [])
 
     def test_setup_yes_installs_into_the_quick_slide_home_only(self) -> None:
         self.fake_npm()

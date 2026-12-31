@@ -1305,37 +1305,38 @@ def t_setup_term_chrome_keeps_existing():
     plain_setup_sigterm("chrome", "A", lambda engine: put(engine, old), expect)
 
 
-def t_setup_term_npm_with_content_deletes_nothing():
-    """導入（--setup）: 中身のある puppeteer-core のフォルダでは直接入れ、止めても何も消さず、残り得ると言う"""
-    def expect(engine, staged, said):
-        check(not staged, "直接の道でない")
-        check(tree(engine) == ["node/half/part", "node/package.json"], str(tree(engine)))
-        check("作りかけが残ることがあります" in said, said[-600:])
+def t_setup_term_npm_with_content_keeps_it():
+    """導入（--setup）: 中身のある puppeteer-core の置き場で止めても、置き場はそのままで、退避先もできない"""
+    before = ["node/mine.txt", "node/node_modules/other/index.js", "node/package.json"]
 
-    plain_setup_sigterm("npm", "A", lambda engine: put(engine, "node/package.json"), expect)
+    def expect(engine, staged, said):
+        check(staged and tree(engine) == before, f"{staged} {tree(engine)}")
+        check([p.name for p in engine.iterdir()] == ["node"], str(list(engine.iterdir())))
+
+    plain_setup_sigterm("npm", "A", lambda engine: put(engine, *before), expect)
 
 
 def t_setup_term_through_links():
     """導入（--setup）: 最終の場所やその親がリンクでも、止めたときにリンクの先の物は消えない"""
-    for stage, name in (("npm", "node"), ("chrome", "chrome")):
-        def base_link(engine, name=name):
-            put(engine.parent / "elsewhere", "mine/keep")
-            engine.mkdir()
-            (engine / name).symlink_to(engine.parent / "elsewhere", target_is_directory=True)
+    def base_link(engine):
+        put(engine.parent / "elsewhere", "mine/keep")
+        engine.mkdir()
+        (engine / "chrome").symlink_to(engine.parent / "elsewhere", target_is_directory=True)
 
-        def base_expect(engine, staged, said, name=name):
-            left = tree(engine.parent / "elsewhere")
-            check("mine/keep" in left and (engine / name).is_symlink(), f"{left}")
-            check(left == (["half/part", "mine/keep"] if name == "node" else ["mine/keep"]), str(left))
+    def base_expect(engine, staged, said):
+        check((engine / "chrome").is_symlink() and tree(engine.parent / "elsewhere") == ["mine/keep"],
+              str(tree(engine.parent / "elsewhere")))
 
-        def parent_link(engine):
-            put(engine.parent / "elsewhere", "mine/keep")
-            engine.symlink_to(engine.parent / "elsewhere", target_is_directory=True)
+    plain_setup_sigterm("chrome", "A", base_link, base_expect)
 
-        def parent_expect(engine, staged, said):
-            check(engine.is_symlink() and tree(engine) == ["mine/keep"], str(tree(engine)))
+    def parent_link(engine):
+        put(engine.parent / "elsewhere", "mine/keep")
+        engine.symlink_to(engine.parent / "elsewhere", target_is_directory=True)
 
-        plain_setup_sigterm(stage, "A", base_link, base_expect)
+    def parent_expect(engine, staged, said):
+        check(engine.is_symlink() and tree(engine) == ["mine/keep"], str(tree(engine)))
+
+    for stage in ("npm", "chrome"):
         plain_setup_sigterm(stage, "A", parent_link, parent_expect)
 
 
@@ -1404,13 +1405,105 @@ def t_setup_keeps_others_when_placing():
           str(tree(final.parent)))
 
 
-def t_setup_rerun_after_direct_stop():
-    """導入の置き方: 直接入れる道は、中身があっても、もう一度流せば入る"""
+def t_setup_linked_node_with_content_is_left_alone():
+    """導入の置き方: puppeteer-core の置き場がリンクで中身があれば、npm を起こさず何も変えない。先が空なら実体の側に置く"""
     S = setup_module()
-    final = tmp() / "node"
-    put(final, "package.json", "half/part")
-    check(S.run_install("puppeteer-core", writes("puppeteer-core/package.json"), final) is True, "入らない")
-    check(tree(final) == ["half/part", "package.json", "puppeteer-core/package.json"], str(tree(final)))
+    root = tmp()
+    put(root / "elsewhere", "mine.txt")
+    final = root / "engines" / "node"
+    final.parent.mkdir()
+    final.symlink_to(root / "elsewhere", target_is_directory=True)
+    check(S.run_install("puppeteer-core", writes("ran", also=root / "started"), final) is False, "成功にした")
+    check(not (root / "started").exists() and final.is_symlink() and tree(root / "elsewhere") == ["mine.txt"], "変わった")
+    check([p.name for p in final.parent.iterdir()] == ["node"], str(list(final.parent.iterdir())))
+
+    (root / "elsewhere" / "mine.txt").unlink()
+    check(S.run_install("puppeteer-core", writes("new"), final) is True, "空の先に置けない")
+    check(final.is_symlink() and tree(root / "elsewhere") == ["new"], str(tree(root / "elsewhere")))
+
+
+def swapping(fail: set[int]):
+    """中身のある置き場を入れ替える。rename_new の fail 回目を失敗させる。(成否, engines, 出力) を返す。"""
+    S = setup_module()
+    from slidecore import oscompat as OS
+    real, calls = OS.rename_new, []
+
+    def rename(src, dst):
+        calls.append(src)
+        if len(calls) in fail:
+            raise FileExistsError(str(dst))
+        real(src, dst)
+
+    final = tmp() / "engines" / "node"
+    put(final, "mine.txt")
+    said = io.StringIO()
+    OS.rename_new = rename
+    try:
+        with contextlib.redirect_stdout(said):
+            ok = S.swap_folder(made_folder(final), final)
+    finally:
+        OS.rename_new = real
+    return ok, final.parent, said.getvalue()
+
+
+def made_folder(final: Path) -> Path:
+    made = final.parent / "installing-x" / "node"
+    put(made, "new")
+    return made
+
+
+def t_setup_swap_failure_restores():
+    """導入の置き方: 2 回目の付け替えが失敗したら元に戻す。戻せなければ、前の置き場の場所を言って失敗する"""
+    ok, engines, said = swapping(set())
+    aside = next(engines.glob("node.before-*"))
+    check(ok and tree(aside) == ["mine.txt"] and tree(engines / "node") == ["new"] and str(aside) in said, said)
+
+    ok, engines, said = swapping({1})
+    check(not ok and tree(engines / "node") == ["mine.txt"] and not list(engines.glob("node.before-*")), said)
+
+    ok, engines, said = swapping({2})
+    check(not ok and tree(engines / "node") == ["mine.txt"] and not list(engines.glob("node.before-*")), said)
+    check("前の置き場に戻しました" in said, said)
+
+    ok, engines, said = swapping({2, 3})
+    aside = next(engines.glob("node.before-*"))
+    check(not ok and tree(aside) == ["mine.txt"] and str(aside) in said and "元にも戻せません" in said, said)
+
+
+def term_during_swap_child(home: str) -> None:
+    """1 回目の付け替えの直後に、自分へ SIGTERM を送る。"""
+    S = setup_module()
+    from slidecore import oscompat as OS
+    real = OS.rename_new
+
+    def rename(src, dst):
+        real(src, dst)
+        if ".before-" in str(dst):
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    OS.rename_new = rename
+    final = Path(home) / "engines" / "html-slide" / "node"
+    script = "import pathlib, sys; p = pathlib.Path(sys.argv[1], 'new'); p.write_text('new')"
+    step = {"id": "puppeteer-core", "what": "偽の npm", "cmd": [sys.executable, "-c", script, str(final)]}
+    S.doctor = lambda _home: (None, {})
+    S.print_report = lambda *_: None
+    S.plan_steps = lambda *_: ([step], [])
+    S.setup(Path(home), yes=True)
+
+
+def t_setup_term_during_swap():
+    """導入（--setup）: 入れ替えの最中の SIGTERM は、入れ替えを終え、前の置き場の場所を言ってから効く"""
+    need_posix()
+    with box() as r:
+        engine = r.root / "h" / "engines" / "html-slide"
+        put(engine, "node/mine.txt")
+        drive(r, "term_during_swap_child", r.root / "h")
+        rc = r.proc.wait(timeout=90)
+        said = r.said()
+        check(rc == 128 + signal.SIGTERM, f"終了コード {rc}\n{said[-600:]}")
+        aside = next(engine.glob("node.before-*"))
+        check(tree(aside) == ["mine.txt"] and tree(engine / "node") == ["new"] and aside.name in said, said[-600:])
+        check(not list(engine.glob("installing-*")), "一時のフォルダが残った")
 
 
 def t_setup_keeps_staging_when_stop_is_unconfirmed():
