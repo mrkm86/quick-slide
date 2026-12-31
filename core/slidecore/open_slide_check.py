@@ -53,7 +53,8 @@ def _say(line: str, file=None) -> None:
 
 def _reason(text: str, deck: str) -> str:
     """測れない理由を出す形にする。デッキが無いときの open-slide の英語の文だけ、日本語にする。"""
-    return f"そのデッキがありません（{deck}）" if text.strip() == f"Slide not found: {deck}" else text
+    # 画面の側は 160 字で切る（open-slide-check.mjs の oneLine）。長いデッキの名前でも置き換わるように、切った後の形と比べる
+    return f"そのデッキがありません（{deck}）" if text.strip() == f"Slide not found: {deck}"[:160] else text
 
 
 def _given_url(url: str) -> str:

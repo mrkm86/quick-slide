@@ -13,6 +13,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import _core  # noqa: F401  芯を import の道に足す
 from slidecore.oserrors import describe
 
 PARSER = Path(__file__).resolve().parent / "open_slide_parse.mjs"

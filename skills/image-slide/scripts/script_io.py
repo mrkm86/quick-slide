@@ -12,6 +12,7 @@ import json
 import pathlib
 import re
 
+import _core  # noqa: F401  芯を import の道に足す
 from slidecore import oscompat as OS
 from slidecore import places as PL
 

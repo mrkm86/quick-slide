@@ -30,6 +30,7 @@ import time
 import types
 from pathlib import Path
 
+import _core  # noqa: F401  芯を import の道に足す
 import compose as C
 import layout as L
 import open_slide_tsx as T

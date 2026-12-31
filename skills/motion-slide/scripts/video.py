@@ -26,6 +26,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "core"))   # 直に呼んでも芯が読めるように（motion_slide.py と同じ）
 from slidecore import browser as B
 from slidecore import cli
 from slidecore import deckio as D

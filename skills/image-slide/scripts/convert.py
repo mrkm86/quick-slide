@@ -11,6 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
+import _core  # noqa: F401  芯を import の道に足す
 import layouts as Y
 import script_io as S
 import styles as ST

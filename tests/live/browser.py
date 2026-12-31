@@ -50,6 +50,11 @@ def chrome_path() -> str | None:
     return shutil.which("google-chrome") or shutil.which("chromium")
 
 
+def platform_flags() -> list[str]:
+    """OS ごとに足す引数。macOS は、HOME を使い捨てに替えるとキーチェーンを引けず、ページの読み込みが進まないので、偽物を使う。"""
+    return ["--use-mock-keychain"] if sys.platform == "darwin" else []
+
+
 def available() -> bool:
     return chrome_path() is not None
 
@@ -273,7 +278,7 @@ class Browser:
                      "--disable-extensions", "--disable-background-timer-throttling",
                      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                      "--force-prefers-no-reduced-motion",           # Windows のサーバは「動きを減らす」設定。動きを見る試験が落ちる
-                     f"--window-size={width},{height}", "about:blank"],
+                     *platform_flags(), f"--window-size={width},{height}", "about:blank"],
                     stdout=subprocess.DEVNULL, stderr=stderr)
             try:
                 self.port = self._wait_for_port()

@@ -307,16 +307,18 @@ def t_cannot_measure():
 
 
 def t_missing_deck_reason():
-    """デッキが無いときの英語の文だけを日本語にする。文が途中で切れた長い id は、英語のままで 1 行。ほかの文はそのまま"""
+    """デッキが無いときの英語の文だけを日本語にする。画面の側で文が途中で切れる長い id（144 字以上）も日本語。ほかの文はそのまま"""
     long = "long-" * 36                                    # 180 字
+    edge = "e" * 144                                       # 文が 161 字になり、切れ始める長さ
     unrelated = "このページは描けない " + "x" * 200
     decks = {name: [("missing", text)] for name, text in (
-        ("gone", "Slide not found: gone"), (long, f"Slide not found: {long}"), ("broken", unrelated),
+        ("gone", "Slide not found: gone"), (long, f"Slide not found: {long}"), (edge, f"Slide not found: {edge}"), ("broken", unrelated),
         ("other", "Slide not found: elsewhere"))}
     with site(decks) as s:
         said = {name: run(name, "--url", s.url).strip() for name in decks}
     check(said["gone"] == "測れなかった: そのデッキがありません（gone）", said["gone"])
-    only_line(said[long], "Slide not found: long-")
+    for name in (long, edge):
+        check(said[name] == f"測れなかった: そのデッキがありません（{name}）", said[name])
     check(said["broken"] == f"測れなかった: {unrelated[:160]}", said["broken"])
     check(said["other"] == "測れなかった: Slide not found: elsewhere", said["other"])
 

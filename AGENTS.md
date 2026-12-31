@@ -56,6 +56,14 @@ QUICK_SLIDE_FRESH_E2E=1 bash tests/run.sh   # 上に加えて「配った機体�
 ```
 
 テストは使い捨ての `QUICK_SLIDE_HOME` とキャッシュで走り、実の置き場を読まない・書かない。
+
+**使い捨ての `HOME` で試験を流すときは、次を環境変数で渡す。**
+- `HTML_SLIDE_CHROME`（Chrome の場所）と `HTML_SLIDE_NODE_MODULES`（puppeteer-core のある `node_modules`。一時の場所に用意したものを指す）。
+  忘れると、`run.sh` が doctor の結果から埋めるので、実の置き場・キャッシュを読む・書くことがある
+- `QUICK_SLIDE_HOME`・`npm_config_cache` も使い捨て向けにする。指した先が本当に使われているかは、`core/slidecore/browser.py` の出力で確かめる
+- `tests/live/browser.py` は、macOS のときだけ Chrome に `--use-mock-keychain` を足す。空の `HOME` ではキーチェーンが引けず、ページの読み込みが時間切れになるため
+  （足す前は `QUICK_SLIDE_OPEN_SLIDE_E2E=1` の画面の試験 3 件がこれで落ち、足すと通る）。Windows・Linux は未確認で、引数は足さない
+
 PR では、GitHub Actions が同じものを Windows で回す（`.github/workflows/test.yml`。**回るのは、PR の下書きを外したときと、ラベル `windows` を付けたとき**。push のたびには回さないので、PR は下書きで出し、直しが収まってから下書きを外す。そのあとに push したら、ラベルを付け直す。文書だけの変更・リリースの PR・main への push では回さない。macOS は公開後に足す・`docs/adr/0023-ci-windows-first.md`）。
 
 ## 4. 進め方
