@@ -574,6 +574,11 @@ function SlideCard({
               {displayTitle}
             </h3>
           </Link>
+          {slide?.meta?.kind && (
+            <span className="shrink-0 rounded-[4px] border border-border px-1 text-[10px] tracking-[0.08em] uppercase text-muted-foreground">
+              {slide.meta.kind}
+            </span>
+          )}
           {slide?.meta?.theme && (
             <Link
               to={`/themes/${encodeURIComponent(slide.meta.theme)}`}
