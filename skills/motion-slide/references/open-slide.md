@@ -4,6 +4,95 @@ open-slide のデッキの `index.tsx` で、段の仕組み（`Steps` と `Step
 `deck.json` と `pages/*.html` で作る今までの形（[authoring.md](authoring.md)・[motion.md](motion.md)）とは別の書き方で、属性（`data-step` など）は効かない。
 **mp4・自動再生・語りの時間・効果音・曲・線や丸の自動配置が要るときは、今までの形を使う。**
 
+動かない図解のページ・テイストと色・検査と書き出しは [html-slide の open-slide の書き方](../../html-slide/references/open-slide.md)。
+
+## 骨組みと、定番の 2 つ
+
+表紙の後ろに、「消えている物を出す」ページと「箱と矢印」のページを並べた、そのまま動く `index.tsx`。
+
+```tsx
+import { type Page, type SlideMeta, Step, Steps } from '@open-slide/core';
+
+const base = {
+  position: 'relative',
+  width: '100%',
+  height: '100%',
+  overflow: 'hidden',
+  background: '#ffffff',
+  color: '#152341',
+  fontFamily: '"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif',
+} as const;
+
+const title = { position: 'absolute', left: 140, top: 100, margin: 0, fontSize: 64, fontWeight: 700 } as const;
+
+const Cover: Page = () => (
+  <div className="cover" style={{ ...base, display: 'grid', placeItems: 'center' }}>
+    <h1 style={{ margin: 0, fontSize: 96, fontWeight: 700 }}>表紙の題</h1>
+  </div>
+);
+
+// 消えている物を出す
+const revealCss = `
+.reveal > [data-osd-step] { position: absolute; width: 0; height: 0; overflow: hidden; }
+.reveal .answer {
+  position: absolute; left: 140px; top: 480px; font-size: 96px; color: #1c4fd6;
+  opacity: 0; transition: opacity 500ms ease;
+}
+.reveal:has([data-osd-step="revealed"] > .q1) .answer { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .reveal * { transition: none !important; } }
+`;
+
+const Reveal: Page = () => (
+  <div className="reveal" style={base}>
+    <style>{revealCss}</style>
+    <Steps>
+      <Step>
+        <i className="q1" />
+      </Step>
+    </Steps>
+    <h2 style={title}>問いを先に見せ、答えは後で出す</h2>
+    <div className="answer">ここが結論</div>
+  </div>
+);
+
+// 箱と矢印。矢印と結果の箱は、同じ段で出す
+const flowCss = `
+.flow > [data-osd-step] { position: absolute; width: 0; height: 0; overflow: hidden; }
+.flow .row { position: absolute; left: 140px; right: 140px; top: 440px; display: flex; align-items: center; gap: 48px; }
+.flow .box { flex: 1; height: 220px; display: grid; place-items: center; border: 3px solid #152341; font-size: 56px; }
+.flow .result { border-color: #1c4fd6; color: #1c4fd6; }
+.flow .next { opacity: 0; transition: opacity 500ms ease; }
+.flow:has([data-osd-step="revealed"] > .q1) .next { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .flow * { transition: none !important; } }
+`;
+
+const Flow: Page = () => (
+  <div className="flow" style={base}>
+    <style>{flowCss}</style>
+    <Steps>
+      <Step>
+        <i className="q1" />
+      </Step>
+    </Steps>
+    <h2 style={title}>入力から、結果が出る</h2>
+    <div className="row">
+      <div className="box">入力</div>
+      <svg className="next" width="160" height="48" viewBox="0 0 160 48" role="img" aria-label="右向きの矢印">
+        <line x1="0" y1="24" x2="128" y2="24" stroke="#152341" strokeWidth="6" />
+        <polygon points="124,6 160,24 124,42" fill="#152341" />
+      </svg>
+      <div className="box result next">結果</div>
+    </div>
+  </div>
+);
+
+export const meta: SlideMeta = { title: 'デッキの題', kind: 'html' };
+
+export default [Cover, Reveal, Flow] satisfies Page[];
+```
+
+`kind: 'html'` は、一覧のカードの札になる。前に導入した作業場所の画面には、札は自動では反映されない。
+
 ## 段の書き方
 
 `Step` の中には空の印だけを置き、「何段目まで進んだか」を CSS の `:has()` で読んで、部品の形を変える。動きは `transition` で付く。
@@ -76,6 +165,7 @@ python3 <motion-slide のフォルダ>/scripts/steps_css.py states.json    # CSS
 | `elements` | 部品の class 名 → 段の番号（1 から）→ その段からの CSS（プロパティ名 → 文字列の値） |
 
 - 出るのは段の規則だけ。最初の形・`transition`・`Step` の囲みの 1 行・動きを減らす設定は、自分で書いた CSS に置き、出力はその後ろに貼る
+- 貼る場所は、CSS の中に `/* steps-css:begin */` と `/* steps-css:end */` の 2 行を置いて示す。作り直したら、この間だけを入れ替える
 - 段の小さい順に出る（同じ段の中は、書いた順）。プロパティも書いた順
 - プロパティ名は英小文字と `-`。`transition-duration`・`transition-delay` は `0` か `300ms`・`0.3s` の形の**値 1 つだけ**（`0s, 150ms` のようなカンマ区切りは受け付けない。`transition` に複数のプロパティがあるときは、その値が全部に効く）、`opacity` は 0〜1。値に `;` `{` `}`、改行、バッククォート、`\`、`${`、`/*` は使えない
 - 値が CSS として正しいかは確かめない。誤りがあれば、場所を標準エラーに出し、CSS は出さず、終了コード 2

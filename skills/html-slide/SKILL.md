@@ -9,6 +9,7 @@ description: 自由な HTML と SVG で、図解の資料を 1 ページずつ�
 
 > **着手前に読む**: [`references/authoring.md`](references/authoring.md)（書き方。最初のページを書く前に必ず）・[`checks.md` の「検査の後」](../../core/references/checks.md#検査の後)（自分で直す決まりと、人に言う事・言わない事）・[`FEEDBACK.md`](../../core/FEEDBACK.md)（受けた指摘）
 > **要るときに読む**: [`checks.md`](../../core/references/checks.md)（検査の規則と直し方）・[`tastes.md`](../../core/references/tastes.md)（ブランドの色・テイスト・字体・ロゴ）・[`images.md`](../../core/references/images.md)（挿絵）・[`without-tools.md`](../../core/references/without-tools.md)（Python も Chrome も無い場で使う）
+> **これから作る図解を open-slide の画面に出すとき**と、**画面用の作り直しをはっきり頼まれたとき**（元の資料は残す）: [`references/open-slide.md`](references/open-slide.md)（`deck.json` でなく TSX で書く）。すでに `deck.json` で作った資料は、今までどおり言葉で直して組み直す
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)。検品役が読むのは `<出力先>/inspect.md`。設計の理由は [`core/docs/adr/`](../../core/docs/adr/) と [ADR 0040](../../docs/adr/0040-one-core-three-modes.md)。**テスト**: `bash core/tests/run.sh`（リポの根で）
 >
 > 芯の文書は 3 つのスキルで同じ（`core/`）。このフォルダだけがリンクで置かれていて上のリンクが切れるときは、`where` が在りかを絶対パスで出す

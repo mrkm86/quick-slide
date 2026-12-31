@@ -8,7 +8,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 中身を聞いて、見せ方を選び、作って見せて、言葉で直す。描くのは 3 つの描き方で、資料のフォルダの形も入口も同じ。**1 冊の中で、ページごとに混ぜてよい。**
 
 > **着手前に読む**: [`html-slide/references/authoring.md`](../html-slide/references/authoring.md)（ページの書き方。最初の 1 ページを書く前に必ず）・[`checks.md` の「検査の後」](../../core/references/checks.md#検査の後)（自分で直す決まりと、人に言う事・言わない事）
-> **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／動きで分からせるページ → [`motion.md`](../motion-slide/references/motion.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
+> **要るときに読む**: 絵のページ → [`image-slide`](../image-slide/SKILL.md)／順に出すページ → [`motion-slide の書き方`](../motion-slide/references/authoring.md)／動きで分からせるページ → [`motion.md`](../motion-slide/references/motion.md)／これから作る図解を open-slide の画面に出す（画面用の作り直しをはっきり頼まれたときも） → [`html-slide の open-slide の書き方`](../html-slide/references/open-slide.md)／言葉での直し → [`edits.md`](../../core/references/edits.md)／検査の直し方 → [`checks.md`](../../core/references/checks.md)／道具が無い場 → [`without-tools.md`](../../core/references/without-tools.md)
 > **別の用事**: 導入と更新・Windows と Codex での注意・無くなった前の画面のこと → [`references/setup.md`](references/setup.md)
 > **出荷検品**: [`INSPECTION.md`](../../core/INSPECTION.md)（共通の章と、描き方ごとの章への案内）
 
@@ -108,6 +108,7 @@ description: スライド・資料を頼まれたら、まずここ。会話の�
 「画面を開いて」「画面で見ながら直したい」と言われたら、**聞き返さずに**、open-slide の画面を開く。open-slide に出したデッキを「見せて」と言われたときも同じ。
 
 open-slide の画面に今までの形の資料は出ない。**今までの形（`deck.json`）の資料は画面では直せないので、言葉で直して組み直す。** 見るときは `out/deck.html` を開く。
+すでに `deck.json` で作った資料は、今までどおり言葉で直して組み直す。TSX で書くのは、これから作る図解を画面に出すときと、利用者が画面用の作り直しをはっきり頼んだとき（元の資料は残す）。書き方は [`html-slide の open-slide の書き方`](../html-slide/references/open-slide.md)。
 
 画面は `slide.py open-slide` で開く（[`setup.md`](references/setup.md) の「open-slide の画面」。止めるのは `--stop`）。初回は、始める前に「20〜30 秒ほどかかります（回線しだいでは数分）」と伝える。
 
@@ -128,8 +129,10 @@ open-slide の画面に今までの形の資料は出ない。**今までの形�
 **open-slide のデッキを PDF・PPTX にする**ときは `slide.py export-open-slide --deck <id> --out <出力先>`（[`export-open-slide.md`](references/export-open-slide.md)）。
 前提は Chrome（headless shell）。無くて終了コード 4 で止まったら、入れてよいかを聞いてから `quick_slide_setup.py --setup` で入れる。
 
-**「open-slide に出す」と言われたら**、上の `build` ではなく、image-slide の出し先（`image_slide.py open-slide`）を使う。
-デッキを聞き（作業場所は、利用者が自分の場所を挙げたときだけ `--workspace` で渡す。省けば既定の場所）、[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う。
+**「open-slide に出す」と言われたら**、上の `build` ではなく、ページの描き方で分ける。デッキを聞く（作業場所は、利用者が自分の場所を挙げたときだけ `--workspace` で渡す。省けば既定の場所）。
+
+- 絵のページ: image-slide の出し先（`image_slide.py open-slide`）。[`image-slide`](../image-slide/SKILL.md) の「open-slide のデッキに出す」に沿う
+- 図解のページ: これから作る図解と、画面用の作り直しをはっきり頼まれた資料は、[`html-slide の open-slide の書き方`](../html-slide/references/open-slide.md) に沿って TSX で書く（元の資料は残す）。それ以外の、すでに `deck.json` で作った資料は、今までどおり言葉で直して組み直す
 
 ## 道具が足りないとき
 
