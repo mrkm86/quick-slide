@@ -142,7 +142,8 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          # Windows の job（3.12）と版が違う。3.12 では unittest の終了コードの差で、画面の試験が 1 件落ちる（ADR 0023）
+          python-version: "3.14"
 
       - uses: actions/setup-node@v5
         with:
@@ -230,7 +231,8 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          # Windows の job（3.12）と版が違う。3.12 では unittest の終了コードの差で、画面の試験が 1 件落ちる（ADR 0023）
+          python-version: "3.14"
 
       - uses: actions/setup-node@v5
         with:

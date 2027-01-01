@@ -71,3 +71,7 @@ Linux で回す: 利用者の機械は macOS と Windows で、Windows で壊れ
 - macOS と Linux には ffmpeg を足す。この 2 つの runner の道具の一覧に記載が無く、動画の試験（`core/tests/test_browser_lifecycle.py`）は
   ffmpeg が無いと skip ではなく失敗する（Windows では飛ばす試験）。Linux には日本語のフォント（`fonts-noto-cjk`）も足す。
   runner の一覧に記載が無いため。無いときにどの試験が落ちるかは確かめていない
+- **Python は、macOS と Linux が 3.14、Windows が 3.12。** 3.12 では `test_live_browser` の 1 件
+  （`test_class_setup_failure_with_teardown_only`）が試験の側の都合で落ちる。`setUpClass` が失敗して実行した試験が 0 件のとき、
+  unittest の終了コードが版で違い（3.12 は 5、3.13 以降は 1）、試験は 1 を期待している。試験は直さず、版で避ける。
+  Windows はこの試験を飛ばすので 3.12 のまま。そのため、3.12 と 3.14 の両方で見ていることになる
