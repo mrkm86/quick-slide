@@ -217,10 +217,17 @@ import json, os, sys
 from PIL import Image, ImageDraw
 ask = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 page = int(os.path.basename(ask["out"])[1:3])
-with open(os.environ["PAINT_LOG"], "a", encoding="utf-8") as f:
-    f.write(f"{page}\\n")
-with open(os.environ["PAINT_LOG"] + ".asked", "a", encoding="utf-8") as f:
-    f.write(json.dumps({"page": page, "refs": ask["refs"], "text": ask["text"]}) + "\\n")
+number = 1                                  # 呼び出しごとの番号を、予約ファイルの排他的な作成で取る
+while True:
+    slot = os.path.join(os.environ["PAINT_LOG"], f"{number:06d}")
+    try:
+        with open(slot, "x", encoding="utf-8") as f:
+            f.write(str(page))
+        break
+    except FileExistsError:
+        number += 1
+with open(f"{slot}-page-{page}.json", "x", encoding="utf-8") as f:
+    json.dump({"page": page, "refs": ask["refs"], "text": ask["text"]}, f)
 if str(page) in os.environ.get("FAIL_PAGES", "").split(","):
     sys.exit("描けない")
 size, mode = {1: ((1774, 887), "RGB"), 2: ((1024, 1536), "RGB"), 3: ((1672, 941), "RGBA")}[page]
@@ -240,6 +247,7 @@ def env(root: pathlib.Path, painter: str = "command", **more) -> pathlib.Path:
     cmd = root / "painter.py"
     cmd.write_text(PAINTER, encoding="utf-8")
     cmd.chmod(0o755)
+    (root / "painted").mkdir(exist_ok=True)   # 描き手の記録。1 回の呼び出しは、予約（番号だけの名前）と JSON の組
     for k in ("SLIDE_PAINTER", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_SANDBOX", "FAIL_PAGES", "FAKE_CODEX_MODE", "SHADE", "BUSY"):
         os.environ.pop(k, None)
     os.environ.update(QUICK_SLIDE_HOME=str(root / "home"), IMAGE_SLIDE_CACHE=str(root / "cache"), IMAGE_SLIDE_CONFIG=str(root / "config.yaml"),
@@ -269,9 +277,41 @@ def run_dir(root: pathlib.Path, rid: str) -> pathlib.Path:
     return root / "home" / "engines" / "image-slide" / "open-slide-runs" / rid
 
 
+def records(root: pathlib.Path) -> list[dict]:
+    """描き手の記録（呼んだ番号順）。読めない記録は飛ばさない。"""
+    found = []
+    for p in sorted((root / "painted").glob("*.json")):
+        try:
+            found.append(json.loads(p.read_text(encoding="utf-8")))
+        except ValueError as e:
+            check(False, f"描き手の記録が読めない: {p.name}: {e} / {reservations(root)}")
+    return found
+
+
+def reservations(root: pathlib.Path) -> str:
+    """予約の数と、欠番（予約はあるが JSON が無い番号と、そのページ）。"""
+    slots = sorted(p for p in (root / "painted").glob("*") if p.name.isdigit())
+    missing = [f"{p.name}（ページ {p.read_text(encoding='utf-8') or '不明'}）"
+               for p in slots if not any((root / "painted").glob(f"{p.name}-*.json"))]
+    return f"予約 {len(slots)} 件・欠番 {', '.join(missing) or 'なし'}"
+
+
+def tally(root: pathlib.Path, err: str) -> str:
+    """失敗の文に出す、記録の中身。"""
+    pages = painted(root)
+    counts = {n: pages.count(n) for n in sorted({1, 2, 3, *pages})}
+    return f"記録（ページ: 回数）{counts}・{reservations(root)} / err: {err}"
+
+
+def clear_records(root: pathlib.Path) -> None:
+    """記録を予約ごと消す（次の呼び出しは 1 番から）。直前に描いていなければ落とす。"""
+    check(records(root), f"消す記録が無い: {reservations(root)}")
+    for p in (root / "painted").iterdir():
+        p.unlink()
+
+
 def painted(root: pathlib.Path) -> list[int]:
-    p = root / "painted"
-    return sorted(int(x) for x in p.read_text(encoding="utf-8").split()) if p.is_file() else []
+    return sorted(r["page"] for r in records(root))
 
 
 def alts(text: str) -> list[str]:
@@ -413,7 +453,7 @@ def t_partial_failure():
     check(rc == 1 and "NG: 2枚目" in err and f"--resume {run_id(out)}" in err, err)
     check(alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2]] and refs_exist(index), "描けたページだけになっていない")
     os.environ.pop("FAIL_PAGES")
-    (root / "painted").unlink()
+    clear_records(root)
     rc, _, err = call("--resume", run_id(out))
     check(rc == 0 and painted(root) == [2], f"{err} 描いた: {painted(root)}")
     check(alts(index.read_text(encoding="utf-8")) == [ALTS[0], ALTS[2], ALTS[1]] and refs_exist(index), "末尾に足していない")
@@ -521,7 +561,7 @@ def t_write_failure_resumes_with_the_same_picture():
     check(len(assets) == 3 and not list(index.parent.glob(".qs-*")), "絵が置けていないか、一時ファイルが残った")
     before = [(p.stat().st_mtime_ns, p.read_bytes()) for p in assets]
     O.OS.replace = real
-    (root / "painted").unlink()
+    clear_records(root)
     rc, _, err = call("--resume", rid)
     check(rc == 0 and painted(root) == [], f"{err} 描き直した: {painted(root)}")
     check([(p.stat().st_mtime_ns, p.read_bytes()) for p in assets] == before, "置いた絵を書き直した")
@@ -826,9 +866,9 @@ def t_deck_changes_while_drawing():
     O.draw = draw
     rc, out, err = add(ws, root)
     O.draw = real
-    check(painted(root) == [1, 2, 3], f"描いていない: {err}")
-    check(rc == 1 and "名前でない要素" in err and f"--resume {run_id(out)}" in err, f"{rc} {err}")
-    check(index.read_bytes() == changed and not (index.parent / "assets").exists(), "書いたか、画像を置いた")
+    check(painted(root) == [1, 2, 3], f"描いていない: {tally(root, err)}")
+    check(rc == 1 and "名前でない要素" in err and f"--resume {run_id(out)}" in err, f"{rc} {tally(root, err)}")
+    check(index.read_bytes() == changed and not (index.parent / "assets").exists(), f"書いたか、画像を置いた: {tally(root, err)}")
 
 
 def t_drawing_and_writing_both_fail():
@@ -859,8 +899,7 @@ def made(deck: str | None = None) -> tuple[pathlib.Path, pathlib.Path, pathlib.P
     ws = workspace(root, deck=deck)
     rc, _, err = add(ws, root)
     check(rc == 0, err)
-    (root / "painted").unlink()
-    (root / "painted.asked").unlink()
+    clear_records(root)
     return root, ws, ws / "slides" / "demo" / "index.tsx"
 
 
@@ -880,8 +919,7 @@ def only_swapped(before: bytes, after: bytes, old: str, new: str) -> None:
 
 
 def asked(root: pathlib.Path) -> list[dict]:
-    p = root / "painted.asked"
-    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.is_file() else []
+    return records(root)
 
 
 def snapshot(folder: pathlib.Path) -> dict:
@@ -1146,7 +1184,7 @@ def t_replace_resume():
     new = index.parent / "assets" / f"qs-{run_id(out)}-p02.png"
     check(rc == 1 and index.read_bytes() == before and new.is_file() and not list(index.parent.glob(".qs-*")), err)
     check((index.parent / sources(before)[1]).is_file(), "置き換えに失敗したのに、前の絵を消した")
-    (root / "painted").unlink()
+    clear_records(root)
     rc, _, err = call("--resume", run_id(out))
     check(rc == 0 and painted(root) == [], err)
     only_swapped(before, index.read_bytes(), sources(before)[1], f"./assets/{new.name}")
@@ -1166,7 +1204,7 @@ def t_replace_resume():
     O.save_record = real
     after, rid = index.read_bytes(), run_id(out)
     check(rc == 1 and f"qs-{rid}-p02.png".encode() in after and old.is_file(), err)
-    (root / "painted").unlink()
+    clear_records(root)
     rc, out, err = call("--resume", rid)
     check(rc == 0 and index.read_bytes() == after and painted(root) == [], err)
     check(json.loads((run_dir(root, rid) / "run.json").read_text(encoding="utf-8"))["replace"]["done"] is True, "記録が直らない")
@@ -1627,20 +1665,20 @@ def t_calls_are_announced_and_capped():
         os.environ["FAIL_PAGES"] = "1,2,3"
         rc, out, err = call("--workspace", ws, "--deck", "demo", "--script", script(root), "--retries", str(retries))
         count = len(set(painted(root)))
-        check(count > 0 and announced(count, max(0, retries)) in err, err)
-        check(len(painted(root)) == count * per_page, f"{retries}: {painted(root)}")
+        check(count > 0 and announced(count, max(0, retries)) in err, f"{retries}: {tally(root, err)}")
+        check(len(painted(root)) == count * per_page, f"{retries}: {tally(root, err)}")
     root = env(tmpdir())
     ws = workspace(root)
     rc, out, err = add(ws, root)
     count = len(painted(root))
-    check(rc == 0 and announced(count, 0) in err, err)
+    check(rc == 0 and announced(count, 0) in err, tally(root, err))
     rc, out, err = call("--resume", run_id(out))
-    check(len(painted(root)) == count, "追記済みの続きは描かない")
+    check(len(painted(root)) == count, f"追記済みの続きは描かない: {tally(root, err)}")
     rc, out, err = add(ws, root, "--page", "1")
-    check(rc == 0 and announced(1, 0) in err and len(painted(root)) == count + 1, err)
+    check(rc == 0 and announced(1, 0) in err and len(painted(root)) == count + 1, tally(root, err))
     root = env(tmpdir(), "hand")
     rc, out, err = add(workspace(root), root)
-    check("呼び出し 0 回" in err and not painted(root), err)
+    check("呼び出し 0 回" in err and not painted(root), tally(root, err))
 
 
 # 本物の入口をそのまま走らせる。解析だけは、ほかの試験と同じ保存した結果に差し替える（node_modules が要らないように）
