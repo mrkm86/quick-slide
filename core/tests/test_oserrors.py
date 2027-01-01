@@ -48,7 +48,7 @@ def t_network_and_timeout():
         (TimeoutError("timed out"), TIMEOUT),
         (socket.timeout("timed out"), TIMEOUT),
         (OSError(errno.ETIMEDOUT, "Operation timed out"), TIMEOUT),
-        (BrokenPipeError(errno.EPIPE, "Broken pipe"), "何をした（操作に失敗した: /somewhere/file）。場所と状態を確かめて、もう一度実行してください"),
+        (BrokenPipeError(errno.EPIPE, "Broken pipe"), f"何をした（操作に失敗した: {Path('/somewhere/file')}）。場所と状態を確かめて、もう一度実行してください"),
     )
     for e, want in table:
         line = describe(e, "何をした", "/somewhere/file")
