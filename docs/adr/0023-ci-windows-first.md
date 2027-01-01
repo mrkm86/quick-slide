@@ -59,3 +59,15 @@ Linux で回す: 利用者の機械は macOS と Windows で、Windows で壊れ
 ## 変わったこと（2026-12-26）
 
 前の画面の試験が無くなったので（[ADR 0047](0047-drop-old-engines-and-screen.md)）、`tests/run.sh` は 2 つに分けず、2 並列で 1 回流す。
+
+## 追記（2027-01-01）: macOS と Linux を足す
+
+- **macOS（`macos-latest`）を足す。** リポジトリが公開になり、分数の制約で外していた理由が無くなった。利用者が実際に使う OS なので、
+  落ちたら job の失敗にする。マージの必須のチェックにするかは、安定さを見てから人が決める
+- **Linux（`ubuntu-latest`）も足すが、必須にしない**（`continue-on-error: true`）。あればよい程度の OS で、まず何が落ちるかを知る
+- **job は OS ごとに分ける（matrix にしない）。** チェックの名前が変わらず、Linux だけに許容を付けられ、
+  ある OS の失敗をほかと切り分けて読める。代わりに、手順の重複は受け入れる
+- 回すもの・回る条件は Windows と同じ。ラベルの名前は `windows` のまま（名前を替えると、手順の書き直しが要るだけで中身は変わらない）
+- macOS と Linux には ffmpeg を足す。この 2 つの runner の道具の一覧に記載が無く、動画の試験（`core/tests/test_browser_lifecycle.py`）は
+  ffmpeg が無いと skip ではなく失敗する（Windows では飛ばす試験）。Linux には日本語のフォント（`fonts-noto-cjk`）も足す。
+  runner の一覧に記載が無いため。無いときにどの試験が落ちるかは確かめていない
