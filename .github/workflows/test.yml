@@ -1,19 +1,23 @@
-# PR を main に入れる前に、Windows でテストを回す（docs/adr/0023-ci-windows-first.md）。
+# PR を main に入れる前に、Windows・macOS・Linux でテストを回す（docs/adr/0023-ci-windows-first.md）。
+#
+# - 3 つの OS は別々の job で、同じ 3 組の試験を回す。Windows と macOS は落ちたら job の失敗。
+#   Linux は continue-on-error で、落ちても workflow の合否に影響しない（まず何が落ちるかを知るため）
 #
 # - 回るのは、PR の下書きを外したとき（Ready for review）と、PR にラベル `windows` を付けたとき。push のたびには回さない
-#   （1 回 25 分あまり。直しを重ねる PR では、前の回が取り消されるだけで 1 回も終わらなかった）。
+#   （Windows は 1 回 25 分あまり。直しを重ねる PR では、前の回が取り消されるだけで 1 回も終わらなかった）。
 #   PR は下書きで出し、レビューの直しが収まってから下書きを外す。そのあとに push したら、ラベルを付け直して回す
-#   （回っていないコミットには、Windows の結果が付かないので見て分かる）
-# - main への push では回さない（PR で回したのと同じ中身。1 回 25 分あまりで、Windows は 2 倍で数える）
+#   （回っていないコミットには、試験の結果が付かないので見て分かる）。
+#   ラベルの名前は `windows` のままで、3 つの OS とも回る
+# - main への push では回さない（PR で回したのと同じ中身）
 # - 試験が読まない文書（docs/・README.md・AGENTS.md・LICENSE）だけの変更では回さない。公開前の検査は文書だけの変更でも
 #   要るので、別の workflow（public-check.yml）で必ず回す
 # - リリースの PR（tools/release.py prepare が書く CHANGELOG.md と版の置き場 3 か所だけの変更）でも回さない。
 #   この 4 つを読む試験は版の試験だけで、OS に依らない。形は public-check.yml の release.py check が見る。
 #   ほかのファイルが 1 つでも混ざれば回る
-# - 当面は Windows だけ。macOS は手元でいつも回していて、非公開のあいだは Actions の分数が 10 倍で減るため。
-#   公開したら macOS も足す
 # - 本物の Codex・Claude は呼ばない（テストが偽物を差す）。ログインは要らない
 # - 試験の段は、前の段が落ちても続けて回す（どの組が落ちたかを 1 回で見る）。依存ソフトを入れられなければ回さない
+# - macOS と Linux には ffmpeg を足す（動画の試験が要る。この 2 つの runner の道具の一覧に記載が無い）。Linux には日本語の
+#   フォントも足す
 
 name: test
 
@@ -29,7 +33,7 @@ on:
       - "src/quick_slide/__init__.py"
       - ".claude-plugin/plugin.json"
       - ".codex-plugin/plugin.json"
-  # 手で起こすときは、回す 1 行を渡せる（Windows でだけ起きる失敗を、全部を回さずに確かめる。全部だと 20 分あまり）
+  # 手で起こすときは、回す 1 行を渡せる（特定の OS でだけ起きる失敗を、全部を回さずに確かめる。3 つの OS すべてで同じ 1 行を回す）
   #   gh workflow run test.yml --ref <ブランチ> -f only='bash core/tests/run.sh doc_links'
   workflow_dispatch:
     inputs:
@@ -115,6 +119,187 @@ jobs:
       - name: 共通の芯と 3 つの描き方
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
         run: bash core/tests/run.sh
+
+      - name: 指定した 1 行だけ
+        if: ${{ steps.deps.outcome == 'success' && env.ONLY }}
+        run: eval "$ONLY"
+
+  macos:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.action == 'ready_for_review'
+      || (github.event.action == 'labeled' && github.event.label.name == 'windows')
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          # Windows の job（3.12）と版が違う。3.12 では unittest の終了コードの差で、画面の試験が 1 件落ちる（ADR 0023）
+          python-version: "3.14"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: 依存ソフトを入れる
+        id: deps
+        run: |
+          command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          ffmpeg -version
+          ffprobe -version
+          python3 -c 'import sys; print(sys.version, sys.executable)'
+          python3 -m pip --version
+          python3 -m pip install --disable-pip-version-check python-pptx lxml Pillow PyYAML
+          engine="$RUNNER_TEMP/html-slide"
+          npm install --prefix "$engine/node" --no-audit --no-fund puppeteer-core
+          "$engine/node/node_modules/.bin/browsers" install chrome-headless-shell@stable --path "$engine/chrome"
+          # 同じ名前のフォルダがあるので、ファイルだけを探す
+          chrome="$(find "$engine/chrome" -type f -name chrome-headless-shell -print -quit)"
+          [ -x "$chrome" ] || { echo "chrome-headless-shell が見つからないか、実行できない"; exit 1; }
+          "$chrome" --version
+          echo "HTML_SLIDE_NODE_MODULES=$engine/node/node_modules" >> "$GITHUB_ENV"
+          echo "HTML_SLIDE_CHROME=$chrome" >> "$GITHUB_ENV"
+
+      - name: 画面・導入・更新
+        id: repo
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash tests/run.sh -j 2 2>&1 | tee "$RUNNER_TEMP/repo-tests.log"
+
+      - name: 画面・導入・更新の失敗ログを残す
+        if: ${{ !cancelled() && steps.repo.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-repo-tests-log
+          path: ${{ runner.temp }}/repo-tests.log
+          retention-days: 7
+
+      - name: image-slide
+        id: image
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash skills/image-slide/tests/run.sh 2>&1 | tee "$RUNNER_TEMP/image-tests.log"
+
+      - name: image-slideの失敗ログを残す
+        if: ${{ !cancelled() && steps.image.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-image-tests-log
+          path: ${{ runner.temp }}/image-tests.log
+          retention-days: 7
+
+      - name: 共通の芯と 3 つの描き方
+        id: core
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash core/tests/run.sh 2>&1 | tee "$RUNNER_TEMP/core-tests.log"
+
+      - name: 共通の芯と 3 つの描き方の失敗ログを残す
+        if: ${{ !cancelled() && steps.core.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-core-tests-log
+          path: ${{ runner.temp }}/core-tests.log
+          retention-days: 7
+
+      - name: 指定した 1 行だけ
+        if: ${{ steps.deps.outcome == 'success' && env.ONLY }}
+        run: eval "$ONLY"
+
+  linux:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.action == 'ready_for_review'
+      || (github.event.action == 'labeled' && github.event.label.name == 'windows')
+    runs-on: ubuntu-latest
+    # 必須にしない。落ちても workflow の合否に影響しない
+    continue-on-error: true
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          # Windows の job（3.12）と版が違う。3.12 では unittest の終了コードの差で、画面の試験が 1 件落ちる（ADR 0023）
+          python-version: "3.14"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: 依存ソフトを入れる
+        id: deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+          ffmpeg -version
+          ffprobe -version
+          fc-list :lang=ja family
+          python3 -c 'import sys; print(sys.version, sys.executable)'
+          python3 -m pip --version
+          python3 -m pip install --disable-pip-version-check python-pptx lxml Pillow PyYAML
+          engine="$RUNNER_TEMP/html-slide"
+          npm install --prefix "$engine/node" --no-audit --no-fund puppeteer-core
+          "$engine/node/node_modules/.bin/browsers" install chrome-headless-shell@stable --path "$engine/chrome"
+          # 同じ名前のフォルダがあるので、ファイルだけを探す
+          chrome="$(find "$engine/chrome" -type f -name chrome-headless-shell -print -quit)"
+          [ -x "$chrome" ] || { echo "chrome-headless-shell が見つからないか、実行できない"; exit 1; }
+          # Chrome が要るライブラリが足りなければ、ここで止めて試験を回さない
+          libs="$(ldd "$chrome")"
+          if grep 'not found' <<< "$libs"; then echo "共有ライブラリが足りない"; exit 1; fi
+          "$chrome" --version
+          echo "HTML_SLIDE_NODE_MODULES=$engine/node/node_modules" >> "$GITHUB_ENV"
+          echo "HTML_SLIDE_CHROME=$chrome" >> "$GITHUB_ENV"
+
+      - name: 画面・導入・更新
+        id: repo
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash tests/run.sh -j 2 2>&1 | tee "$RUNNER_TEMP/repo-tests.log"
+
+      - name: 画面・導入・更新の失敗ログを残す
+        if: ${{ !cancelled() && steps.repo.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-repo-tests-log
+          path: ${{ runner.temp }}/repo-tests.log
+          retention-days: 7
+
+      - name: image-slide
+        id: image
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash skills/image-slide/tests/run.sh 2>&1 | tee "$RUNNER_TEMP/image-tests.log"
+
+      - name: image-slideの失敗ログを残す
+        if: ${{ !cancelled() && steps.image.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-image-tests-log
+          path: ${{ runner.temp }}/image-tests.log
+          retention-days: 7
+
+      - name: 共通の芯と 3 つの描き方
+        id: core
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && !env.ONLY }}
+        run: bash core/tests/run.sh 2>&1 | tee "$RUNNER_TEMP/core-tests.log"
+
+      - name: 共通の芯と 3 つの描き方の失敗ログを残す
+        if: ${{ !cancelled() && steps.core.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-core-tests-log
+          path: ${{ runner.temp }}/core-tests.log
+          retention-days: 7
 
       - name: 指定した 1 行だけ
         if: ${{ steps.deps.outcome == 'success' && env.ONLY }}
