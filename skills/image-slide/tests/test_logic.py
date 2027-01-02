@@ -494,10 +494,23 @@ def t_chrome_check():
     check(C.text_width("資料のフッタ", None) == 6 * L.TEXT_PX and C.text_width("WW", None) == 2 * L.TEXT_PX, "字体が無いときの幅")
     from PIL import ImageFont
     real = C.font_path({"font": "x", "font_files": {}}, {})
-    if real:   # 実際の字体で測った幅を下回らない（幅広い半角でも）
-        for t in ("WWWWWWWWWW", "MMMM 2026", "資料のフッタ ABC"):
-            got = ImageFont.truetype(real, L.TEXT_PX).getlength(t)
-            check(C.text_width(t, None) >= got, f"見積もりが実際の幅より狭い: {t} {C.text_width(t, None)} < {got}")
+    texts = ("WWWWWWWWWW", "MMMM 2026", "資料のフッタ ABC")
+    if real:   # 字体があるときは、フッタの枠がその字体で測った幅を下回らない（幅広い半角でも）
+        for t in texts:
+            got = int(round(ImageFont.truetype(real, L.TEXT_PX).getlength(t)))
+            check(got <= L.footer_box(0, False, L.row_mid(True))[2], f"試験の文字列がフッタの範囲に収まらない: {t} {got}")
+            box = C.chrome_boxes(t, "", None, real, L.row_mid(True))["footer"]
+            check(box[2] >= got, f"フッタの枠が字より狭い: {t} {box[2]} < {got}")
+    fonts = C.BOLD_FONTS
+    try:   # 字体が 1 つも見つからないときは、見積もりの幅がそのままフッタの枠になる
+        C.BOLD_FONTS = ()
+        none = C.font_path({"font": "x", "font_files": {}}, {})
+        check(none is None, f"候補を空にしても字体が選ばれた: {none}")
+        for t in texts:
+            box = C.chrome_boxes(t, "", None, none, L.row_mid(True))["footer"]
+            check(box[2] == len(t) * L.TEXT_PX, f"字体が無いときのフッタの枠: {t} {box[2]}")
+    finally:
+        C.BOLD_FONTS = fonts
     # 長いフッタ（字体が無くて幅を広めに見積もるときも）: 枠と地は中央のページ番号に届かない
     long = C.chrome_boxes("A" * 40, "1", None, None, L.row_mid(True))
     fx, _, fw, _ = L.text_plate_box(long["footer"])
