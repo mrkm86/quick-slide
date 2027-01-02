@@ -126,7 +126,10 @@ def t_slow_change():
 def t_touching_labels():
     """図の中で、同じ大きさの別々の字が横にくっついていれば警告（続けて読める）。離れていれば黙る。大きさの違う数と単位は見ない"""
     svg = '<section><h2>題が決まる</h2><svg width="1600" height="300" viewBox="0 0 1600 300">{}</svg></section>'
-    text = '<text x="{}" y="150" style="font-size:var(--t-head)">{}</text>'
-    rep = inspect(deck({"near": svg.format(text.format(0, "五月の終わり") + text.format(328, "六月")), "far": svg.format(text.format(0, "五月") + text.format(400, "六月")),
+    # 字の詰め（既定の palt）は切る: 字体ごとに詰め幅が違い、間が閾値をまたぐ。
+    # near の位置は、Noto Sans JP・Hiragino Sans・Yu Gothic・sans-serif のどれで描いても、間が閾値の内側になる値
+    text = '<text x="{}" y="150" style="font-size:var(--t-head);font-feature-settings:normal">{}</text>'
+    rep = inspect(deck({"near": svg.format(text.format(0, "五月") + text.format(107, "六月")), "far": svg.format(text.format(0, "五月") + text.format(400, "六月")),
                         "unit": svg.format('<text x="0" y="150" style="font-size:var(--t-figure)">42</text><text x="112" y="150" style="font-size:var(--t-body)">分</text>')}))
     check([("text-overlap" in rules(rep, k, "warn")) for k in ("near", "far", "unit")] == [True, False, False], str([p["findings"] for p in rep["pages"]]))
+    check("text-overlap" not in rules(rep, "near"), f"くっついた字を重なりの誤りにした: {rep['pages'][0]['findings']}")
